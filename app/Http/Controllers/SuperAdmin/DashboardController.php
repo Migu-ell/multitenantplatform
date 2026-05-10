@@ -10,12 +10,11 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        $stats = [
-            'total_tenants' => Tenant::count(),
-            'active_tenants' => Tenant::where('status', 'active')->count(),
-            'total_users' => User::whereNotNull('tenant_id')->count(),
-        ];
-
-        return view('super-admin.dashboard', compact('stats'));
+        return view('super-admin.dashboard', [
+            'totalTenants' => Tenant::count(),
+            'activeTenants' => Tenant::where('status', 'active')->count(),
+            'totalUsers' => User::count(),
+            'recentTenants' => Tenant::latest()->limit(5)->get(),
+        ]);
     }
 }

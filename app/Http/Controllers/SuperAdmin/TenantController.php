@@ -7,12 +7,13 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Hash;
 
 class TenantController extends Controller
 {
     public function index()
     {
-        $tenants = Tenant::latest()->paginate(10);
+        $tenants = Tenant::with('domains')->latest()->paginate(10);
         return view('super-admin.tenants.index', compact('tenants'));
     }
 
@@ -24,12 +25,13 @@ class TenantController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'shop_name'    => 'required|string|max:100',
-            'owner_name'   => 'required|string|max:100',
-            'email'        => 'required|email|unique:tenants,email',
-            'phone_number' => 'nullable|string|max:20',
-            'domain'       => 'required|string|unique:domains,domain',
+            'shop_name'      => 'required|string|max:100',
+            'owner_name'     => 'required|string|max:100',
+            'email'          => 'required|email|unique:tenants,email|unique:users,email',
+            'phone_number'   => 'nullable|string|max:20',
+            'domain'         => 'required|string',
             'admin_password' => 'required|string|min:8',
+            'status'         => 'required|in:active,inactive',
         ]);
 
         // Create tenant
@@ -39,12 +41,12 @@ class TenantController extends Controller
             'owner_name'   => $validated['owner_name'],
             'email'        => $validated['email'],
             'phone_number' => $validated['phone_number'] ?? null,
-            'status'       => 'active',
+            'status'       => $validated['status'],
         ]);
 
         // Create domain
         $tenant->domains()->create([
-            'domain' => $validated['domain'],
+            'domain' => $validated['domain'] . '.' . config('app.central_domain', 'localhost'),
         ]);
 
         // Create shop admin user for this tenant
@@ -64,8 +66,8 @@ class TenantController extends Controller
     public function show(Tenant $tenant)
     {
         $tenant->load('domains');
-        $users = User::where('tenant_id', $tenant->id)->get();
-        return view('super-admin.tenants.show', compact('tenant', 'users'));
+        $staff = User::where('tenant_id', $tenant->id)->get();
+        return view('super-admin.tenants.show', compact('tenant', 'staff'));
     }
 
     public function edit(Tenant $tenant)
@@ -90,8 +92,55 @@ class TenantController extends Controller
 
     public function destroy(Tenant $tenant)
     {
+        User::where('tenant_id', $tenant->id)->delete();
         $tenant->delete();
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant deleted successfully.');
+    }
+
+    public function repair(Request $request, Tenant $tenant)
+    {
+        $user = User::where('email', $tenant->email)->first();
+
+        if ($user) {
+            $updates = [];
+
+            if ($user->tenant_id !== $tenant->id) {
+                $updates['tenant_id'] = $tenant->id;
+            }
+
+            if ($user->role !== 'shop_admin') {
+                $updates['role'] = 'shop_admin';
+            }
+
+            if (! $user->is_active) {
+                $updates['is_active'] = true;
+            }
+
+            if (! empty($updates)) {
+                $user->update($updates);
+                return redirect()->route('admin.tenants.index')
+                    ->with('success', 'Tenant admin repaired successfully.');
+            }
+
+            return redirect()->route('admin.tenants.index')
+                ->with('success', 'Tenant admin is already valid.');
+        }
+
+        $validated = $request->validate([
+            'admin_password' => 'required|string|min:8',
+        ]);
+
+        User::create([
+            'tenant_id' => $tenant->id,
+            'name'      => $tenant->owner_name,
+            'email'     => $tenant->email,
+            'password'  => Hash::make($validated['admin_password']),
+            'role'      => 'shop_admin',
+            'is_active' => true,
+        ]);
+
+        return redirect()->route('admin.tenants.index')
+            ->with('success', 'Tenant admin created successfully.');
     }
 }

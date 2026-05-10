@@ -7,25 +7,45 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\RepairJob;
 use App\Models\Customer;
+use Illuminate\Support\Carbon;
 
 class DashboardController extends Controller
 {
     public function index()
     {
-        $stats = [
-            'total_products'    => Product::where('tenant_id', tenant('id'))->count(),
-            'low_stock'         => Product::where('tenant_id', tenant('id'))
-                                    ->whereColumn('stock', '<=', 'low_stock_threshold')
-                                    ->count(),
-            'total_customers'   => Customer::where('tenant_id', tenant('id'))->count(),
-            'pending_repairs'   => RepairJob::where('tenant_id', tenant('id'))
-                                    ->where('status', 'pending')
-                                    ->count(),
-            'todays_sales'      => Sale::where('tenant_id', tenant('id'))
-                                    ->whereDate('created_at', today())
-                                    ->sum('total_amount'),
-        ];
+        $tenantId = tenant('id');
+        $startDate = Carbon::now()->subDays(29)->startOfDay();
 
-        return view('tenant.dashboard', compact('stats'));
+        $salesByDay = Sale::where('tenant_id', $tenantId)
+            ->whereDate('created_at', '>=', $startDate)
+            ->selectRaw('DATE(created_at) as date, SUM(total_amount) as total')
+            ->groupBy('date')
+            ->pluck('total', 'date');
+
+        $salesChartDays = [];
+        $salesChartData = [];
+
+        for ($i = 0; $i < 30; $i++) {
+            $date = $startDate->copy()->addDays($i);
+            $key = $date->format('Y-m-d');
+            $salesChartDays[] = $date->format('M d');
+            $salesChartData[] = (float) ($salesByDay[$key] ?? 0);
+        }
+
+        return view('app.dashboard', [
+            'todaySales' => Sale::where('tenant_id', $tenantId)
+                ->whereDate('created_at', today())
+                ->sum('total_amount'),
+            'totalProducts' => Product::where('tenant_id', $tenantId)->count(),
+            'lowStockCount' => Product::where('tenant_id', $tenantId)
+                ->whereColumn('stock', '<=', 'low_stock_threshold')
+                ->count(),
+            'pendingRepairs' => RepairJob::where('tenant_id', $tenantId)
+                ->where('status', 'pending')
+                ->count(),
+            'totalCustomers' => Customer::where('tenant_id', $tenantId)->count(),
+            'salesChartDays' => $salesChartDays,
+            'salesChartData' => $salesChartData,
+        ]);
     }
 }

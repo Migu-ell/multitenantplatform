@@ -31,10 +31,10 @@ class AuthenticatedSessionController extends Controller
         $user = auth()->user();
 
         if ($user->role === 'super_admin') {
-        return redirect()->route('admin.dashboard');
-}
+            return redirect()->route('admin.dashboard');
+        }
 
-return redirect()->intended('/dashboard');
+        return redirect()->to('/dashboard');
     }
 
     /**

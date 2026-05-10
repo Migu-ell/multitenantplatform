@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Models\User;
+use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
@@ -16,7 +19,7 @@ class ImportController extends Controller
 
     public function form()
     {
-        return view('tenant.import');
+        return view('app.products.import');
     }
 
     public function import(Request $request)
@@ -32,26 +35,25 @@ class ImportController extends Controller
 
             DB::beginTransaction();
 
-            // Import categories first
             $this->importCategories($sql, $tenantId);
-
-            // Then import products
-            $this->importProducts($sql, $tenantId, $adminUser);
+            $productIdMap = $this->importProducts($sql, $tenantId, $adminUser);
+            $this->importUsers($sql, $tenantId);
+            $this->importSales($sql, $tenantId, $productIdMap);
 
             DB::commit();
 
             $message = sprintf(
-                'Data imported successfully! %d categories and %d products added.',
+                'Imported %d categories, %d products successfully.',
                 $this->categoryCount,
                 $this->productCount
             );
 
-            return redirect()->route('products.index')
+            return redirect()->route('app.products.index')
                 ->with('success', $message);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            \Log::error('Import error: ' . $e->getMessage() . '\n' . $e->getTraceAsString());
+            \Log::error('Import error: ' . $e->getMessage());
             return back()->with('error', 'Import failed: ' . $e->getMessage());
         }
     }
@@ -72,7 +74,7 @@ class ImportController extends Controller
         }
     }
 
-    private function importProducts(string $sql, string $tenantId, int $adminUser): void
+    private function importProducts(string $sql, string $tenantId, int $adminUser): array
     {
         // Regex explanation:
         // (1) id, (2) sku, (3) name, (4) price, (5) cost, (6-ignored) timestamp
@@ -82,6 +84,8 @@ class ImportController extends Controller
             "/INSERT INTO \"products\" VALUES \\((\\d+),'([^']*?)','([^']*?)',([0-9.]+),([0-9.]+),'[^']*','([^']*?)','[^']*',(NULL|[^,]+),(NULL|[0-9.]+|[^,]+),(NULL|[0-9.]+),([0-9.]+),(NULL|[0-9.]+)\\);/",
             $sql, $matches, PREG_SET_ORDER
         );
+
+        $map = [];
 
         foreach ($matches as $m) {
             $id = (int)$m[1];
@@ -128,8 +132,120 @@ class ImportController extends Controller
                     'note'        => 'Imported from backup',
                 ]);
             }
-
+            $map[(int)$m[1]] = $product->id;
             $this->productCount++;
+        }
+        return $map;
+    }
+
+    private function importUsers(string $sql, string $tenantId): void
+    {
+        preg_match_all(
+            '/INSERT INTO "users" VALUES \((\d+),\'([^\']+)\',\'([^\']+)\',\'([^\']+)\',\'([^\']+)\',\'([^\']+)\',[^)]+\);/',
+            $sql, $matches, PREG_SET_ORDER
+        );
+
+        foreach ($matches as $m) {
+            $email = $m[3];
+            $role  = strtolower($m[5]);
+
+            $mappedRole = match($role) {
+                'admin', 'store_manager' => 'shop_admin',
+                'cashier'                => 'cashier',
+                'technician'             => 'technician',
+                default                  => 'cashier',
+            };
+
+            // Skip if already exists
+            if (User::where('email', $email)->exists()) continue;
+
+                User::create([
+                'tenant_id' => $tenantId,
+                'name'      => $m[2],
+                'email'     => $email,
+                'password'  => $m[4],
+                'role'      => $mappedRole,
+                'is_active' => true,
+            ]);
+        }
+    }
+
+    private function importSales(string $sql, string $tenantId, array $productIdMap): void
+    {
+        // Parse sales
+        preg_match_all(
+            '/INSERT INTO "sales" VALUES \((\d+),([\d.]+),\'([^\']+)\',(?:\'[^\']*\'|NULL),(?:\'[^\']*\'|NULL),\'([^\']+)\',([\d.]+),([\d.]+),([\d.]+),([\d.]+),([\d.]+),([\d.]+),([\d.]+),(\d+)\);/',
+            $sql, $matches, PREG_SET_ORDER
+        );
+
+        $saleIdMap = [];
+
+        foreach ($matches as $m) {
+            $oldSaleId   = (int)$m[1];
+            $cashierName = $m[3];
+            $createdAt   = $m[4];
+            $subtotal    = (float)$m[5];
+            $discount    = (float)$m[6];
+            $vat         = (float)$m[7];
+            $total       = (float)$m[8];
+            $amountPaid  = (float)$m[9];
+            $change      = (float)$m[10];
+            $isVoid      = (bool)$m[12];
+
+            if ($isVoid) continue;
+
+            // Find cashier by name
+            $cashier   = \App\Models\User::where('tenant_id', $tenantId)
+                            ->where('name', $cashierName)->first();
+            $cashierId = $cashier?->id ?? auth()->id();
+
+            $sale = \App\Models\Sale::create([
+                'tenant_id'       => $tenantId,
+                'cashier_id'      => $cashierId,
+                'customer_id'     => null,
+                'subtotal'        => $subtotal,
+                'discount_amount' => $discount,
+                'vat_amount'      => $vat,
+                'total_amount'    => $total,
+                'amount_paid'     => $amountPaid,
+                'change_amount'   => $change,
+                'payment_method'  => 'cash',
+                'created_at'      => $createdAt,
+                'updated_at'      => $createdAt,
+            ]);
+
+            $saleIdMap[$oldSaleId] = $sale->id;
+        }
+
+        // Parse sale items
+        preg_match_all(
+            '/INSERT INTO "sales_items" VALUES \((\d+),(\d+),(\d+),\'([^\']*)\',\'([^\']*)\',(\d+),(?:NULL|[\d.]+),([\d.]+),\'([^\']*)\',([^)]+)\);/',
+            $sql, $items, PREG_SET_ORDER
+        );
+
+        foreach ($items as $item) {
+            $oldSaleId    = (int)$item[2];
+            $oldProductId = (int)$item[3];
+            $name         = $item[5];
+            $quantity     = (int)$item[6];
+            $lineTotal    = (float)$item[7];
+            $uom          = $item[8] ?: null;
+            $unitPrice    = (float)$item[9];
+
+            // Skip if sale wasn't imported
+            if (!isset($saleIdMap[$oldSaleId])) continue;
+
+            $newProductId = $productIdMap[$oldProductId] ?? null;
+
+            \App\Models\SaleItem::create([
+                'sale_id'    => $saleIdMap[$oldSaleId],
+                'product_id' => $newProductId,
+                'name'       => $name,
+                'uom'        => $uom,
+                'quantity'   => $quantity,
+                'unit_price' => $unitPrice,
+                'line_total' => $lineTotal,
+            ]);
         }
     }
 }
