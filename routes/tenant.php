@@ -8,6 +8,7 @@ use App\Http\Controllers\Tenant\CustomerController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Tenant\StaffController;
 use Illuminate\Support\Facades\Route;
 
 // Tenant auth routes
@@ -21,26 +22,27 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->name('logout');
 
 // Protected tenant routes
-Route::middleware(['auth', 'tenant.user'])->group(function () {
+Route::middleware(['auth', 'tenant.user'])->name('app.')->group(function () {
 
     Route::get('/dashboard', [DashboardController::class, 'index'])
-        ->name('tenant.dashboard');
+        ->name('dashboard');
 
     Route::middleware('role:shop_admin')->group(function () {
-        Route::resource('products', ProductController::class);
-        Route::resource('customers', CustomerController::class);
+        Route::resource('products', ProductController::class)->except(['show']);
+        Route::resource('customers', CustomerController::class)->except(['show']);
         Route::get('/import', [\App\Http\Controllers\Tenant\ImportController::class, 'form'])
         ->name('products.import.form');
         Route::post('/import', [\App\Http\Controllers\Tenant\ImportController::class, 'import'])
         ->name('products.import');
+        Route::resource('staff', StaffController::class)->except(['show']);
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function () {
-        Route::resource('sales', SaleController::class);
+        Route::resource('sales', SaleController::class)->except(['show']);
     });
 
     Route::middleware('role:shop_admin,technician')->group(function () {
-        Route::resource('repair-jobs', RepairJobController::class);
+        Route::resource('repair-jobs', RepairJobController::class)->except(['show']);
     });
 
 });

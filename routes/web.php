@@ -9,7 +9,11 @@ use Illuminate\Support\Facades\Route;
 // PUBLIC
 // -----------------------------------------------
 Route::get('/', function () {
-    return redirect()->route('login');
+    $centralDomains = config('tenancy.central_domains', []);
+    $host = request()->getHost();
+    $loginRoute = in_array($host, $centralDomains, true) ? 'admin.login' : 'login';
+
+    return redirect()->route($loginRoute);
 });
 
 // -----------------------------------------------
@@ -21,6 +25,8 @@ Route::middleware(['auth', 'role:super_admin'])
     ->group(function () {
         Route::get('/dashboard', [SuperAdminDashboard::class, 'index'])
             ->name('dashboard');
+        Route::post('tenants/{tenant}/repair', [TenantController::class, 'repair'])
+            ->name('tenants.repair');
         Route::resource('tenants', TenantController::class);
     });
 

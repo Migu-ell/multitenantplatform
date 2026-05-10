@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use Illuminate\Http\Request;
 
 class CustomerController extends Controller
@@ -12,7 +13,11 @@ class CustomerController extends Controller
      */
     public function index()
     {
-        //
+        $customers = Customer::where('tenant_id', tenant('id'))
+            ->latest()
+            ->paginate(15);
+
+        return view('app.customers.index', compact('customers'));
     }
 
     /**
@@ -20,7 +25,7 @@ class CustomerController extends Controller
      */
     public function create()
     {
-        //
+        return view('app.customers.create');
     }
 
     /**
@@ -28,7 +33,18 @@ class CustomerController extends Controller
      */
     public function store(Request $request)
     {
-        //
+        $validated = $request->validate([
+            'name' => 'required|string|max:150',
+            'email' => 'nullable|email|max:150',
+            'contact_number' => 'nullable|string|max:30',
+        ]);
+
+        $validated['tenant_id'] = tenant('id');
+
+        Customer::create($validated);
+
+        return redirect()->route('app.customers.index')
+            ->with('success', 'Customer created successfully.');
     }
 
     /**
@@ -36,7 +52,7 @@ class CustomerController extends Controller
      */
     public function show(string $id)
     {
-        //
+        abort(404);
     }
 
     /**
@@ -44,7 +60,10 @@ class CustomerController extends Controller
      */
     public function edit(string $id)
     {
-        //
+        $customer = Customer::where('tenant_id', tenant('id'))
+            ->findOrFail($id);
+
+        return view('app.customers.edit', compact('customer'));
     }
 
     /**
@@ -52,7 +71,19 @@ class CustomerController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        //
+        $customer = Customer::where('tenant_id', tenant('id'))
+            ->findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:150',
+            'email' => 'nullable|email|max:150',
+            'contact_number' => 'nullable|string|max:30',
+        ]);
+
+        $customer->update($validated);
+
+        return redirect()->route('app.customers.index')
+            ->with('success', 'Customer updated successfully.');
     }
 
     /**
@@ -60,6 +91,12 @@ class CustomerController extends Controller
      */
     public function destroy(string $id)
     {
-        //
+        $customer = Customer::where('tenant_id', tenant('id'))
+            ->findOrFail($id);
+
+        $customer->delete();
+
+        return redirect()->route('app.customers.index')
+            ->with('success', 'Customer deleted successfully.');
     }
 }

@@ -17,13 +17,13 @@ class ProductController extends Controller
             ->latest()
             ->paginate(15);
 
-        return view('tenant.products.index', compact('products'));
+        return view('app.products.index', compact('products'));
     }
 
     public function create()
     {
         $categories = Category::where('tenant_id', tenant('id'))->get();
-        return view('tenant.products.create', compact('categories'));
+        return view('app.products.create', compact('categories'));
     }
 
     public function store(Request $request)
@@ -60,21 +60,19 @@ class ProductController extends Controller
             ]);
         }
 
-        return redirect()->route('products.index')
+        return redirect()->route('app.products.index')
             ->with('success', 'Product created successfully.');
     }
 
     public function show(Product $product)
     {
-        $logs = StockLog::where('product_id', $product->id)
-            ->latest()->take(20)->get();
-        return view('tenant.products.show', compact('product', 'logs'));
+        abort(404);
     }
 
     public function edit(Product $product)
     {
         $categories = Category::where('tenant_id', tenant('id'))->get();
-        return view('tenant.products.edit', compact('product', 'categories'));
+        return view('app.products.edit', compact('product', 'categories'));
     }
 
     public function update(Request $request, Product $product)
@@ -94,14 +92,14 @@ class ProductController extends Controller
 
         $product->update($validated);
 
-        return redirect()->route('products.index')
+        return redirect()->route('app.products.index')
             ->with('success', 'Product updated successfully.');
     }
 
     public function destroy(Product $product)
     {
         $product->delete();
-        return redirect()->route('products.index')
+        return redirect()->route('app.products.index')
             ->with('success', 'Product deleted.');
     }
 }
