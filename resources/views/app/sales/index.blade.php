@@ -1,10 +1,17 @@
 <x-layouts.app>
     <div class="max-w-7xl mx-auto">
+        @php
+            $isCashier = auth()->user()->role === 'cashier';
+        @endphp
         <!-- Page Header -->
         <div class="mb-8 flex justify-between items-center">
             <div>
-                <h1 class="text-3xl font-bold text-gray-900">Sales Transactions</h1>
-                <p class="text-gray-600 mt-2">View all sales history</p>
+                <h1 class="text-3xl font-bold text-gray-900">
+                    {{ $isCashier ? 'Your Sales' : 'Sales Transactions' }}
+                </h1>
+                <p class="text-gray-600 mt-2">
+                    {{ $isCashier ? 'View your sales history' : 'View all sales history' }}
+                </p>
             </div>
             <x-button href="{{ route('app.sales.create') }}" variant="primary">
                 <i class="fas fa-shopping-cart"></i> New Sale / POS

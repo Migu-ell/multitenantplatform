@@ -66,6 +66,14 @@
                         </svg>
                         <span>Sales</span>
                     </a>
+
+                    <a href="{{ route('app.analytics.index') }}" 
+                       class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M7 15l3-3 4 4 5-6" />
+                        </svg>
+                        <span>Analytics</span>
+                    </a>
                     
                     <a href="{{ route('app.repair-jobs.index') }}" 
                        class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
