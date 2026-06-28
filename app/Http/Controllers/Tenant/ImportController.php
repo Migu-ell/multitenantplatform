@@ -199,7 +199,7 @@ class ImportController extends Controller
                             ->where('name', $cashierName)->first();
             $cashierId = $cashier?->id ?? auth()->id();
 
-            $sale = \App\Models\Sale::create([
+            $saleId = DB::table('sales')->insertGetId([
                 'tenant_id'       => $tenantId,
                 'cashier_id'      => $cashierId,
                 'customer_id'     => null,
@@ -214,7 +214,7 @@ class ImportController extends Controller
                 'updated_at'      => $createdAt,
             ]);
 
-            $saleIdMap[$oldSaleId] = $sale->id;
+            $saleIdMap[$oldSaleId] = $saleId;
         }
 
         // Parse sale items

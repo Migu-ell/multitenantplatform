@@ -16,10 +16,14 @@ class SaleController extends Controller
      */
     public function index()
     {
-        $sales = Sale::with(['customer', 'items'])
-            ->where('tenant_id', tenant('id'))
-            ->latest()
-            ->paginate(15);
+        $salesQuery = Sale::with(['customer', 'items'])
+            ->where('tenant_id', tenant('id'));
+
+        if (auth()->user()->role === 'cashier') {
+            $salesQuery->where('cashier_id', auth()->id());
+        }
+
+        $sales = $salesQuery->latest()->paginate(15);
 
         return view('app.sales.index', compact('sales'));
     }

@@ -1,14 +1,19 @@
 <x-layouts.app>
     <div class="max-w-7xl mx-auto">
+        @php
+            $isTechnician = auth()->user()->role === 'technician';
+        @endphp
         <!-- Page Header -->
         <div class="mb-8 flex justify-between items-center">
             <div>
                 <h1 class="text-3xl font-bold text-gray-900">Repair Jobs</h1>
                 <p class="text-gray-600 mt-2">Track and manage repair jobs</p>
             </div>
-            <x-button href="{{ route('app.repair-jobs.create') }}" variant="primary">
-                <i class="fas fa-plus"></i> New Job
-            </x-button>
+            @if (! $isTechnician)
+                <x-button href="{{ route('app.repair-jobs.create') }}" variant="primary">
+                    <i class="fas fa-plus"></i> New Job
+                </x-button>
+            @endif
         </div>
         
         <!-- Status Filter -->
@@ -69,22 +74,27 @@
                                            class="text-green-600 hover:text-green-900 text-sm font-medium">
                                             Edit
                                         </a>
-                                        <form action="{{ route('app.repair-jobs.destroy', $job->id) }}" 
-                                              method="POST" class="inline"
-                                              onsubmit="return confirm('Are you sure?')">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="text-red-600 hover:text-red-900 text-sm font-medium">
-                                                Delete
-                                            </button>
-                                        </form>
+                                        @if (! $isTechnician)
+                                            <form action="{{ route('app.repair-jobs.destroy', $job->id) }}" 
+                                                  method="POST" class="inline"
+                                                  onsubmit="return confirm('Are you sure?')">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="text-red-600 hover:text-red-900 text-sm font-medium">
+                                                    Delete
+                                                </button>
+                                            </form>
+                                        @endif
                                     </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
                                 <td colspan="7" class="py-8 text-center text-gray-500">
-                                    No repair jobs found. <a href="{{ route('app.repair-jobs.create') }}" class="text-green-600 hover:underline">Create one</a>
+                                    No repair jobs found.
+                                    @if (! $isTechnician)
+                                        <a href="{{ route('app.repair-jobs.create') }}" class="text-green-600 hover:underline">Create one</a>
+                                    @endif
                                 </td>
                             </tr>
                         @endforelse

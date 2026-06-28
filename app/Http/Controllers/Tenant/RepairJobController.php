@@ -17,13 +17,17 @@ class RepairJobController extends Controller
      */
     public function index()
     {
-        $repairJobs = RepairJob::with('customer')
+        $repairJobsQuery = RepairJob::with('customer')
             ->where('tenant_id', tenant('id'))
             ->when(request('status'), function ($query, $status) {
                 $query->where('status', $status);
-            })
-            ->latest()
-            ->paginate(15);
+            });
+
+        if (auth()->user()->role === 'technician') {
+            $repairJobsQuery->where('technician_id', auth()->id());
+        }
+
+        $repairJobs = $repairJobsQuery->latest()->paginate(15);
 
         return view('app.repair-jobs.index', compact('repairJobs'));
     }
@@ -33,6 +37,10 @@ class RepairJobController extends Controller
      */
     public function create()
     {
+        if (auth()->user()->role === 'technician') {
+            abort(403, 'Technicians cannot create repair jobs.');
+        }
+
         $customers = Customer::where('tenant_id', tenant('id'))
             ->orderBy('name')
             ->get();
@@ -53,6 +61,10 @@ class RepairJobController extends Controller
      */
     public function store(Request $request)
     {
+        if (auth()->user()->role === 'technician') {
+            abort(403, 'Technicians cannot create repair jobs.');
+        }
+
         $technicianRule = Rule::exists('users', 'id')
             ->where('tenant_id', tenant('id'))
             ->where('role', 'technician');
@@ -102,6 +114,18 @@ class RepairJobController extends Controller
     {
         $repairJob = RepairJob::where('tenant_id', tenant('id'))
             ->findOrFail($id);
+
+        if (auth()->user()->role === 'technician') {
+            if ($repairJob->technician_id !== auth()->id()) {
+                abort(403, 'You can only edit jobs assigned to you.');
+            }
+
+            return view('app.repair-jobs.edit', [
+                'repairJob' => $repairJob,
+                'isTechnician' => true,
+            ]);
+        }
+
         $customers = Customer::where('tenant_id', tenant('id'))
             ->orderBy('name')
             ->get();
@@ -120,6 +144,26 @@ class RepairJobController extends Controller
     {
         $repairJob = RepairJob::where('tenant_id', tenant('id'))
             ->findOrFail($id);
+
+        if (auth()->user()->role === 'technician') {
+            if ($repairJob->technician_id !== auth()->id()) {
+                abort(403, 'You can only update jobs assigned to you.');
+            }
+
+            $validated = $request->validate([
+                'status' => 'required|in:pending,in_progress,completed,released',
+                'technician_notes' => 'nullable|string',
+            ]);
+
+            if (in_array($validated['status'], ['completed', 'released'], true) && ! $repairJob->completed_at) {
+                $validated['completed_at'] = Carbon::now();
+            }
+
+            $repairJob->update($validated);
+
+            return redirect()->route('app.repair-jobs.index')
+                ->with('success', 'Repair job updated successfully.');
+        }
 
         $technicianRule = Rule::exists('users', 'id')
             ->where('tenant_id', tenant('id'))
@@ -158,6 +202,10 @@ class RepairJobController extends Controller
      */
     public function destroy(string $id)
     {
+        if (auth()->user()->role === 'technician') {
+            abort(403, 'Technicians cannot delete repair jobs.');
+        }
+
         $repairJob = RepairJob::where('tenant_id', tenant('id'))
             ->findOrFail($id);
 

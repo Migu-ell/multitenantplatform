@@ -9,6 +9,7 @@ use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Tenant\StaffController;
+use App\Http\Controllers\Tenant\AnalyticsController;
 use Illuminate\Support\Facades\Route;
 
 // Tenant auth routes
@@ -35,6 +36,10 @@ Route::middleware(['auth', 'tenant.user'])->name('app.')->group(function () {
         Route::post('/import', [\App\Http\Controllers\Tenant\ImportController::class, 'import'])
         ->name('products.import');
         Route::resource('staff', StaffController::class)->except(['show']);
+        Route::get('/analytics', [AnalyticsController::class, 'index'])
+            ->name('analytics.index');
+        Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
+            ->name('analytics.forecast');
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function () {
