@@ -1,159 +1,146 @@
-<aside x-cloak :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'" 
-    class="fixed lg:fixed inset-y-0 left-0 w-64 bg-[#f7f7f2] text-slate-900 border-r border-slate-200 transition-transform duration-300 z-50">
-    <div class="h-full flex flex-col overflow-y-auto">
-        <!-- Logo -->
-        <div class="px-6 py-6 border-b border-slate-200">
-            <h2 class="text-xl font-bold tracking-tight text-slate-900">CESSNET</h2>
-            <p class="text-xs text-slate-500">Task Management System</p>
+@props([
+    'showFooterProfile' => false,
+])
+
+<aside x-cloak :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+    class="app-sidebar-surface fixed inset-y-0 left-0 z-50 w-72 overflow-y-auto text-slate-100 shadow-2xl transition-transform duration-300 lg:translate-x-0 lg:shadow-none">
+    <div class="flex h-full flex-col">
+        <div class="px-5 py-5">
+            <div class="app-brand-tile rounded-2xl border border-white/10 p-4 shadow-sm">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
+                        <i class="fas fa-microchip text-base"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200">CESSNET</p>
+                        <h1 class="truncate text-base font-semibold text-white">Tenancy Page</h1>
+                    </div>
+                </div>
+            </div>
         </div>
-        
-        <!-- Navigation -->
+
         @php
-            $linkBase = 'group flex items-center gap-3 px-4 py-2 rounded-xl text-sm font-medium transition-colors';
-            $linkInactive = 'text-slate-600 hover:text-slate-900 hover:bg-white';
-            $linkActive = 'bg-green-600 text-white shadow-sm';
+            $linkBase = 'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200';
+            $linkInactive = 'text-slate-300 hover:bg-white/[0.06] hover:text-white';
+            $linkActive = 'bg-white text-slate-950 shadow-sm ring-1 ring-white/70';
+            $iconBase = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition duration-200';
+            $iconInactive = 'bg-white/[0.06] text-cyan-200 group-hover:bg-white/[0.1] group-hover:text-cyan-100';
+            $iconActive = 'bg-slate-950 text-cyan-300 ring-1 ring-slate-800';
+            $isAdmin = request()->routeIs('admin.*');
+            $user = auth()->user();
+            $roleLabels = [
+                'super_admin' => 'Super Admin',
+                'shop_admin' => 'Shop Admin',
+                'cashier' => 'Cashier',
+                'technician' => 'Technician',
+            ];
+            $roleLabel = $roleLabels[$user?->role] ?? 'User';
         @endphp
-        <nav class="flex-1 px-3 py-6 space-y-2">
-            @if (auth()->user()->role === 'super_admin')
-                <!-- Super Admin Navigation -->
-                <a href="{{ route('admin.dashboard') }}" 
-                   class="{{ $linkBase }} {{ request()->routeIs('admin.dashboard') ? $linkActive : $linkInactive }}">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-3m0 0l7-4 7 4M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M9 21h6a2 2 0 002-2V9l-7-4-7 4v10a2 2 0 002 2z" />
-                    </svg>
-                    <span>Dashboard</span>
-                </a>
-                
-                <a href="{{ route('admin.tenants.index') }}" 
-                   class="{{ $linkBase }} {{ request()->routeIs('admin.tenants.*') ? $linkActive : $linkInactive }}">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 10H9m6 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span>Tenants</span>
-                </a>
+
+        <nav class="flex-1 space-y-6 px-3 pb-5">
+            @if ($isAdmin)
+                <div class="space-y-1">
+                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Administration</p>
+
+                    <a href="{{ route('admin.dashboard') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.dashboard') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-chart-line"></i></span>
+                        Dashboard
+                    </a>
+                    <a href="{{ route('admin.tenants.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.tenants.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.tenants.*') ? $iconActive : $iconInactive }}"><i class="fas fa-store"></i></span>
+                        Tenant Management
+                    </a>
+                    <a href="{{ route('admin.reports.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.reports.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.reports.*') ? $iconActive : $iconInactive }}"><i class="fas fa-file-alt"></i></span>
+                        Reports
+                    </a>
+                    <a href="{{ route('admin.settings.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.settings.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-cog"></i></span>
+                        Settings
+                    </a>
+                </div>
             @else
-                <!-- Tenant Roles Navigation -->
-                @if (auth()->user()->role === 'shop_admin')
-                    <!-- Shop Admin Menu -->
-                    <a href="{{ route('app.dashboard') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-3m0 0l7-4 7 4M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M9 21h6a2 2 0 002-2V9l-7-4-7 4v10a2 2 0 002 2z" />
-                        </svg>
-                        <span>Dashboard</span>
-                    </a>
-                    
-                    <a href="{{ route('app.products.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.products.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m0 0l8 4m-8-4v10l8 4m0-10l8 4m-8-4v10M8 5.5v10M16 5.5v10" />
-                        </svg>
-                        <span>Products</span>
-                    </a>
-                    
-                    <a href="{{ route('app.customers.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.customers.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 10H9m6 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span>Customers</span>
-                    </a>
-                    
-                    <a href="{{ route('app.sales.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.sales.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span>Sales</span>
+                @php
+                    $role = auth()->user()->role;
+                @endphp
+
+                <div class="space-y-1">
+                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Workspace</p>
+
+                    <a href="{{ route('app.dashboard') }}" class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('app.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-tachometer-alt"></i></span>
+                        Dashboard
                     </a>
 
-                    <a href="{{ route('app.analytics.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M7 15l3-3 4 4 5-6" />
-                        </svg>
-                        <span>Analytics</span>
-                    </a>
-                    
-                    <a href="{{ route('app.repair-jobs.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                        </svg>
-                        <span>Repair Jobs</span>
-                    </a>
-                    
-                    @if (Route::has('app.staff.index'))
-                        <a href="{{ route('app.staff.index') }}" 
-                           class="{{ $linkBase }} {{ request()->routeIs('app.staff.*') ? $linkActive : $linkInactive }}">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.856-1.487M15 10a3 3 0 11-6 0 3 0 016 0zM12 14a8 8 0 00-8 8v2h16v-2a8 8 0 00-8-8z" />
-                            </svg>
-                            <span>Staff</span>
+                    @if ($role === 'shop_admin')
+                        <a href="{{ route('app.products.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.products.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.products.*') ? $iconActive : $iconInactive }}"><i class="fas fa-boxes"></i></span>
+                            Inventory
                         </a>
                     @endif
-                @elseif (auth()->user()->role === 'cashier')
-                    <!-- Cashier Menu -->
-                    <a href="{{ route('app.dashboard') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-3m0 0l7-4 7 4M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M9 21h6a2 2 0 002-2V9l-7-4-7 4v10a2 2 0 002 2z" />
-                        </svg>
-                        <span>Dashboard</span>
-                    </a>
-                    
-                    <a href="{{ route('app.sales.create') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.sales.create') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span>POS</span>
-                    </a>
-                    
-                    <a href="{{ route('app.sales.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.sales.index') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        <span>Sales</span>
-                    </a>
-                @elseif (auth()->user()->role === 'technician')
-                    <!-- Technician Menu -->
-                    <a href="{{ route('app.dashboard') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-3m0 0l7-4 7 4M5 9v10a1 1 0 001 1h12a1 1 0 001-1V9M9 21h6a2 2 0 002-2V9l-7-4-7 4v10a2 2 0 002 2z" />
-                        </svg>
-                        <span>Dashboard</span>
-                    </a>
-                    
-                    <a href="{{ route('app.repair-jobs.index') }}" 
-                       class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                        </svg>
-                        <span>Repair Jobs</span>
-                    </a>
-                @endif
+
+                    @if (in_array($role, ['shop_admin', 'cashier'], true))
+                        <a href="{{ route('app.sales.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.sales.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.sales.*') ? $iconActive : $iconInactive }}"><i class="fas fa-chart-bar"></i></span>
+                            {{ $role === 'cashier' ? 'My Sales' : 'Sales' }}
+                        </a>
+                    @endif
+
+                    @if ($role === 'shop_admin')
+                        <a href="{{ route('app.staff.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.staff.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.staff.*') ? $iconActive : $iconInactive }}"><i class="fas fa-users-cog"></i></span>
+                            Staff
+                        </a>
+                        <a href="{{ route('app.analytics.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.analytics.*') ? $iconActive : $iconInactive }}"><i class="fas fa-lightbulb"></i></span>
+                            Forecast
+                        </a>
+                    @endif
+
+                    @if (in_array($role, ['shop_admin', 'technician'], true))
+                        <a href="{{ route('app.repair-jobs.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.repair-jobs.*') ? $iconActive : $iconInactive }}"><i class="fas fa-tools"></i></span>
+                            {{ $role === 'technician' ? 'My Repair Jobs' : 'Repairs' }}
+                        </a>
+                    @endif
+
+                    @if ($role === 'shop_admin')
+                        <a href="{{ route('app.settings.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.settings.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-sliders-h"></i></span>
+                            Settings
+                        </a>
+                    @endif
+                </div>
             @endif
         </nav>
-        
-        <!-- Footer -->
-        <div class="px-3 py-4 border-t border-slate-200 space-y-2">
-            <a href="#" class="{{ $linkBase }} {{ $linkInactive }}">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                <span>Settings</span>
-            </a>
+
+        <div class="border-t border-white/10 p-4">
+            @if ($showFooterProfile && $isAdmin && $user)
+                <div class="mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 shadow-sm">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
+                            <i class="fas fa-user-shield text-sm"></i>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-semibold text-white">{{ $user->name }}</p>
+                            <p class="mt-0.5 truncate text-xs font-medium text-cyan-200">{{ $roleLabel }}</p>
+                        </div>
+                        <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                            <i class="fas fa-bell text-sm"></i>
+                        </button>
+                    </div>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.08] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                    <i class="fas fa-sign-out-alt text-cyan-300"></i>
+                    Logout
+                </button>
+            </form>
         </div>
     </div>
 </aside>
 
-<!-- Overlay for mobile -->
-<div @click="sidebarOpen = false" 
-     x-cloak
-     :class="sidebarOpen ? 'visible' : 'invisible'"
-     class="fixed inset-0 bg-black bg-opacity-50 lg:hidden z-40 transition-opacity duration-300">
-</div>
+<div @click="sidebarOpen = false" x-cloak :class="sidebarOpen ? 'visible opacity-100' : 'invisible opacity-0'" class="fixed inset-0 z-40 bg-slate-950/50 transition duration-300 lg:hidden"></div>

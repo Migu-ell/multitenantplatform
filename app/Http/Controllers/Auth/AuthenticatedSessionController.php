@@ -42,12 +42,17 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        $user = $request->user();
+        $redirectTo = $user?->role === 'super_admin'
+            ? route('admin.login')
+            : url('/login');
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();
 
         $request->session()->regenerateToken();
 
-        return redirect('/');
+        return redirect()->to($redirectTo);
     }
 }

@@ -18,6 +18,11 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         'email',
         'phone_number',
         'status',
+        'data',
+    ];
+
+    protected $casts = [
+        'data' => 'array',
     ];
 
     public static function getCustomColumns(): array
@@ -29,6 +34,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'email',
             'phone_number',
             'status',
+            'data',
         ];
     }
 }

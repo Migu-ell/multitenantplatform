@@ -1,3 +1,9 @@
+@props([
+    'hideHeader' => true,
+    'sidebarFooterProfile' => true,
+    'fixedViewport' => false,
+])
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -10,19 +16,38 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="bg-gray-50">
-    <div x-data="{ sidebarOpen: false }">
-        <x-sidebar />
+<body class="bg-slate-50 {{ $fixedViewport ? 'overflow-hidden' : 'min-h-screen' }}">
+    <div x-data="{ sidebarOpen: false, toastOpen: @js(session()->has('success')), toastMessage: @js(session('success')), toastType: @js(session('success') ? 'success' : null) }" class="min-h-screen">
+        <x-sidebar :show-footer-profile="$sidebarFooterProfile" />
         
-        <div class="lg:ml-64 flex flex-col min-h-screen">
-            <x-header />
+        <div class="flex h-screen min-h-0 flex-col lg:ml-72">
+            @unless ($hideHeader)
+                <x-header />
+            @endunless
             
-            <main class="flex-1 overflow-auto">
-                <div class="p-4 md:p-8">
+            <main class="min-h-0 flex-1 {{ $fixedViewport ? 'overflow-hidden' : 'overflow-auto' }}">
+                <div class="{{ $fixedViewport ? 'h-full min-h-0' : '' }} p-3 sm:p-4 lg:p-5">
                     {{ $slot }}
                 </div>
             </main>
         </div>
+
+        <template x-if="toastOpen">
+            <div x-show="toastOpen" x-transition class="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xl">
+                <div class="flex items-start gap-3">
+                    <div class="mt-1 text-blue-600">
+                        <i class="fas fa-check-circle"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-semibold text-slate-900">Success</p>
+                        <p class="mt-1 text-sm text-slate-600" x-text="toastMessage"></p>
+                    </div>
+                    <button type="button" @click="toastOpen = false" class="ml-auto text-slate-400 hover:text-slate-700">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+        </template>
     </div>
 </body>
 </html>

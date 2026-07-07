@@ -2,38 +2,30 @@
     'icon' => null,
     'label' => '',
     'value' => '',
-    'color' => 'green', // green, blue, yellow, red, purple
+    'color' => 'blue',
 ])
 
 @php
 $colorClasses = match($color) {
-    'green' => 'bg-green-50 text-green-600',
-    'blue' => 'bg-blue-50 text-blue-600',
-    'yellow' => 'bg-yellow-50 text-yellow-600',
-    'red' => 'bg-red-50 text-red-600',
-    'purple' => 'bg-purple-50 text-purple-600',
-    default => 'bg-green-50 text-green-600',
-};
-
-$iconBgClasses = match($color) {
-    'green' => 'bg-green-100',
-    'blue' => 'bg-blue-100',
-    'yellow' => 'bg-yellow-100',
-    'red' => 'bg-red-100',
-    'purple' => 'bg-purple-100',
-    default => 'bg-green-100',
+    'green', 'success' => 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+    'blue' => 'bg-cyan-50 text-cyan-700 ring-cyan-100',
+    'yellow', 'warning' => 'bg-amber-50 text-amber-700 ring-amber-100',
+    'red', 'danger' => 'bg-red-50 text-red-700 ring-red-100',
+    'purple' => 'bg-violet-50 text-violet-700 ring-violet-100',
+    'slate' => 'bg-slate-100 text-slate-700 ring-slate-200',
+    default => 'bg-cyan-50 text-cyan-700 ring-cyan-100',
 };
 @endphp
 
-<x-card class="flex items-start gap-4">
+<x-card class="group flex items-start gap-4 transition hover:-translate-y-0.5 hover:shadow-md">
     @if ($icon)
-        <div class="{{ $colorClasses }} {{ $iconBgClasses }} rounded-lg p-3">
+        <div class="{{ $colorClasses }} rounded-xl p-3 ring-1">
             {!! $icon !!}
         </div>
     @endif
-    
-    <div class="flex-1">
-        <p class="text-sm text-gray-600 font-medium">{{ $label }}</p>
-        <p class="text-3xl font-bold text-gray-900 mt-1">{{ $value }}</p>
+
+    <div class="min-w-0 flex-1">
+        <p class="text-sm font-medium text-slate-500">{{ $label }}</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-slate-950">{{ $value }}</p>
     </div>
 </x-card>

@@ -3,11 +3,12 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
-use App\Models\Product;
-use App\Models\Sale;
-use App\Models\RepairJob;
 use App\Models\Customer;
+use App\Models\Product;
+use App\Models\RepairJob;
+use App\Models\Sale;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 class DashboardController extends Controller
 {
@@ -48,11 +49,21 @@ class DashboardController extends Controller
         $cashierTransactionCount = 0;
         $totalProducts = 0;
         $lowStockCount = 0;
-        $pendingRepairs = 0;
+        $ongoingRepairJobs = 0;
         $totalCustomers = 0;
         $technicianAssignedRepairs = 0;
         $technicianInProgressRepairs = 0;
+        $technicianReadyPickupRepairs = 0;
         $technicianCompletedRepairs = 0;
+        $repairStatusCounts = [
+            'pending' => 0,
+            'in_progress' => 0,
+            'released' => 0,
+            'completed' => 0,
+        ];
+        $assignedRepairJobs = collect();
+        $newAssignmentsCount = 0;
+        $activityLog = collect();
 
         if (in_array($role, ['shop_admin', 'cashier'], true)) {
             $salesQuery = Sale::where('tenant_id', $tenantId);
@@ -67,7 +78,6 @@ class DashboardController extends Controller
 
             if ($todaySales == 0) {
                 $latestSaleAt = (clone $salesQuery)->max('created_at');
-
                 if ($latestSaleAt) {
                     $latestDate = Carbon::parse($latestSaleAt);
                     $todaySales = (clone $salesQuery)
@@ -102,8 +112,8 @@ class DashboardController extends Controller
             $lowStockCount = Product::where('tenant_id', $tenantId)
                 ->whereColumn('stock', '<=', 'low_stock_threshold')
                 ->count();
-            $pendingRepairs = RepairJob::where('tenant_id', $tenantId)
-                ->where('status', 'pending')
+            $ongoingRepairJobs = RepairJob::where('tenant_id', $tenantId)
+                ->whereIn('status', ['pending', 'in_progress'])
                 ->count();
             $totalCustomers = Customer::where('tenant_id', $tenantId)->count();
         }
@@ -116,17 +126,112 @@ class DashboardController extends Controller
             $technicianInProgressRepairs = (clone $repairQuery)
                 ->where('status', 'in_progress')
                 ->count();
-            $technicianCompletedRepairs = (clone $repairQuery)
-                ->whereIn('status', ['completed', 'released'])
+            $technicianReadyPickupRepairs = (clone $repairQuery)
+                ->where('status', 'released')
                 ->count();
+            $technicianCompletedRepairs = (clone $repairQuery)
+                ->where('status', 'completed')
+                ->count();
+
+            $repairStatusCounts = [
+                'pending' => (clone $repairQuery)->where('status', 'pending')->count(),
+                'in_progress' => (clone $repairQuery)->where('status', 'in_progress')->count(),
+                'released' => (clone $repairQuery)->where('status', 'released')->count(),
+                'completed' => (clone $repairQuery)->where('status', 'completed')->count(),
+            ];
+
+            $assignedRepairJobs = (clone $repairQuery)
+                ->with(['customer'])
+                ->latest()
+                ->limit(8)
+                ->get();
+
+            $newAssignmentsCount = RepairJob::where('tenant_id', $tenantId)
+                ->where('technician_id', $user->id)
+                ->where('created_at', '>=', now()->subDay())
+                ->count();
+
+            $statusLabels = [
+                'pending' => 'Received',
+                'in_progress' => 'Under Repair',
+                'released' => 'Ready for Pickup',
+                'completed' => 'Completed',
+            ];
+
+            $activityLog = RepairJob::where('tenant_id', $tenantId)
+                ->where('technician_id', $user->id)
+                ->latest('updated_at')
+                ->limit(6)
+                ->get()
+                ->map(function ($job) use ($statusLabels) {
+                    return [
+                        'job_id' => $job->id,
+                        'device' => $job->device,
+                        'status_label' => $statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status)),
+                        'note' => Str::limit($job->technician_notes ?: "Updated status to " . ($statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status))), 100),
+                        'updated_at' => $job->updated_at->format('M d, H:i'),
+                    ];
+                });
         }
+
+        if ($role === 'cashier') {
+            $recentTransactions = (clone $salesQuery)
+                ->with(['customer', 'items'])
+                ->latest()
+                ->limit(8)
+                ->get();
+
+            return view('app.dashboards.cashier', [
+                'todaySales' => $todaySales,
+                'todaySalesLabel' => $todaySalesLabel,
+                'salesChartDays' => $salesChartDays,
+                'salesChartData' => $salesChartData,
+                'monthOptions' => $monthOptions,
+                'selectedMonth' => $selectedMonth,
+                'selectedMonthLabel' => $selectedMonthLabel,
+                'cashierTotalSales' => $cashierTotalSales,
+                'cashierTransactionCount' => $cashierTransactionCount,
+                'recentTransactions' => $recentTransactions,
+            ]);
+        }
+
+        if ($role === 'technician') {
+            return view('app.dashboards.technician', [
+                'technicianAssignedRepairs' => $technicianAssignedRepairs,
+                'technicianInProgressRepairs' => $technicianInProgressRepairs,
+                'technicianReadyPickupRepairs' => $technicianReadyPickupRepairs,
+                'technicianCompletedRepairs' => $technicianCompletedRepairs,
+                'repairStatusCounts' => $repairStatusCounts,
+                'assignedRepairJobs' => $assignedRepairJobs,
+                'newAssignmentsCount' => $newAssignmentsCount,
+                'activityLog' => $activityLog,
+            ]);
+        }
+
+        $recentTransactions = Sale::where('tenant_id', $tenantId)
+            ->with(['customer', 'items'])
+            ->latest()
+            ->limit(6)
+            ->get();
+
+        $lowStockProducts = Product::where('tenant_id', $tenantId)
+            ->whereColumn('stock', '<=', 'low_stock_threshold')
+            ->orderBy('stock', 'asc')
+            ->limit(6)
+            ->get();
+
+        $recentRepairJobs = RepairJob::where('tenant_id', $tenantId)
+            ->with(['customer', 'technician'])
+            ->latest()
+            ->limit(6)
+            ->get();
 
         return view('app.dashboard', [
             'todaySales' => $todaySales,
             'todaySalesLabel' => $todaySalesLabel,
             'totalProducts' => $totalProducts,
             'lowStockCount' => $lowStockCount,
-            'pendingRepairs' => $pendingRepairs,
+            'ongoingRepairJobs' => $ongoingRepairJobs,
             'totalCustomers' => $totalCustomers,
             'salesChartDays' => $salesChartDays,
             'salesChartData' => $salesChartData,
@@ -137,7 +242,15 @@ class DashboardController extends Controller
             'cashierTransactionCount' => $cashierTransactionCount,
             'technicianAssignedRepairs' => $technicianAssignedRepairs,
             'technicianInProgressRepairs' => $technicianInProgressRepairs,
+            'technicianReadyPickupRepairs' => $technicianReadyPickupRepairs,
             'technicianCompletedRepairs' => $technicianCompletedRepairs,
+            'repairStatusCounts' => $repairStatusCounts,
+            'assignedRepairJobs' => $assignedRepairJobs,
+            'newAssignmentsCount' => $newAssignmentsCount,
+            'activityLog' => $activityLog,
+            'recentTransactions' => $recentTransactions,
+            'lowStockProducts' => $lowStockProducts,
+            'recentRepairJobs' => $recentRepairJobs,
         ]);
     }
 }

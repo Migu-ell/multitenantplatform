@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -11,9 +12,6 @@ use Illuminate\Support\Facades\DB;
 
 class SaleController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
     public function index()
     {
         $salesQuery = Sale::with(['customer', 'items'])
@@ -28,21 +26,41 @@ class SaleController extends Controller
         return view('app.sales.index', compact('sales'));
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
     public function create()
     {
         $products = Product::where('tenant_id', tenant('id'))
             ->where('is_active', true)
-            ->get(['id', 'sku', 'name', 'price', 'stock', 'uom']);
+            ->with('category')
+            ->get(['id', 'sku', 'name', 'price', 'stock', 'uom', 'category_id'])
+            ->map(function ($product) {
+                return [
+                    'id' => $product->id,
+                    'sku' => $product->sku,
+                    'name' => $product->name,
+                    'price' => (float) $product->price,
+                    'stock' => (int) $product->stock,
+                    'uom' => $product->uom,
+                    'category_name' => $product->category?->name ?? 'Uncategorized',
+                ];
+            });
 
-        return view('app.sales.create', compact('products'));
+        $categories = $products->pluck('category_name')->unique()->filter()->values();
+
+        $recentTransactions = Sale::where('tenant_id', tenant('id'))
+            ->with(['cashier'])
+            ->latest()
+            ->limit(5)
+            ->get();
+
+        $lowStockProducts = Product::where('tenant_id', tenant('id'))
+            ->whereColumn('stock', '<=', 'low_stock_threshold')
+            ->orderBy('stock', 'asc')
+            ->limit(5)
+            ->get();
+
+        return view('app.sales.create', compact('products', 'categories', 'recentTransactions', 'lowStockProducts'));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -139,33 +157,21 @@ class SaleController extends Controller
         }
     }
 
-    /**
-     * Display the specified resource.
-     */
     public function show(string $id)
     {
         abort(404);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
     public function edit(string $id)
     {
         abort(404);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(Request $request, string $id)
     {
         abort(404);
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
     public function destroy(string $id)
     {
         abort(404);

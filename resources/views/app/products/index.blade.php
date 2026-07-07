@@ -1,10 +1,10 @@
 <x-layouts.app>
-    <div class="max-w-7xl mx-auto">
+    <div class="page-shell">
         <!-- Page Header -->
-        <div class="mb-8 flex justify-between items-center">
+        <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-                <h1 class="text-3xl font-bold text-gray-900">Products Inventory</h1>
-                <p class="text-gray-600 mt-2">Manage your shop's product catalog</p>
+                <h1 class="page-heading">Products Inventory</h1>
+                <p class="page-subheading">Manage your shop's product catalog</p>
             </div>
             <div class="flex items-center gap-2">
                 <x-button href="{{ route('app.products.import.form') }}" variant="secondary">
@@ -19,40 +19,40 @@
         <!-- Products Table -->
         <x-card>
             <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead class="border-b border-gray-200">
-                        <tr class="bg-gray-50">
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">SKU</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Product Name</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Category</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Price</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Cost</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Stock</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">UOM</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Actions</th>
+                <table class="table-soft w-full">
+                    <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Product Name</th>
+                            <th>Category</th>
+                            <th>Price</th>
+                            <th>Cost</th>
+                            <th>Stock</th>
+                            <th>UOM</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($products as $product)
-                            <tr class="border-b border-gray-200 hover:bg-gray-50">
-                                <td class="py-3 px-4 text-gray-900 font-mono text-xs">{{ $product->sku }}</td>
-                                <td class="py-3 px-4 text-gray-900">{{ $product->name }}</td>
-                                <td class="py-3 px-4 text-gray-600">{{ $product->category?->name ?? 'Uncategorized' }}</td>
-                                <td class="py-3 px-4 text-gray-900 font-semibold">₱{{ number_format($product->price, 2) }}</td>
-                                <td class="py-3 px-4 text-gray-600">₱{{ number_format($product->cost, 2) }}</td>
-                                <td class="py-3 px-4">
+                            <tr>
+                                <td class="font-mono text-xs text-slate-900">{{ $product->sku }}</td>
+                                <td class="text-slate-900">{{ $product->name }}</td>
+                                <td class="text-slate-600">{{ $product->category?->name ?? 'Uncategorized' }}</td>
+                                <td class="font-semibold text-slate-900">₱{{ number_format($product->price, 2) }}</td>
+                                <td class="text-slate-600">₱{{ number_format($product->cost, 2) }}</td>
+                                <td>
                                     <div class="flex items-center gap-2">
-                                        <span class="text-gray-900">{{ $product->stock }}</span>
+                                        <span class="text-slate-900">{{ $product->stock }}</span>
                                         @if ($product->stock <= $product->low_stock_threshold)
                                             <x-badge status="pending">Low</x-badge>
                                         @endif
                                     </div>
                                 </td>
-                                <td class="py-3 px-4 text-gray-600">{{ $product->uom ?? 'N/A' }}</td>
-                                <td class="py-3 px-4">
+                                <td class="text-slate-600">{{ $product->uom ?? 'N/A' }}</td>
+                                <td>
                                     <div class="flex items-center gap-2">
                                         <a href="{{ route('app.products.edit', $product->id) }}" 
-                                           class="text-green-600 hover:text-green-900 text-sm font-medium">
+                                           class="action-link">
                                             Edit
                                         </a>
                                         <form action="{{ route('app.products.destroy', $product->id) }}" 
@@ -60,7 +60,7 @@
                                               onsubmit="return confirm('Are you sure?')">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="text-red-600 hover:text-red-900 text-sm font-medium">
+                                            <button type="submit" class="action-link-danger">
                                                 Delete
                                             </button>
                                         </form>
@@ -69,8 +69,8 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="py-8 text-center text-gray-500">
-                                    No products found. <a href="{{ route('app.products.create') }}" class="text-green-600 hover:underline">Add one</a>
+                                <td colspan="8" class="py-8 text-center text-slate-500">
+                                    No products found. <a href="{{ route('app.products.create') }}" class="text-blue-600 hover:underline">Add one</a>
                                 </td>
                             </tr>
                         @endforelse
