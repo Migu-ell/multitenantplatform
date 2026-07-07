@@ -1,215 +1,488 @@
 <x-layouts.app>
-    <div class="max-w-7xl mx-auto">
-        @php
-            $role = auth()->user()->role;
-        @endphp
-        <!-- Page Header -->
-        <div class="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-                <h1 class="text-3xl font-bold text-gray-900">Dashboard</h1>
-                <p class="text-gray-600 mt-2">Welcome back, {{ auth()->user()->name }}!</p>
-            </div>
-            @if (in_array($role, ['shop_admin', 'cashier'], true))
-                <form method="GET" class="flex items-center gap-2">
-                    <label for="month" class="text-sm text-gray-600">Month</label>
-                    <select id="month" name="month" onchange="this.form.submit()"
-                            class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500">
-                        @foreach ($monthOptions as $option)
-                            <option value="{{ $option['value'] }}" @selected($option['value'] === $selectedMonth)>
-                                {{ $option['label'] }}
-                            </option>
-                        @endforeach
-                    </select>
-                </form>
-            @endif
-        </div>
-        
-        <!-- Stats Grid -->
-        @if ($role === 'shop_admin')
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 mb-8">
-                <x-stat-card 
-                    :label="$todaySalesLabel ?? 'Today\'s Sales'"
-                    value="₱{{ number_format($todaySales ?? 0, 2) }}"
-                    color="green"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
-                />
-                
-                <x-stat-card 
-                    label="Total Products"
-                    value="{{ $totalProducts ?? 0 }}"
-                    color="blue"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M20 7l-8-4-8 4m0 0l8 4m-8-4v10l8 4m0-10l8 4m-8-4v10M8 5.5v10M16 5.5v10"/></svg>'
-                />
-                
-                <x-stat-card 
-                    label="Low Stock"
-                    value="{{ $lowStockCount ?? 0 }}"
-                    color="red"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 8v4m0 4v.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
-                />
-                
-                <x-stat-card 
-                    label="Pending Repairs"
-                    value="{{ $pendingRepairs ?? 0 }}"
-                    color="yellow"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>'
-                />
-                
-                <x-stat-card 
-                    label="Total Customers"
-                    value="{{ $totalCustomers ?? 0 }}"
-                    color="purple"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 4.354a4 4 0 110 5.292M15 10H9m6 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
-                />
-            </div>
-        @endif
-
-        @if ($role === 'cashier')
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                <x-stat-card 
-                    :label="$todaySalesLabel ?? 'Today\'s Sales'"
-                    value="₱{{ number_format($todaySales ?? 0, 2) }}"
-                    color="green"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
-                />
-                <x-stat-card 
-                    label="Total Sales"
-                    value="₱{{ number_format($cashierTotalSales ?? 0, 2) }}"
-                    color="blue"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M4 4h16v4H4V4zm0 6h16v10H4V10z"/></svg>'
-                />
-                <x-stat-card 
-                    label="Transactions"
-                    value="{{ $cashierTransactionCount ?? 0 }}"
-                    color="yellow"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2zm0 4h14M7 11h4m-4 4h10"/></svg>'
-                />
-            </div>
-        @endif
-
-        @if ($role === 'technician')
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                <x-stat-card 
-                    label="Assigned Repairs"
-                    value="{{ $technicianAssignedRepairs ?? 0 }}"
-                    color="blue"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>'
-                />
-                <x-stat-card 
-                    label="In Progress"
-                    value="{{ $technicianInProgressRepairs ?? 0 }}"
-                    color="yellow"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 6v6l4 2"/></svg>'
-                />
-                <x-stat-card 
-                    label="Completed / Released"
-                    value="{{ $technicianCompletedRepairs ?? 0 }}"
-                    color="green"
-                    icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>'
-                />
-            </div>
-        @endif
-        
-        <!-- Sales Chart -->
-        @if (in_array($role, ['shop_admin', 'cashier'], true))
-            <x-card title="Sales Trend - {{ $selectedMonthLabel ?? '' }}" class="lg:col-span-2">
-                <div style="position: relative; height: 400px;">
-                    <canvas id="salesChart"></canvas>
+    <div class="max-w-7xl mx-auto space-y-8">
+        @if (auth()->user()->role === 'technician')
+            <section class="rounded-2xl app-hero-surface px-6 py-8 shadow-sm ring-1 ring-white/10 text-white">
+                <div class="grid gap-6 lg:grid-cols-[1.5fr_0.95fr] lg:items-center">
+                    <div class="space-y-4">
+                        <p class="text-xs uppercase tracking-[0.18em] text-cyan-300">Technician Dashboard</p>
+                        <h1 class="text-3xl font-semibold tracking-tight">Repair Workbench</h1>
+                        <p class="max-w-2xl text-slate-200/90 text-sm sm:text-base">Track assigned repair jobs, update status quickly, and keep the shop admin informed with minimal clicks.</p>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">New Assignments</p>
+                            <p class="mt-4 text-3xl font-semibold">{{ $newAssignmentsCount ?? 0 }}</p>
+                            <p class="mt-2 text-sm text-slate-300">Assigned in the last 24 hours</p>
+                        </div>
+                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Technician</p>
+                            <p class="mt-4 text-3xl font-semibold">{{ auth()->user()->name }}</p>
+                            <p class="mt-2 text-sm text-slate-300">Ready to update your repair queue</p>
+                        </div>
+                    </div>
                 </div>
-            </x-card>
-        @endif
-        
-        <!-- Quick Actions -->
-        @if ($role === 'shop_admin')
-            <div class="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
-                <x-card>
-                    <div class="text-center">
-                        <div class="text-4xl mb-4">📦</div>
-                        <h3 class="font-semibold text-gray-900 mb-2">Manage Products</h3>
-                        <p class="text-sm text-gray-600 mb-4">Add, edit, or remove products</p>
-                        <x-button href="{{ route('app.products.index') }}" variant="secondary" size="sm">
-                            Go to Products
-                        </x-button>
+            </section>
+
+            <section class="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
+                <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-2">
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Assigned Jobs</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianAssignedRepairs ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-100 text-[#0F172A] shadow-sm">
+                                <i class="fas fa-clipboard-list text-lg"></i>
+                            </div>
+                        </div>
                     </div>
-                </x-card>
-                
-                <x-card>
-                    <div class="text-center">
-                        <div class="text-4xl mb-4">👥</div>
-                        <h3 class="font-semibold text-gray-900 mb-2">Customer Records</h3>
-                        <p class="text-sm text-gray-600 mb-4">View and manage customers</p>
-                        <x-button href="{{ route('app.customers.index') }}" variant="secondary" size="sm">
-                            Go to Customers
-                        </x-button>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">In Progress</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianInProgressRepairs ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-800 shadow-sm">
+                                <i class="fas fa-tools text-lg"></i>
+                            </div>
+                        </div>
                     </div>
-                </x-card>
-                
-                <x-card>
-                    <div class="text-center">
-                        <div class="text-4xl mb-4">🔧</div>
-                        <h3 class="font-semibold text-gray-900 mb-2">Repair Jobs</h3>
-                        <p class="text-sm text-gray-600 mb-4">Track and manage repairs</p>
-                        <x-button href="{{ route('app.repair-jobs.index') }}" variant="secondary" size="sm">
-                            Go to Repair Jobs
-                        </x-button>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Ready for Pickup</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianReadyPickupRepairs ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-100 text-[#0F172A] shadow-sm">
+                                <i class="fas fa-shipping-fast text-lg"></i>
+                            </div>
+                        </div>
                     </div>
-                </x-card>
-            </div>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Completed</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianCompletedRepairs ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-green-100 text-green-800 shadow-sm">
+                                <i class="fas fa-check-circle text-lg"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-900">Jobs by Status</h2>
+                            <p class="mt-1 text-sm text-slate-500">Status distribution for your assigned queue.</p>
+                        </div>
+                        <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ array_sum($repairStatusCounts) ?? 0 }} total</span>
+                    </div>
+
+                    @php
+                        $statusTotal = array_sum($repairStatusCounts) ?: 1;
+                    @endphp
+                    <div class="mt-6 space-y-4">
+                        @foreach (['pending' => 'Received', 'in_progress' => 'Under Repair', 'released' => 'Ready for Pickup', 'completed' => 'Completed'] as $statusKey => $label)
+                            @php
+                                $count = $repairStatusCounts[$statusKey] ?? 0;
+                                $percent = round(($count / $statusTotal) * 100);
+                            @endphp
+                            <div>
+                                <div class="flex items-center justify-between text-sm text-slate-500">
+                                    <span>{{ $label }}</span>
+                                    <span>{{ $count }} job{{ $count === 1 ? '' : 's' }}</span>
+                                </div>
+                                <div class="mt-2 h-3 overflow-hidden rounded-xl bg-slate-100">
+                                    <div class="h-full rounded-xl bg-teal-500" style="width: {{ max(4, $percent) }}%;"></div>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </section>
+
+            <section class="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
+                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
+                        <div>
+                            <h2 class="text-xl font-semibold text-slate-900">Assigned Repair Jobs</h2>
+                            <p class="mt-1 text-sm text-slate-500">Open jobs assigned to you, ready for updates.</p>
+                        </div>
+                        <a href="{{ route('app.repair-jobs.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-50">
+                            View full queue
+                            <i class="fas fa-arrow-right text-xs"></i>
+                        </a>
+                    </div>
+
+                    <div class="mt-6 overflow-x-auto">
+                        <table class="min-w-full text-left text-sm text-slate-600">
+                            <thead class="bg-slate-50 text-slate-900">
+                                <tr>
+                                    <th class="px-4 py-3 font-semibold">Job #</th>
+                                    <th class="px-4 py-3 font-semibold">Customer</th>
+                                    <th class="px-4 py-3 font-semibold">Device</th>
+                                    <th class="px-4 py-3 font-semibold">Issue</th>
+                                    <th class="px-4 py-3 font-semibold">Received</th>
+                                    <th class="px-4 py-3 font-semibold">Status</th>
+                                    <th class="px-4 py-3 font-semibold">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                @forelse ($assignedRepairJobs as $job)
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-4 font-mono text-xs text-slate-900">#{{ $job->id }}</td>
+                                        <td class="px-4 py-4 text-slate-900">{{ $job->customer?->name ?? 'Walk-in' }}</td>
+                                        <td class="px-4 py-4 text-slate-600">{{ $job->device }}</td>
+                                        <td class="px-4 py-4 text-slate-600 text-xs">{{ Str::limit($job->issue_description ?? 'No issue details', 40) }}</td>
+                                        <td class="px-4 py-4 text-slate-600">{{ $job->created_at->format('M d') }}</td>
+                                        <td class="px-4 py-4">
+                                            <x-badge status="{{ $job->status }}">{{ ucfirst(str_replace('_', ' ', $job->status)) }}</x-badge>
+                                        </td>
+                                        <td class="px-4 py-4">
+                                            <div class="flex flex-wrap gap-2">
+                                                <a href="{{ route('app.repair-jobs.edit', $job->id) }}" class="rounded-xl border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200">View</a>
+                                                <a href="{{ route('app.repair-jobs.edit', $job->id) }}" class="rounded-xl bg-teal-500 px-3 py-1 text-xs font-semibold text-white hover:bg-cyan-400">Update</a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="7" class="px-4 py-8 text-center text-slate-500">No assigned repair jobs yet. Check back when new work is assigned to you.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="space-y-6">
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                            <div>
+                                <h2 class="text-lg font-semibold text-slate-900">Recent Activity</h2>
+                                <p class="mt-1 text-sm text-slate-500">Latest job updates you made.</p>
+                            </div>
+                            <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $activityLog->count() }} entries</span>
+                        </div>
+                        <div class="mt-6 space-y-4">
+                            @forelse ($activityLog as $entry)
+                                <div class="rounded-2xl bg-slate-50 p-4">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div>
+                                            <p class="text-sm font-semibold text-slate-900">Job #{{ $entry['job_id'] }} · {{ $entry['device'] }}</p>
+                                            <p class="mt-1 text-xs text-slate-500">{{ $entry['updated_at'] }}</p>
+                                        </div>
+                                        <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 ring-1 ring-teal-100">{{ $entry['status_label'] }}</span>
+                                    </div>
+                                    <p class="mt-3 text-sm text-slate-600">{{ $entry['note'] }}</p>
+                                </div>
+                            @empty
+                                <div class="rounded-2xl bg-slate-50 p-5 text-sm text-slate-500">No recent activity yet. Updates will appear here once you change job statuses.</div>
+                            @endforelse
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-slate-950 p-6 text-slate-100 shadow-sm ring-1 ring-slate-800">
+                        <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                            <div>
+                                <h2 class="text-lg font-semibold text-white">Notifications</h2>
+                                <p class="mt-1 text-sm text-slate-400">Status confirmations and admin alerts.</p>
+                            </div>
+                            <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">Live update</span>
+                        </div>
+
+                        <div class="mt-6 space-y-4 text-sm text-slate-200">
+                            <div class="rounded-2xl bg-slate-950/90 p-4">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div>
+                                        <p class="font-semibold text-white">Auto-notify admin</p>
+                                        <p class="mt-1 text-slate-400">When you mark a job completed, the shop admin receives a notification.</p>
+                                    </div>
+                                    <span class="rounded-xl bg-teal-500/10 px-3 py-1 text-xs font-semibold text-cyan-200">Enabled</span>
+                                </div>
+                            </div>
+
+                            <div class="rounded-2xl bg-slate-950/90 p-4">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div>
+                                        <p class="font-semibold text-white">New repair job assigned</p>
+                                        <p class="mt-1 text-slate-400">{{ $newAssignmentsCount ?? 0 }} jobs assigned in the last 24 hours.</p>
+                                    </div>
+                                    <i class="fas fa-bell text-cyan-300"></i>
+                                </div>
+                            </div>
+
+                            <div class="rounded-2xl bg-slate-950/90 p-4 text-slate-400">
+                                <p class="font-semibold text-white">Workshop reminder</p>
+                                <p class="mt-1">Keep customer contact details handy and update status after each repair milestone.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        @else
+            <section class="rounded-2xl bg-slate-950 px-6 py-8 shadow-sm ring-1 ring-slate-200/80/10 text-white">
+                <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr] lg:items-end">
+                    <div class="space-y-4">
+                        <p class="text-xs uppercase tracking-[0.18em] text-cyan-200">Shop Admin Dashboard</p>
+                        <h1 class="text-3xl font-semibold tracking-tight">Computer Parts Retail & Service</h1>
+                        <p class="max-w-2xl text-slate-100/85 text-sm sm:text-base">Manage inventory, sales, demand forecasting and repair workflows with a clean and responsive control center built for modern computer stores.</p>
+                    </div>
+
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Daily Sales</p>
+                            <p class="mt-3 text-3xl font-semibold">₱{{ number_format($todaySales ?? 0, 2) }}</p>
+                            <p class="mt-2 text-sm text-slate-300">{{ $todaySalesLabel }}</p>
+                        </div>
+                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Ongoing Repairs</p>
+                            <p class="mt-3 text-3xl font-semibold">{{ $ongoingRepairJobs ?? 0 }}</p>
+                            <p class="mt-2 text-sm text-slate-300">Active repair jobs in progress</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
+                <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-2">
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Total Products</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $totalProducts ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0F172A] shadow-sm">
+                                <i class="fas fa-boxes text-lg"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Low Stock Items</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $lowStockCount ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E] shadow-sm">
+                                <i class="fas fa-exclamation-triangle text-lg"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Today's Sales</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">₱{{ number_format($todaySales ?? 0, 2) }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#166534] shadow-sm">
+                                <i class="fas fa-coins text-lg"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Ongoing Repair Jobs</p>
+                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $ongoingRepairJobs ?? 0 }}</p>
+                            </div>
+                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#DBEAFE] text-slate-900 shadow-sm">
+                                <i class="fas fa-tools text-lg"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid gap-6">
+                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                        <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                            <div>
+                                <h2 class="text-lg font-semibold text-slate-900">Sales Overview</h2>
+                                <p class="mt-1 text-sm text-slate-500">Track daily performance for the selected month.</p>
+                            </div>
+                            <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $selectedMonthLabel }}</span>
+                        </div>
+                        <div class="mt-6 h-72">
+                            <canvas id="salesChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-slate-950 p-6 shadow-sm text-slate-100 ring-1 ring-slate-800">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <h2 class="text-lg font-semibold">Low Stock Alerts</h2>
+                                <p class="mt-1 text-sm text-slate-400">Products that need restocking soon.</p>
+                            </div>
+                            <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">{{ $lowStockProducts->count() }} items</span>
+                        </div>
+
+                        <div class="mt-6 space-y-4">
+                            @forelse ($lowStockProducts as $product)
+                                <div class="rounded-2xl bg-slate-950/90 p-4">
+                                    <div class="flex items-center justify-between gap-3">
+                                        <div>
+                                            <p class="font-semibold text-white">{{ $product->name }}</p>
+                                            <p class="text-xs text-slate-400 mt-1">Category: {{ $product->category?->name ?? '–' }}</p>
+                                        </div>
+                                        <span class="rounded-2xl bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-200">{{ $product->stock }} left</span>
+                                    </div>
+                                    <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
+                                        <span>Reorder Threshold: {{ $product->low_stock_threshold }}</span>
+                                        <span>Status: {{ $product->stock <= $product->low_stock_threshold ? 'Critical' : 'Watch' }}</span>
+                                    </div>
+                                </div>
+                            @empty
+                                <div class="rounded-2xl bg-slate-950/90 p-5 text-sm text-slate-400">No low stock products at the moment. Inventory is healthy.</div>
+                            @endforelse
+                        </div>
+                        <div class="mt-6 flex justify-end">
+                            <a href="{{ route('app.products.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-cyan-400 px-4 py-3 text-sm font-semibold text-[#0F172A] hover:bg-cyan-300">
+                                View Inventory
+                                <i class="fas fa-arrow-right text-xs"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="grid gap-6 xl:grid-cols-[1.4fr_0.95fr]">
+                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-900">Recent Transactions</h2>
+                            <p class="mt-1 text-sm text-slate-500">Latest sales across the shop.</p>
+                        </div>
+                        <a href="{{ route('app.sales.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">View all</a>
+                    </div>
+
+                    <div class="mt-6 overflow-x-auto">
+                        <table class="min-w-full text-left text-sm text-slate-600">
+                            <thead class="bg-slate-50 text-slate-900">
+                                <tr>
+                                    <th class="px-4 py-3 font-semibold">ID</th>
+                                    <th class="px-4 py-3 font-semibold">Customer</th>
+                                    <th class="px-4 py-3 font-semibold">Amount</th>
+                                    <th class="px-4 py-3 font-semibold">Items</th>
+                                    <th class="px-4 py-3 font-semibold">Payment</th>
+                                    <th class="px-4 py-3 font-semibold">Date</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                @forelse ($recentTransactions as $sale)
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-4 font-mono text-xs text-slate-900">{{ $sale->id }}</td>
+                                        <td class="px-4 py-4">{{ $sale->customer?->name ?? 'Walk-in' }}</td>
+                                        <td class="px-4 py-4 font-semibold text-slate-900">₱{{ number_format($sale->total_amount, 2) }}</td>
+                                        <td class="px-4 py-4">{{ $sale->items->sum('quantity') }} items</td>
+                                        <td class="px-4 py-4">{{ ucfirst($sale->payment_method ?? 'cash') }}</td>
+                                        <td class="px-4 py-4">{{ $sale->created_at->format('M d, Y') }}</td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" class="px-4 py-8 text-center text-slate-500">No recent transactions available.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-900">Recent Repair Jobs</h2>
+                            <p class="mt-1 text-sm text-slate-500">Open and completed jobs overview.</p>
+                        </div>
+                        <a href="{{ route('app.repair-jobs.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">Manage repairs</a>
+                    </div>
+
+                    <div class="mt-6 space-y-4">
+                        @forelse ($recentRepairJobs as $job)
+                            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="space-y-2">
+                                        <p class="text-sm font-semibold text-slate-900">{{ $job->device ?? 'Unknown device' }}</p>
+                                        <p class="text-xs text-slate-500">Order #{{ $job->id }} · {{ $job->customer?->name ?? 'Customer unknown' }}</p>
+                                    </div>
+                                    <span class="inline-flex items-center rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ str_replace('_', ' ', ucfirst($job->status)) }}</span>
+                                </div>
+                                <div class="mt-3 flex items-center justify-between gap-3 text-sm text-slate-600">
+                                    <span>{{ $job->technician?->name ?? 'Unassigned' }}</span>
+                                    <span>{{ $job->created_at->format('M d, Y') }}</span>
+                                </div>
+                            </div>
+                        @empty
+                            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-slate-500">No repair jobs logged yet.</div>
+                        @endforelse
+                    </div>
+                </div>
+            </section>
         @endif
     </div>
-    
-    @if (in_array($role, ['shop_admin', 'cashier'], true))
-        <script>
-            document.addEventListener('DOMContentLoaded', function() {
-                const ctx = document.getElementById('salesChart').getContext('2d');
-                
-                const labels = @json($salesChartDays ?? []);
-                const data = @json($salesChartData ?? []);
-                
-                new Chart(ctx, {
-                    type: 'line',
-                    data: {
-                        labels: labels,
-                        datasets: [{
-                            label: 'Daily Sales (₱)',
-                            data: data,
-                            borderColor: '#16a34a',
-                            backgroundColor: 'rgba(22, 163, 74, 0.1)',
-                            borderWidth: 2,
-                            fill: true,
-                            tension: 0.4,
-                            pointBackgroundColor: '#16a34a',
-                            pointBorderColor: '#fff',
-                            pointBorderWidth: 2,
-                            pointRadius: 4,
-                            pointHoverRadius: 6
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: {
-                                display: true,
-                                labels: {
-                                    usePointStyle: true,
-                                    padding: 15
-                                }
-                            }
+
+    @if (! auth()->user() || ! in_array(auth()->user()->role, ['technician'], true))
+        @if (in_array(auth()->user()->role, ['shop_admin', 'cashier'], true))
+            <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    const ctx = document.getElementById('salesChart')?.getContext('2d');
+                    if (!ctx) {
+                        return;
+                    }
+                    const labels = @json($salesChartDays ?? []);
+                    const data = @json($salesChartData ?? []);
+
+                    new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: 'Sales',
+                                data: data,
+                                borderColor: '#06B6D4',
+                                backgroundColor: 'rgba(6, 182, 212, 0.18)',
+                                borderWidth: 3,
+                                fill: true,
+                                tension: 0.35,
+                                pointBackgroundColor: '#FFFFFF',
+                                pointBorderColor: '#06B6D4',
+                                pointBorderWidth: 2,
+                                pointRadius: 4,
+                                pointHoverRadius: 6,
+                            }],
                         },
-                        scales: {
-                            y: {
-                                beginAtZero: true,
-                                ticks: {
-                                    callback: function(value) {
-                                        return '₱' + value.toLocaleString();
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false },
+                            },
+                            scales: {
+                                x: {
+                                    grid: { display: false },
+                                    ticks: { color: '#475569' },
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    grid: { color: 'rgba(148, 163, 184, 0.15)' },
+                                    ticks: {
+                                        color: '#475569',
+                                        callback: function (value) {
+                                            return '₱' + value.toLocaleString();
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
+                    });
                 });
-            });
-        </script>
+            </script>
+        @endif
     @endif
 </x-layouts.app>

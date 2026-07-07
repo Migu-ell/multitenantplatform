@@ -11,9 +11,15 @@ use Illuminate\Support\Facades\Hash;
 
 class TenantController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $tenants = Tenant::with('domains')->latest()->paginate(10);
+        $tenants = Tenant::with('domains')
+            ->when($request->q, fn ($query, $q) => $query->where('shop_name', 'like', "%{$q}%"))
+            ->when($request->status, fn ($query, $status) => $query->where('status', $status))
+            ->latest()
+            ->paginate(12)
+            ->withQueryString();
+
         return view('super-admin.tenants.index', compact('tenants'));
     }
 
@@ -25,16 +31,16 @@ class TenantController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'shop_name'      => 'required|string|max:100',
-            'owner_name'     => 'required|string|max:100',
-            'email'          => 'required|email|unique:tenants,email|unique:users,email',
-            'phone_number'   => 'nullable|string|max:20',
-            'domain'         => 'required|string',
-            'admin_password' => 'required|string|min:8',
-            'status'         => 'required|in:active,inactive',
+            'shop_name'        => 'required|string|max:100',
+            'business_address' => 'nullable|string|max:255',
+            'owner_name'       => 'required|string|max:100',
+            'email'            => 'required|email|unique:tenants,email|unique:users,email',
+            'phone_number'     => 'nullable|string|max:20',
+            'username'         => 'nullable|string|max:50',
+            'password'         => 'required|string|min:8',
+            'status'           => 'required|in:active,inactive',
         ]);
 
-        // Create tenant
         $tenant = Tenant::create([
             'id'           => Str::slug($validated['shop_name']) . '-' . Str::random(4),
             'shop_name'    => $validated['shop_name'],
@@ -42,19 +48,21 @@ class TenantController extends Controller
             'email'        => $validated['email'],
             'phone_number' => $validated['phone_number'] ?? null,
             'status'       => $validated['status'],
+            'data'         => [
+                'business_address' => $validated['business_address'] ?? null,
+                'username'         => $validated['username'] ?? null,
+            ],
         ]);
 
-        // Create domain
         $tenant->domains()->create([
-            'domain' => $validated['domain'] . '.' . config('app.central_domain', 'localhost'),
+            'domain' => Str::slug($validated['shop_name']) . '.' . config('app.central_domain', 'localhost'),
         ]);
 
-        // Create shop admin user for this tenant
         User::create([
             'tenant_id' => $tenant->id,
             'name'      => $validated['owner_name'],
             'email'     => $validated['email'],
-            'password'  => bcrypt($validated['admin_password']),
+            'password'  => bcrypt($validated['password']),
             'role'      => 'shop_admin',
             'is_active' => true,
         ]);
@@ -78,13 +86,24 @@ class TenantController extends Controller
     public function update(Request $request, Tenant $tenant)
     {
         $validated = $request->validate([
-            'shop_name'    => 'required|string|max:100',
-            'owner_name'   => 'required|string|max:100',
-            'phone_number' => 'nullable|string|max:20',
-            'status'       => 'required|in:active,inactive',
+            'shop_name'        => 'required|string|max:100',
+            'business_address' => 'nullable|string|max:255',
+            'owner_name'       => 'required|string|max:100',
+            'phone_number'     => 'nullable|string|max:20',
+            'username'         => 'nullable|string|max:50',
+            'status'           => 'required|in:active,inactive',
         ]);
 
-        $tenant->update($validated);
+        $tenant->update([
+            'shop_name'    => $validated['shop_name'],
+            'owner_name'   => $validated['owner_name'],
+            'phone_number' => $validated['phone_number'] ?? null,
+            'status'       => $validated['status'],
+            'data'         => array_merge($tenant->data ?? [], [
+                'business_address' => $validated['business_address'] ?? null,
+                'username'         => $validated['username'] ?? null,
+            ]),
+        ]);
 
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant updated successfully.');

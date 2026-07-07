@@ -1,98 +1,284 @@
-<x-layouts.super-admin>
-    <div class="max-w-7xl mx-auto">
-        <!-- Page Header -->
-        <div class="mb-8 flex justify-between items-center">
-            <div>
-                <h1 class="text-3xl font-bold text-gray-900">Tenants Management</h1>
-                <p class="text-gray-600 mt-2">Manage all shop tenants on the platform</p>
-            </div>
-            <x-button href="{{ route('admin.tenants.create') }}" variant="primary">
-                <i class="fas fa-plus"></i> New Tenant
-            </x-button>
-        </div>
-        
-        @if ($errors->has('admin_password'))
-            <div class="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-                {{ $errors->first('admin_password') }}
-            </div>
-        @endif
+<x-layouts.super-admin :fixed-viewport="true">
+    @php
+        $activeFilters = collect([request('q'), request('status')])->filter()->count();
+    @endphp
 
-        <!-- Tenants Table -->
-        <x-card>
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead class="border-b border-gray-200">
-                        <tr class="bg-gray-50">
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Shop Name</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Owner</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Email</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Domain</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Status</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Actions</th>
+    <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4">
+        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="grid gap-5 lg:grid-cols-[1.3fr_auto] lg:items-center">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Super Admin Workspace</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenant Management</h1>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops quickly, review tenant status, and keep platform account details tidy.</p>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-[auto_auto] sm:items-center">
+                    <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Visible Tenants</p>
+                        <p class="mt-2 text-3xl font-semibold">{{ $tenants->total() }}</p>
+                    </div>
+                    <button type="button"
+                            x-data
+                            @click="$dispatch('open-modal', 'tenant-create')"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-600 hover:to-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20">
+                        <i class="fas fa-plus"></i>
+                        New Tenant
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div>
+                <p class="text-sm font-semibold text-slate-950">Tenants</p>
+                <p class="mt-1 text-xs text-slate-500">
+                    @if ($activeFilters)
+                        Showing filtered results
+                    @else
+                        Showing all registered tenant workspaces
+                    @endif
+                </p>
+            </div>
+            <div class="flex items-center gap-2">
+                @if ($activeFilters)
+                    <a href="{{ route('admin.tenants.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                        Clear
+                    </a>
+                @endif
+                <button type="button"
+                        x-data
+                        @click="$dispatch('open-modal', 'tenant-filter')"
+                        class="relative inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
+                        aria-label="Open tenant filters"
+                        title="Filter tenants">
+                    <i class="fas fa-filter text-sm"></i>
+                    @if ($activeFilters)
+                        <span class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{{ $activeFilters }}</span>
+                    @endif
+                </button>
+            </div>
+        </div>
+
+        <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div class="min-h-0 flex-1 overflow-auto">
+                <table class="table-soft w-full min-w-[980px]">
+                    <thead class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <tr>
+                            <th>Tenant ID</th>
+                            <th>Business Name</th>
+                            <th>Owner Name</th>
+                            <th>Email Address</th>
+                            <th>Contact Number</th>
+                            <th>Status</th>
+                            <th>Date Created</th>
+                            <th class="w-20">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($tenants as $tenant)
-                            <tr class="border-b border-gray-200 hover:bg-gray-50">
-                                <td class="py-3 px-4 text-gray-900 font-medium">{{ $tenant->shop_name }}</td>
-                                <td class="py-3 px-4 text-gray-600">{{ $tenant->owner_name }}</td>
-                                <td class="py-3 px-4 text-gray-600">{{ $tenant->email }}</td>
-                                <td class="py-3 px-4 text-gray-600 font-mono text-xs">{{ $tenant->domains->first()?->domain ?? 'N/A' }}</td>
-                                <td class="py-3 px-4">
-                                    <x-badge status="{{ $tenant->status }}">
-                                        {{ ucfirst($tenant->status) }}
-                                    </x-badge>
-                                </td>
-                                <td class="py-3 px-4">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <a href="{{ route('admin.tenants.show', $tenant->id) }}" 
-                                           class="text-blue-600 hover:text-blue-900 text-sm font-medium">
-                                            View
-                                        </a>
-                                        <a href="{{ route('admin.tenants.edit', $tenant->id) }}" 
-                                           class="text-green-600 hover:text-green-900 text-sm font-medium">
-                                            Edit
-                                        </a>
-                                        <form action="{{ route('admin.tenants.destroy', $tenant->id) }}" 
-                                              method="POST" class="inline"
-                                              onsubmit="return confirm('Are you sure?')">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="text-red-600 hover:text-red-900 text-sm font-medium">
-                                                Delete
-                                            </button>
-                                        </form>
-                                        <form method="POST" action="{{ route('admin.tenants.repair', $tenant) }}"
-                                              class="flex flex-wrap items-center gap-2">
-                                            @csrf
-                                            <input type="password" name="admin_password"
-                                                placeholder="New admin password (if missing)"
-                                                autocomplete="new-password"
-                                                class="w-52 rounded-md border-gray-300 text-xs shadow-sm focus:border-green-500 focus:ring-green-500">
-                                            <button type="submit" class="text-indigo-600 hover:text-indigo-900 text-sm font-medium">
-                                                Repair Admin
-                                            </button>
-                                        </form>
-                                    </div>
+                            <tr>
+                                <td class="font-medium text-slate-700">{{ $tenant->id }}</td>
+                                <td class="font-semibold text-slate-950">{{ $tenant->shop_name }}</td>
+                                <td class="text-slate-600">{{ $tenant->owner_name }}</td>
+                                <td class="text-slate-600">{{ $tenant->email }}</td>
+                                <td class="text-slate-600">{{ $tenant->phone_number ?? 'N/A' }}</td>
+                                <td><x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge></td>
+                                <td class="text-slate-600">{{ $tenant->created_at->format('M d, Y') }}</td>
+                                <td>
+                                    <button type="button"
+                                            x-data
+                                            @click="$dispatch('open-modal', 'tenant-actions-{{ $tenant->id }}')"
+                                            class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
+                                            aria-label="Open actions for {{ $tenant->shop_name }}"
+                                            title="Tenant actions">
+                                        <i class="fas fa-ellipsis-h text-sm"></i>
+                                    </button>
+
+                                    <x-modal name="tenant-actions-{{ $tenant->id }}" maxWidth="md">
+                                        <div class="p-6">
+                                            <div class="flex items-start justify-between gap-4">
+                                                <div class="flex items-center gap-3">
+                                                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
+                                                        <i class="fas fa-store text-base"></i>
+                                                    </div>
+                                                    <div>
+                                                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Tenant Actions</p>
+                                                        <h3 class="mt-1 text-lg font-semibold text-slate-950">{{ $tenant->shop_name }}</h3>
+                                                        <p class="mt-1 text-sm text-slate-500">{{ $tenant->email }}</p>
+                                                    </div>
+                                                </div>
+                                                <button type="button"
+                                                        x-data
+                                                        @click="$dispatch('close-modal', 'tenant-actions-{{ $tenant->id }}')"
+                                                        class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                        aria-label="Close actions modal">
+                                                    <i class="fas fa-times text-sm"></i>
+                                                </button>
+                                            </div>
+
+                                            <div class="mt-6 grid gap-3 sm:grid-cols-3">
+                                                <a href="{{ route('admin.tenants.show', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50">
+                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100 transition group-hover:bg-white"><i class="fas fa-eye text-sm"></i></span>
+                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">View</span>
+                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Open tenant profile.</span>
+                                                </a>
+
+                                                <a href="{{ route('admin.tenants.edit', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50">
+                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 transition group-hover:bg-white"><i class="fas fa-pen text-sm"></i></span>
+                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">Edit</span>
+                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Update tenant details.</span>
+                                                </a>
+
+                                                <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this tenant? This action cannot be undone.');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="group h-full w-full rounded-xl border border-red-200 bg-white p-4 text-left shadow-sm transition hover:bg-red-50">
+                                                        <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-red-700 ring-1 ring-red-100 transition group-hover:bg-white"><i class="fas fa-trash-alt text-sm"></i></span>
+                                                        <span class="mt-4 block text-sm font-semibold text-red-700">Delete</span>
+                                                        <span class="mt-1 block text-xs leading-5 text-red-500">Remove this tenant.</span>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </x-modal>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="py-8 text-center text-gray-500">
-                                    No tenants found. <a href="{{ route('admin.tenants.create') }}" class="text-green-600 hover:underline">Create one</a>
-                                </td>
+                                <td colspan="8" class="py-10 text-center text-slate-500">No tenants found. <button type="button" x-data @click="$dispatch('open-modal', 'tenant-create')" class="font-semibold text-cyan-700 hover:underline">Create one</button>.</td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
-        </x-card>
-        
-        <!-- Pagination -->
-        @if ($tenants->hasPages())
-            <div class="mt-6">
-                {{ $tenants->links() }}
-            </div>
-        @endif
+
+            @if ($tenants->hasPages())
+                <div class="shrink-0 border-t border-slate-100 bg-white px-4 py-3">
+                    {{ $tenants->links() }}
+                </div>
+            @endif
+        </section>
     </div>
+
+    <x-modal name="tenant-create" maxWidth="2xl" :show="$errors->any()" focusable>
+        <form method="POST" action="{{ route('admin.tenants.store') }}" class="max-h-[86vh] overflow-y-auto p-6">
+            @csrf
+
+            <div class="flex items-start justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
+                        <i class="fas fa-store text-base"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Onboarding</p>
+                        <h2 class="mt-1 text-xl font-semibold text-slate-950">Create new tenant</h2>
+                        <p class="mt-1 text-sm leading-6 text-slate-500">Add a shop workspace and configure the primary owner account.</p>
+                    </div>
+                </div>
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close create tenant modal">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+
+            <div class="mt-6">
+                <x-form-errors />
+            </div>
+
+            <div class="mt-6 grid gap-4 md:grid-cols-2">
+                <div class="md:col-span-2">
+                    <x-input-label for="shop_name" value="Business name" />
+                    <x-text-input id="shop_name" name="shop_name" value="{{ old('shop_name') }}" class="mt-2 block w-full" placeholder="e.g., TechRepair Shop" required />
+                    <x-input-error :messages="$errors->get('shop_name')" class="mt-2" />
+                </div>
+
+                <div class="md:col-span-2">
+                    <x-input-label for="business_address" value="Business address" />
+                    <x-text-input id="business_address" name="business_address" value="{{ old('business_address') }}" class="mt-2 block w-full" placeholder="123 Main St, Makati City" />
+                    <x-input-error :messages="$errors->get('business_address')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="owner_name" value="Owner name" />
+                    <x-text-input id="owner_name" name="owner_name" value="{{ old('owner_name') }}" class="mt-2 block w-full" placeholder="Full name of shop owner" required />
+                    <x-input-error :messages="$errors->get('owner_name')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="email" value="Email address" />
+                    <x-text-input id="email" name="email" type="email" value="{{ old('email') }}" class="mt-2 block w-full" placeholder="owner@example.com" required />
+                    <x-input-error :messages="$errors->get('email')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="phone_number" value="Contact number" />
+                    <x-text-input id="phone_number" name="phone_number" type="tel" value="{{ old('phone_number') }}" class="mt-2 block w-full" placeholder="+63 9XX XXXX XXX" />
+                    <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="username" value="Username" />
+                    <x-text-input id="username" name="username" value="{{ old('username') }}" class="mt-2 block w-full" placeholder="admin username" required />
+                    <x-input-error :messages="$errors->get('username')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="password" value="Password" />
+                    <x-text-input id="password" name="password" type="password" class="mt-2 block w-full" placeholder="Enter password" required />
+                    <x-input-error :messages="$errors->get('password')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="status" value="Status" />
+                    <select id="status" name="status" required class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        <option value="active" {{ old('status', 'active') === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ old('status', 'active') === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                    <x-input-error :messages="$errors->get('status')" class="mt-2" />
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Cancel</button>
+                <x-primary-button>
+                    <i class="fas fa-save"></i>
+                    Save tenant
+                </x-primary-button>
+            </div>
+        </form>
+    </x-modal>
+    <x-modal name="tenant-filter" maxWidth="md" focusable>
+        <form method="GET" action="{{ route('admin.tenants.index') }}" class="p-6">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Filters</p>
+                    <h2 class="mt-1 text-xl font-semibold text-slate-950">Refine tenant list</h2>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by business name and narrow results by tenant status.</p>
+                </div>
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-filter')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close filter modal">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+
+            <div class="mt-6 space-y-4">
+                <div>
+                    <x-input-label for="q" value="Business name" />
+                    <x-text-input id="q" name="q" value="{{ request('q') }}" class="mt-2 block w-full" type="search" placeholder="Search business name" />
+                </div>
+                <div>
+                    <x-input-label for="status" value="Status" />
+                    <select id="status" name="status" class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        <option value="">All statuses</option>
+                        <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
+                <a href="{{ route('admin.tenants.index') }}" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Reset</a>
+                <x-primary-button>
+                    Apply filters
+                </x-primary-button>
+            </div>
+        </form>
+    </x-modal>
 </x-layouts.super-admin>

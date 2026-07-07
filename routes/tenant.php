@@ -10,6 +10,7 @@ use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Tenant\StaffController;
 use App\Http\Controllers\Tenant\AnalyticsController;
+use App\Http\Controllers\Tenant\SettingsController;
 use Illuminate\Support\Facades\Route;
 
 // Tenant auth routes
@@ -40,6 +41,8 @@ Route::middleware(['auth', 'tenant.user'])->name('app.')->group(function () {
             ->name('analytics.index');
         Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
             ->name('analytics.forecast');
+        Route::get('/settings', [SettingsController::class, 'index'])
+            ->name('settings.index');
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function () {

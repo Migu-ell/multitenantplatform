@@ -1,69 +1,136 @@
-<x-layouts.super-admin>
-    <div class="max-w-7xl mx-auto">
-        <!-- Page Header -->
-        <div class="mb-8">
-            <h1 class="text-3xl font-bold text-gray-900">Dashboard</h1>
-            <p class="text-gray-600 mt-2">Platform overview and statistics</p>
-        </div>
-        
-        <!-- Stats Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <x-stat-card 
-                label="Total Tenants"
-                value="{{ $totalTenants }}"
-                color="green"
-                icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>'
-            />
-            
-            <x-stat-card 
-                label="Active Tenants"
-                value="{{ $activeTenants }}"
-                color="blue"
-                icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>'
-            />
-            
-            <x-stat-card 
-                label="Total Users"
-                value="{{ $totalUsers }}"
-                color="purple"
-                icon='<svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 1.74 1.97 2.95V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>'
-            />
-        </div>
-        
-        <!-- Recent Activity -->
-        <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <x-card title="Recent Tenants" class="lg:col-span-2">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead class="border-b border-gray-200">
-                            <tr>
-                                <th class="text-left py-3 px-4 font-semibold text-gray-900">Shop Name</th>
-                                <th class="text-left py-3 px-4 font-semibold text-gray-900">Owner</th>
-                                <th class="text-left py-3 px-4 font-semibold text-gray-900">Status</th>
-                                <th class="text-left py-3 px-4 font-semibold text-gray-900">Joined</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @forelse ($recentTenants as $tenant)
-                                <tr class="border-b border-gray-200 hover:bg-gray-50">
-                                    <td class="py-3 px-4 text-gray-900">{{ $tenant->shop_name }}</td>
-                                    <td class="py-3 px-4 text-gray-600">{{ $tenant->owner_name }}</td>
-                                    <td class="py-3 px-4">
-                                        <x-badge status="{{ $tenant->status }}">
-                                            {{ ucfirst($tenant->status) }}
-                                        </x-badge>
-                                    </td>
-                                    <td class="py-3 px-4 text-gray-600">{{ $tenant->created_at->format('M d, Y') }}</td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="4" class="py-8 text-center text-gray-500">No tenants yet</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+<x-layouts.super-admin :hide-header="true" :sidebar-footer-profile="true" :fixed-viewport="true">
+    <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4">
+        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="grid gap-5 lg:grid-cols-[1.35fr_1fr] lg:items-center">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Super Admin Dashboard</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Platform Overview</h1>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Monitor tenant health, growth, and platform activity from one focused control center.</p>
+                    <div class="mt-4 flex flex-wrap gap-3">
+                        <x-button type="button" variant="secondary" onclick="window.location.reload()" class="border-white/10 bg-white/[0.06] text-white hover:bg-white/[0.1]">
+                            <i class="fas fa-sync-alt"></i>
+                            Refresh
+                        </x-button>
+                        <x-button href="{{ route('admin.reports.index') }}" variant="primary">
+                            <i class="fas fa-file-alt"></i>
+                            View Reports
+                        </x-button>
+                    </div>
                 </div>
-            </x-card>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="rounded-2xl bg-white/[0.06] p-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Total Tenants</p>
+                        <p class="mt-3 text-3xl font-semibold">{{ $totalTenants }}</p>
+                        <p class="mt-1 text-sm text-slate-300">Registered shops</p>
+                    </div>
+                    <div class="rounded-2xl bg-white/[0.06] p-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Active Tenants</p>
+                        <p class="mt-3 text-3xl font-semibold">{{ $activeTenants }}</p>
+                        <p class="mt-1 text-sm text-slate-300">Live workspaces</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Total Tenants</p>
+                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700"><i class="fas fa-layer-group"></i></span>
+                </div>
+                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $totalTenants }}</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Active</p>
+                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><i class="fas fa-check"></i></span>
+                </div>
+                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $activeTenants }}</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Inactive</p>
+                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><i class="fas fa-pause"></i></span>
+                </div>
+                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $inactiveTenants }}</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">New This Week</p>
+                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><i class="fas fa-bolt"></i></span>
+                </div>
+                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $newTenants }}</p>
+            </div>
+        </div>
+
+        <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-3">
+            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:col-span-2">
+                <div class="shrink-0 border-b border-slate-100 px-5 py-4">
+                    <h2 class="text-base font-semibold text-slate-950">Tenant Growth</h2>
+                    <p class="mt-1 text-sm text-slate-500">New tenant registrations over the last 7 days.</p>
+                </div>
+                <div class="min-h-0 flex-1 p-5">
+                    <canvas id="tenantChart" class="h-full w-full"></canvas>
+                </div>
+            </section>
+
+            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div class="shrink-0 border-b border-slate-100 px-5 py-4">
+                    <h2 class="text-base font-semibold text-slate-950">Recent Registrations</h2>
+                    <p class="mt-1 text-sm text-slate-500">Latest tenant workspace requests.</p>
+                </div>
+                <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+                    @forelse ($recentTenants as $tenant)
+                        <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate text-sm font-semibold text-slate-900">{{ $tenant->shop_name }}</p>
+                                    <p class="truncate text-sm text-slate-600">{{ $tenant->owner_name }}</p>
+                                </div>
+                                <x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge>
+                            </div>
+                            <p class="mt-2 text-xs text-slate-500">Joined {{ $tenant->created_at->format('M d, Y') }}</p>
+                        </div>
+                    @empty
+                        <p class="text-sm text-slate-500">No recent registrations found.</p>
+                    @endforelse
+                </div>
+            </section>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const ctx = document.getElementById('tenantChart');
+            if (!ctx) return;
+
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: @json($chartLabels),
+                    datasets: [{
+                        label: 'New Tenants',
+                        data: @json($chartValues),
+                        backgroundColor: 'rgba(20, 184, 166, 0.16)',
+                        borderColor: 'rgba(20, 184, 166, 1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.35,
+                        pointRadius: 4,
+                        pointBackgroundColor: 'rgba(20, 184, 166, 1)',
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#64748b' } },
+                        y: { beginAtZero: true, grid: { color: 'rgba(148, 163, 184, 0.2)' }, ticks: { color: '#64748b', precision: 0 } },
+                    },
+                },
+            });
+        });
+    </script>
 </x-layouts.super-admin>

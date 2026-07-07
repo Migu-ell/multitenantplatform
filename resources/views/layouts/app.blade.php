@@ -10,15 +10,15 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="bg-gray-50">
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
     <div x-data="{ sidebarOpen: false }">
         <x-sidebar />
-        
-        <div class="lg:ml-64 flex flex-col min-h-screen">
+
+        <div class="lg:ml-72 flex min-h-screen flex-col">
             <x-header />
-            
+
             <main class="flex-1 overflow-auto">
-                <div class="p-4 md:p-8">
+                <div class="p-4 sm:p-6 lg:p-8">
                     {{ $slot }}
                 </div>
             </main>
