@@ -1,3 +1,8 @@
+@php
+    $centralUrl = rtrim(config('app.url'), '/');
+    $loginUrl = $centralUrl . '/login';
+@endphp
+
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -18,7 +23,7 @@
                         <span class="mt-1 block text-xs font-medium text-slate-500">Cloud Operations</span>
                     </span>
                 </a>
-                <a href="{{ url('/login') }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-teal-500/10">
+                <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-teal-500/10">
                     <x-lucide name="log-in" class="h-4 w-4" />
                     Login
                 </a>

@@ -13,14 +13,20 @@ class TenantController extends Controller
 {
     public function index(Request $request)
     {
+        $sort = $request->input('sort', 'newest');
+
         $tenants = Tenant::with('domains')
             ->when($request->q, fn ($query, $q) => $query->where('shop_name', 'like', "%{$q}%"))
             ->when($request->status, fn ($query, $status) => $query->where('status', $status))
-            ->latest()
+            ->when($sort === 'oldest', fn ($query) => $query->oldest())
+            ->when($sort === 'name_asc', fn ($query) => $query->orderBy('shop_name'))
+            ->when($sort === 'name_desc', fn ($query) => $query->orderByDesc('shop_name'))
+            ->when($sort === 'status', fn ($query) => $query->orderBy('status')->latest())
+            ->when(! in_array($sort, ['oldest', 'name_asc', 'name_desc', 'status'], true), fn ($query) => $query->latest())
             ->paginate(12)
             ->withQueryString();
 
-        return view('super-admin.tenants.index', compact('tenants'));
+        return view('super-admin.tenants.index', compact('tenants', 'sort'));
     }
 
     public function create()
