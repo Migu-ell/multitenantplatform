@@ -12,9 +12,20 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-        'role' => \App\Http\Middleware\CheckRole::class,
-        'tenant.user' => \App\Http\Middleware\EnsureTenantUser::class,
+            'role' => \App\Http\Middleware\CheckRole::class,
+            'tenant.user' => \App\Http\Middleware\EnsureTenantUser::class,
         ]);
+
+        $middleware->redirectGuestsTo(fn () => route('login'));
+        $middleware->redirectUsersTo(function (\Illuminate\Http\Request $request): string {
+            if ($request->user()?->role === 'super_admin') {
+                return route('admin.dashboard');
+            }
+
+            return in_array($request->getHost(), config('tenancy.central_domains', []), true)
+                ? route('landing')
+                : url('/dashboard');
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

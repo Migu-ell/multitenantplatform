@@ -34,6 +34,15 @@ class AuthenticatedSessionController extends Controller
             return redirect()->route('admin.dashboard');
         }
 
+        if (in_array($request->getHost(), config('tenancy.central_domains', []), true)) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->to('/login')
+                ->with('status', 'Please log in from your tenant workspace URL.');
+        }
+
         return redirect()->to('/dashboard');
     }
 
@@ -42,10 +51,7 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
-        $user = $request->user();
-        $redirectTo = $user?->role === 'super_admin'
-            ? route('admin.login')
-            : url('/login');
+        $redirectTo = route('landing');
 
         Auth::guard('web')->logout();
 

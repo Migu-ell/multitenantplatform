@@ -1,6 +1,18 @@
 <x-layouts.super-admin :fixed-viewport="true">
     @php
-        $activeFilters = collect([request('q'), request('status')])->filter()->count();
+        $sort = $sort ?? request('sort', 'newest');
+        $activeFilters = collect([
+            request('q'),
+            request('status'),
+            $sort !== 'newest' ? $sort : null,
+        ])->filter()->count();
+        $sortLabels = [
+            'newest' => 'Newest first',
+            'oldest' => 'Oldest first',
+            'name_asc' => 'Name A-Z',
+            'name_desc' => 'Name Z-A',
+            'status' => 'Status',
+        ];
     @endphp
 
     <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4">
@@ -11,52 +23,62 @@
                     <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenant Management</h1>
                     <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops quickly, review tenant status, and keep platform account details tidy.</p>
                 </div>
-                <div class="grid gap-3 sm:grid-cols-[auto_auto] sm:items-center">
-                    <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Visible Tenants</p>
-                        <p class="mt-2 text-3xl font-semibold">{{ $tenants->total() }}</p>
+                <div class="grid gap-3 lg:min-w-[440px]">
+                    <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                        <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Visible Tenants</p>
+                            <div class="mt-2 flex items-end justify-between gap-3">
+                                <p class="text-3xl font-semibold">{{ $tenants->total() }}</p>
+                                <p class="pb-1 text-xs font-medium text-slate-300">{{ $activeFilters ? 'Filtered' : 'All tenants' }}</p>
+                            </div>
+                        </div>
+                        <button type="button"
+                                x-data
+                                @click="$dispatch('open-modal', 'tenant-create')"
+                                class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-600 hover:to-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20">
+                            <i class="fas fa-plus"></i>
+                            New Tenant
+                        </button>
                     </div>
-                    <button type="button"
-                            x-data
-                            @click="$dispatch('open-modal', 'tenant-create')"
-                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-600 hover:to-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20">
-                        <i class="fas fa-plus"></i>
-                        New Tenant
-                    </button>
+
+                    <div class="flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.06] p-2 shadow-sm backdrop-blur">
+                        <form method="GET" action="{{ route('admin.tenants.index') }}" class="min-w-[180px] flex-1 sm:flex-none">
+                            @if (request('q'))
+                                <input type="hidden" name="q" value="{{ request('q') }}">
+                            @endif
+                            @if (request('status'))
+                                <input type="hidden" name="status" value="{{ request('status') }}">
+                            @endif
+                            <label for="tenant-sort-quick" class="sr-only">Sort tenants</label>
+                            <select id="tenant-sort-quick" name="sort" onchange="this.form.submit()" class="h-10 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 text-sm font-semibold text-white shadow-sm transition focus:border-cyan-300 focus:outline-none focus:ring-4 focus:ring-cyan-300/10">
+                                @foreach ($sortLabels as $value => $label)
+                                    <option value="{{ $value }}" {{ $sort === $value ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </form>
+
+                        @if ($activeFilters)
+                            <a href="{{ route('admin.tenants.index') }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 px-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white">
+                                Clear
+                            </a>
+                        @endif
+
+                        <button type="button"
+                                x-data
+                                @click="$dispatch('open-modal', 'tenant-filter')"
+                                class="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-slate-950/60 text-cyan-200 shadow-sm transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-300/10"
+                                aria-label="Open tenant filters"
+                                title="Filter tenants">
+                            <i class="fas fa-filter text-sm"></i>
+                            @if ($activeFilters)
+                                <span class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{{ $activeFilters }}</span>
+                            @endif
+                        </button>
+                    </div>
                 </div>
             </div>
         </section>
 
-        <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div>
-                <p class="text-sm font-semibold text-slate-950">Tenants</p>
-                <p class="mt-1 text-xs text-slate-500">
-                    @if ($activeFilters)
-                        Showing filtered results
-                    @else
-                        Showing all registered tenant workspaces
-                    @endif
-                </p>
-            </div>
-            <div class="flex items-center gap-2">
-                @if ($activeFilters)
-                    <a href="{{ route('admin.tenants.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                        Clear
-                    </a>
-                @endif
-                <button type="button"
-                        x-data
-                        @click="$dispatch('open-modal', 'tenant-filter')"
-                        class="relative inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
-                        aria-label="Open tenant filters"
-                        title="Filter tenants">
-                    <i class="fas fa-filter text-sm"></i>
-                    @if ($activeFilters)
-                        <span class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{{ $activeFilters }}</span>
-                    @endif
-                </button>
-            </div>
-        </div>
 
         <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="min-h-0 flex-1 overflow-auto">
@@ -245,21 +267,21 @@
             </div>
         </form>
     </x-modal>
-    <x-modal name="tenant-filter" maxWidth="md" focusable>
+    <x-modal name="tenant-filter" maxWidth="lg" focusable>
         <form method="GET" action="{{ route('admin.tenants.index') }}" class="p-6">
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Filters</p>
                     <h2 class="mt-1 text-xl font-semibold text-slate-950">Refine tenant list</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by business name and narrow results by tenant status.</p>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by business name, narrow by status, and choose how tenants are sorted.</p>
                 </div>
                 <button type="button" x-data @click="$dispatch('close-modal', 'tenant-filter')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close filter modal">
                     <i class="fas fa-times text-sm"></i>
                 </button>
             </div>
 
-            <div class="mt-6 space-y-4">
-                <div>
+            <div class="mt-6 grid gap-4 sm:grid-cols-2">
+                <div class="sm:col-span-2">
                     <x-input-label for="q" value="Business name" />
                     <x-text-input id="q" name="q" value="{{ request('q') }}" class="mt-2 block w-full" type="search" placeholder="Search business name" />
                 </div>
@@ -269,6 +291,14 @@
                         <option value="">All statuses</option>
                         <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Active</option>
                         <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                </div>
+                <div>
+                    <x-input-label for="sort" value="Sort by" />
+                    <select id="sort" name="sort" class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        @foreach ($sortLabels as $value => $label)
+                            <option value="{{ $value }}" {{ $sort === $value ? 'selected' : '' }}>{{ $label }}</option>
+                        @endforeach
                     </select>
                 </div>
             </div>

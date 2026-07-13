@@ -1,4 +1,8 @@
 @php
+    $centralUrl = rtrim(config('app.url'), '/');
+    $loginUrl = $centralUrl . '/login';
+    $registerUrl = $centralUrl . '/register';
+
     $features = [
         [
             'icon' => 'shield-check',
@@ -85,8 +89,8 @@
                 </nav>
 
                 <div class="hidden items-center gap-3 lg:flex">
-                    <a href="{{ url('/login') }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login</a>
-                    <a href="{{ url('/register') }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
+                    <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login</a>
+                    <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
                         Get Started
                         <x-lucide name="arrow-right" class="h-4 w-4" />
                     </a>
@@ -104,8 +108,8 @@
                     <a href="#benefits" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Benefits</a>
                     <a href="#pricing" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Pricing/Contact</a>
                     <div class="mt-2 grid grid-cols-2 gap-2">
-                        <a href="{{ url('/login') }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">Login</a>
-                        <a href="{{ url('/register') }}" class="inline-flex h-10 items-center justify-center rounded-xl bg-teal-300 font-semibold text-slate-950">Register</a>
+                        <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">Login</a>
+                        <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl bg-teal-300 font-semibold text-slate-950">Register</a>
                     </div>
                 </div>
             </div>
@@ -119,11 +123,11 @@
                     <h1 class="mt-8 max-w-4xl text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">Computer Shop Operations Platform</h1>
                     <p class="mt-6 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg">Run inventory, sales, repairs, staff access, and demand forecasting from one secure cloud workspace designed for growing computer retail teams.</p>
                     <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-                        <a href="{{ url('/register') }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-950/20 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
+                        <a href="{{ $registerUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-950/20 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
                             Register Your Shop
                             <x-lucide name="arrow-right" class="h-4 w-4" />
                         </a>
-                        <a href="{{ url('/login') }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white transition hover:bg-white/15 focus:outline-none focus:ring-4 focus:ring-teal-300/20">
+                        <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white transition hover:bg-white/15 focus:outline-none focus:ring-4 focus:ring-teal-300/20">
                             <x-lucide name="log-in" class="h-4 w-4" />
                             Login
                         </a>
@@ -247,11 +251,11 @@
                             <p class="mt-4 max-w-2xl text-sm leading-6 text-slate-300">Existing tenants can continue directly to login. New shops can submit registration details for platform review and setup.</p>
                         </div>
                         <div class="flex flex-col gap-3 sm:flex-row lg:flex-col">
-                            <a href="{{ url('/register') }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
+                            <a href="{{ $registerUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
                                 Register Your Shop
                                 <x-lucide name="arrow-right" class="h-4 w-4" />
                             </a>
-                            <a href="{{ url('/login') }}" class="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login to your tenant</a>
+                            <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login to your tenant</a>
                         </div>
                     </div>
                 </div>
@@ -275,8 +279,8 @@
                     <div class="mt-4 grid gap-2 text-sm text-slate-600">
                         <a href="#features" class="hover:text-slate-950">Features</a>
                         <a href="#benefits" class="hover:text-slate-950">Benefits</a>
-                        <a href="{{ url('/register') }}" class="hover:text-slate-950">Register</a>
-                        <a href="{{ url('/login') }}" class="hover:text-slate-950">Login</a>
+                        <a href="{{ $registerUrl }}" class="hover:text-slate-950">Register</a>
+                        <a href="{{ $loginUrl }}" class="hover:text-slate-950">Login</a>
                     </div>
                 </div>
                 <div>
