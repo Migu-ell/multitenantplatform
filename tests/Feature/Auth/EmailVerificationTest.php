@@ -1,46 +1,76 @@
 <?php
 
-use App\Models\User;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 
-test('email verification screen can be rendered', function () {
-    $user = User::factory()->unverified()->create();
+uses(DatabaseMigrations::class);
 
-    $response = $this->actingAs($user)->get('/verify-email');
+test('email verification screen can be rendered', function () {
+    [$tenant, $user] = provisionTestTenant('verify_screen', 'verify-screen.test');
+    initializeTestTenant($tenant);
+    $user->forceFill(['email_verified_at' => null])->save();
+    tenancy()->end();
+
+    $response = $this
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->get('http://verify-screen.test/verify-email');
 
     $response->assertStatus(200);
 });
 
 test('email can be verified', function () {
-    $user = User::factory()->unverified()->create();
+    [$tenant, $user] = provisionTestTenant('verify_email', 'verify-email.test');
+    initializeTestTenant($tenant);
+    $user->forceFill(['email_verified_at' => null])->save();
+    tenancy()->end();
 
-    Event::fake();
+    // Keep tenancy lifecycle listeners active while capturing only the
+    // application event this request is expected to dispatch.
+    Event::fake([Verified::class]);
 
+    URL::forceRootUrl('http://verify-email.test');
     $verificationUrl = URL::temporarySignedRoute(
         'verification.verify',
         now()->addMinutes(60),
-        ['id' => $user->id, 'hash' => sha1($user->email)]
+        ['id' => $user->id, 'hash' => sha1($user->email)],
     );
+    URL::forceRootUrl(config('app.url'));
 
-    $response = $this->actingAs($user)->get($verificationUrl);
+    $response = $this
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->get($verificationUrl);
 
-    Event::assertDispatched(Verified::class);
+    $response->assertRedirect('/dashboard?verified=1');
+    initializeTestTenant($tenant);
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
-    $response->assertRedirect(route('dashboard', absolute: false).'?verified=1');
+    tenancy()->end();
+    Event::assertDispatched(Verified::class);
 });
 
 test('email is not verified with invalid hash', function () {
-    $user = User::factory()->unverified()->create();
+    [$tenant, $user] = provisionTestTenant('verify_hash', 'verify-hash.test');
+    initializeTestTenant($tenant);
+    $user->forceFill(['email_verified_at' => null])->save();
+    tenancy()->end();
 
+    URL::forceRootUrl('http://verify-hash.test');
     $verificationUrl = URL::temporarySignedRoute(
         'verification.verify',
         now()->addMinutes(60),
-        ['id' => $user->id, 'hash' => sha1('wrong-email')]
+        ['id' => $user->id, 'hash' => sha1('wrong-email')],
     );
+    URL::forceRootUrl(config('app.url'));
 
-    $this->actingAs($user)->get($verificationUrl);
+    $this
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->get($verificationUrl)
+        ->assertForbidden();
 
+    initializeTestTenant($tenant);
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });

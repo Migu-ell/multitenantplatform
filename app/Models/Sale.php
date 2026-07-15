@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\ImmutableLedger;
 
-class Sale extends Model
+class Sale extends TenantModel
 {
+    use ImmutableLedger;
+
     protected $fillable = [
-        'tenant_id', 'cashier_id', 'customer_id', 'quotation_id',
+        'cashier_id', 'customer_id', 'quotation_id',
         'subtotal', 'discount_amount', 'vat_amount', 'total_amount',
         'amount_paid', 'change_amount', 'payment_method',
     ];

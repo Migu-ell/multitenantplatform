@@ -47,7 +47,7 @@
                             </div>
                             <div>
                                 <x-input-label for="business_address" value="Business address" />
-                                <x-text-input id="business_address" name="business_address" value="{{ old('business_address', $tenant->data['business_address'] ?? '') }}" class="mt-2 block w-full" />
+                                <x-text-input id="business_address" name="business_address" value="{{ old('business_address', $tenant->business_address ?? '') }}" class="mt-2 block w-full" />
                                 <x-input-error :messages="$errors->get('business_address')" class="mt-2" />
                             </div>
                         </div>
@@ -86,7 +86,7 @@
                         <div class="grid gap-4 md:grid-cols-2">
                             <div>
                                 <x-input-label for="username" value="Username" />
-                                <x-text-input id="username" name="username" value="{{ old('username', $tenant->data['username'] ?? '') }}" class="mt-2 block w-full" />
+                                <x-text-input id="username" name="username" value="{{ old('username', $tenant->username ?? '') }}" class="mt-2 block w-full" />
                                 <x-input-error :messages="$errors->get('username')" class="mt-2" />
                             </div>
                             <div>

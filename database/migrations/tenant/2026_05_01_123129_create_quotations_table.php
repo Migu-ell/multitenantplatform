@@ -22,7 +22,7 @@ return new class extends Migration
             $table->decimal('labor_amount', 10, 2)->default(0);
             $table->decimal('total_amount', 10, 2)->default(0);
             $table->enum('status', ['draft', 'sent', 'approved', 'converted', 'cancelled'])
-                  ->default('draft');
+                ->default('draft');
             $table->unsignedBigInteger('converted_sale_id')->nullable();
             $table->text('notes')->nullable();
             $table->text('terms')->nullable();

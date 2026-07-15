@@ -1,6 +1,6 @@
 @php
     $centralUrl = rtrim(config('app.url'), '/');
-    $loginUrl = $centralUrl . '/login';
+    $loginUrl = $centralUrl . '/admin/login';
 @endphp
 
 <!DOCTYPE html>
@@ -33,8 +33,8 @@
         <main class="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[0.85fr_1.15fr] lg:px-8 lg:py-14">
             <section class="rounded-xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-200 lg:p-8">
                 <p class="text-sm font-semibold uppercase text-teal-300">Tenant registration</p>
-                <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Start your computer shop workspace.</h1>
-                <p class="mt-4 text-sm leading-6 text-slate-300">Submit your shop details and create the owner account. New tenant requests stay pending until the platform admin reviews and activates them.</p>
+                <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Isolated workspaces are admin-provisioned.</h1>
+                <p class="mt-4 text-sm leading-6 text-slate-300">A platform administrator creates each tenant database and owner account through the secured administration area.</p>
 
                 <div class="mt-8 space-y-4">
                     @foreach ([
@@ -55,13 +55,13 @@
 
             <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
                 <div class="max-w-2xl">
-                    <h2 class="text-2xl font-semibold tracking-tight text-slate-950">Shop registration details</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-600">Use accurate information so the platform admin can verify and activate your tenant workspace.</p>
+                    <h2 class="text-2xl font-semibold tracking-tight text-slate-950">Workspace registration</h2>
+                    <p class="mt-2 text-sm leading-6 text-slate-600">Contact the platform administrator to request a new tenant workspace.</p>
                 </div>
 
-                @if (session('success'))
-                    <div class="mt-6 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-900">
-                        {{ session('success') }}
+                @if (session('status'))
+                    <div class="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                        {{ session('status') }}
                     </div>
                 @endif
 
@@ -76,59 +76,10 @@
                     </div>
                 @endif
 
-                <form method="POST" action="{{ url('/register') }}" class="mt-8 grid gap-5">
-                    @csrf
-                    <div class="grid gap-5 md:grid-cols-2">
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Shop name
-                            <input name="shop_name" value="{{ old('shop_name') }}" required class="form-control" placeholder="Cessnet Computers">
-                        </label>
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Owner name
-                            <input name="owner_name" value="{{ old('owner_name') }}" required class="form-control" placeholder="Full name">
-                        </label>
-                    </div>
-
-                    <div class="grid gap-5 md:grid-cols-2">
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Email address
-                            <input type="email" name="email" value="{{ old('email') }}" required class="form-control" placeholder="owner@example.com">
-                        </label>
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Contact number
-                            <input name="phone_number" value="{{ old('phone_number') }}" class="form-control" placeholder="+63 9XX XXX XXXX">
-                        </label>
-                    </div>
-
-                    <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                        Business address
-                        <input name="business_address" value="{{ old('business_address') }}" class="form-control" placeholder="Street, city, province">
-                    </label>
-
-                    <div class="grid gap-5 md:grid-cols-2">
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Password
-                            <input type="password" name="password" required class="form-control" placeholder="Minimum 8 characters">
-                        </label>
-                        <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                            Confirm password
-                            <input type="password" name="password_confirmation" required class="form-control" placeholder="Repeat password">
-                        </label>
-                    </div>
-
-                    <label class="grid gap-2 text-sm font-semibold text-slate-700">
-                        Notes for platform admin
-                        <textarea name="message" rows="4" class="form-control" placeholder="Tell us about your branches, product categories, or rollout target.">{{ old('message') }}</textarea>
-                    </label>
-
-                    <div class="flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
-                        <p class="text-xs leading-5 text-slate-500">By submitting, your tenant request will be queued for platform admin review.</p>
-                        <button type="submit" class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-300">
-                            Submit Registration
-                            <x-lucide name="arrow-right" class="h-4 w-4" />
-                        </button>
-                    </div>
-                </form>
+                <div class="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+                    <p class="font-semibold">Self-service registration is temporarily unavailable.</p>
+                    <p class="mt-2 leading-6">Tenant databases are provisioned only by a platform administrator while the isolated-database rollout is in progress. No registration details or passwords are being collected here.</p>
+                </div>
             </section>
         </main>
     </div>

@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class RepairItem extends Model
+class RepairItem extends TenantModel
 {
     protected $fillable = [
         'repair_job_id', 'product_id', 'custom_item_name',

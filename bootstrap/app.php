@@ -1,8 +1,15 @@
 <?php
 
+use App\Http\Middleware\CheckRole;
+use App\Http\Middleware\EnsureTenantUser;
+use App\Http\Middleware\TrustConfiguredHosts;
+use App\Http\Middleware\TrustConfiguredProxies;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustHosts;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -11,13 +18,28 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // These classes defer config access until request handling. The
+        // Application builder has not bound the config repository yet.
+        $middleware->trustHosts();
+        $middleware->replace(
+            TrustProxies::class,
+            TrustConfiguredProxies::class,
+        );
+        $middleware->replace(
+            TrustHosts::class,
+            TrustConfiguredHosts::class,
+        );
+
         $middleware->alias([
-            'role' => \App\Http\Middleware\CheckRole::class,
-            'tenant.user' => \App\Http\Middleware\EnsureTenantUser::class,
+            'role' => CheckRole::class,
+            'tenant.user' => EnsureTenantUser::class,
         ]);
 
-        $middleware->redirectGuestsTo(fn () => route('login'));
-        $middleware->redirectUsersTo(function (\Illuminate\Http\Request $request): string {
+        $middleware->redirectGuestsTo(fn (Request $request) => in_array($request->getHost(), config('tenancy.central_domains', []), true)
+                ? route('admin.login')
+                : route('login')
+        );
+        $middleware->redirectUsersTo(function (Request $request): string {
             if ($request->user()?->role === 'super_admin') {
                 return route('admin.dashboard');
             }

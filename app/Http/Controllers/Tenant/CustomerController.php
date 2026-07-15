@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreCustomerRequest;
+use App\Http\Requests\Tenant\UpdateCustomerRequest;
 use App\Models\Customer;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class CustomerController extends Controller
 {
@@ -13,8 +15,8 @@ class CustomerController extends Controller
      */
     public function index()
     {
-        $customers = Customer::where('tenant_id', tenant('id'))
-            ->latest()
+        Gate::authorize('viewAny', Customer::class);
+        $customers = Customer::latest()
             ->paginate(15);
 
         return view('app.customers.index', compact('customers'));
@@ -25,23 +27,17 @@ class CustomerController extends Controller
      */
     public function create()
     {
+        Gate::authorize('create', Customer::class);
+
         return view('app.customers.create');
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(StoreCustomerRequest $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'email' => 'nullable|email|max:150',
-            'contact_number' => 'nullable|string|max:30',
-        ]);
-
-        $validated['tenant_id'] = tenant('id');
-
-        Customer::create($validated);
+        Customer::create($request->validated());
 
         return redirect()->route('app.customers.index')
             ->with('success', 'Customer created successfully.');
@@ -58,10 +54,9 @@ class CustomerController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(string $id)
+    public function edit(Customer $customer)
     {
-        $customer = Customer::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
+        Gate::authorize('update', $customer);
 
         return view('app.customers.edit', compact('customer'));
     }
@@ -69,18 +64,9 @@ class CustomerController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id)
+    public function update(UpdateCustomerRequest $request, Customer $customer)
     {
-        $customer = Customer::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
-
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'email' => 'nullable|email|max:150',
-            'contact_number' => 'nullable|string|max:30',
-        ]);
-
-        $customer->update($validated);
+        $customer->update($request->validated());
 
         return redirect()->route('app.customers.index')
             ->with('success', 'Customer updated successfully.');
@@ -89,11 +75,9 @@ class CustomerController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    public function destroy(Customer $customer)
     {
-        $customer = Customer::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
-
+        Gate::authorize('delete', $customer);
         $customer->delete();
 
         return redirect()->route('app.customers.index')

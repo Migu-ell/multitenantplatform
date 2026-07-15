@@ -1,0 +1,198 @@
+x-app: &app
+  image: ${APP_IMAGE:-saas-capstone-app:latest}
+  build:
+    context: .
+    dockerfile: Dockerfile.production
+    target: app
+  env_file:
+    - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
+      required: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  volumes:
+    - app-storage:/var/www/html/storage
+    - app-cache:/var/www/html/bootstrap/cache
+  secrets:
+    - managed_mysql_ca
+  networks:
+    - app
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  stop_grace_period: 30s
+
+services:
+  php:
+    <<: *app
+    command: ["php-fpm", "-F"]
+    healthcheck:
+      test: ["CMD", "php", "/usr/local/bin/php-fpm-healthcheck.php"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  central-migrator:
+    <<: *app
+    profiles: ["central-migration"]
+    env_file:
+      - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
+        required: true
+      - path: ${CENTRAL_MIGRATION_ENV_FILE:-./docker/production/central-migration.env}
+        required: true
+    command: ["php", "artisan", "migrate", "--database=central", "--force"]
+    restart: "no"
+    init: true
+    pids_limit: 128
+    # Never consume the runtime's cached config (which contains DML-only DB
+    # credentials) and never persist migration scratch data after exit.
+    volumes:
+      - type: tmpfs
+        target: /var/www/html/storage
+        tmpfs:
+          size: 67108864
+          # Decimal 511 is Unix 0777; the image runs only as www-data.
+          mode: 511
+      - type: tmpfs
+        target: /var/www/html/bootstrap/cache
+        tmpfs:
+          size: 16777216
+          mode: 511
+    healthcheck:
+      disable: true
+
+  tenant-migrator:
+    <<: *app
+    profiles: ["tenant-migration"]
+    env_file:
+      - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
+        required: true
+      - path: ${TENANT_MIGRATION_ENV_FILE:-./docker/production/tenant-migration.env}
+        required: true
+    # A bare `run tenant-migrator` is deliberately non-mutating. Operators
+    # must provide the reviewed tenant ID(s) by overriding this help command.
+    command: ["php", "artisan", "tenants:migrate", "--help"]
+    restart: "no"
+    init: true
+    pids_limit: 128
+    volumes:
+      - type: tmpfs
+        target: /var/www/html/storage
+        tmpfs:
+          size: 67108864
+          mode: 511
+      - type: tmpfs
+        target: /var/www/html/bootstrap/cache
+        tmpfs:
+          size: 16777216
+          mode: 511
+    healthcheck:
+      disable: true
+
+  web:
+    image: ${NGINX_IMAGE:-saas-capstone-nginx:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile.production
+      target: nginx
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m,uid=101,gid=101
+      - /var/run:size=1m,uid=101,gid=101
+    volumes:
+      - app-storage:/var/www/html/storage:ro
+    ports:
+      - "${HTTP_BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+    depends_on:
+      php:
+        condition: service_healthy
+    networks:
+      - app
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  tenant-worker:
+    <<: *app
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=tenant,default
+      - --sleep=3
+      - --tries=3
+      - --backoff=10
+      - --timeout=90
+      - --max-time=3600
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  central-provisioning-worker:
+    <<: *app
+    profiles: ["provisioning"]
+    env_file:
+      - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
+        required: true
+      - path: ${PROVISIONING_ENV_FILE:-./docker/production/provisioning.env}
+        required: true
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=provisioning
+      - --sleep=3
+      - --tries=3
+      - --backoff=60
+      - --timeout=900
+      - --max-time=3600
+    # The shared runtime cache contains DML-only TENANT_DB_* values. Use an
+    # isolated cache so this service actually loads provisioning.env.
+    volumes:
+      - app-storage:/var/www/html/storage
+      - type: tmpfs
+        target: /var/www/html/bootstrap/cache
+        tmpfs:
+          size: 16777216
+          mode: 511
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  app:
+    driver: bridge
+
+volumes:
+  app-storage:
+  app-cache:
+
+secrets:
+  managed_mysql_ca:
+    file: ${DO_CA_CERT_PATH:-./docker/production/certs/ca-certificate.crt}

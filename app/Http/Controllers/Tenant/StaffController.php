@@ -3,36 +3,32 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreStaffRequest;
+use App\Http\Requests\Tenant\UpdateStaffRequest;
 use App\Models\RepairJob;
 use App\Models\Sale;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Gate;
 
 class StaffController extends Controller
 {
     public function index()
     {
-        $tenantId = tenant('id');
-
-        $cashiers = User::where('tenant_id', $tenantId)
-            ->where('role', 'cashier')
+        Gate::authorize('viewAny', User::class);
+        $cashiers = User::where('role', 'cashier')
             ->orderBy('name')
             ->get();
 
-        $technicians = User::where('tenant_id', $tenantId)
-            ->where('role', 'technician')
+        $technicians = User::where('role', 'technician')
             ->orderBy('name')
             ->get();
 
-        $salesStats = Sale::where('tenant_id', $tenantId)
-            ->selectRaw('cashier_id, COUNT(*) as total_sales, COALESCE(SUM(total_amount), 0) as total_amount')
+        $salesStats = Sale::selectRaw('cashier_id, COUNT(*) as total_sales, COALESCE(SUM(total_amount), 0) as total_amount')
             ->groupBy('cashier_id')
             ->get()
             ->keyBy('cashier_id');
 
-        $repairStats = RepairJob::where('tenant_id', $tenantId)
-            ->selectRaw("technician_id, SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress, SUM(CASE WHEN status IN ('completed', 'released') THEN 1 ELSE 0 END) as repaired")
+        $repairStats = RepairJob::selectRaw("technician_id, SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress, SUM(CASE WHEN status IN ('completed', 'released') THEN 1 ELSE 0 END) as repaired")
             ->groupBy('technician_id')
             ->get()
             ->keyBy('technician_id');
@@ -42,23 +38,19 @@ class StaffController extends Controller
 
     public function create()
     {
+        Gate::authorize('create', User::class);
+
         return view('app.staff.create');
     }
 
-    public function store(Request $request)
+    public function store(StoreStaffRequest $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:users,email',
-            'role' => 'required|in:cashier,technician',
-            'password' => 'required|string|min:8',
-        ]);
+        $validated = $request->validated();
 
         User::create([
-            'tenant_id' => tenant('id'),
             'name' => $validated['name'],
             'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
+            'password' => $validated['password'],
             'role' => $validated['role'],
             'is_active' => true,
         ]);
@@ -69,25 +61,20 @@ class StaffController extends Controller
 
     public function edit(string $id)
     {
-        $member = User::where('tenant_id', tenant('id'))
-            ->whereIn('role', ['cashier', 'technician'])
+        $member = User::whereIn('role', ['cashier', 'technician'])
             ->findOrFail($id);
+        Gate::authorize('update', $member);
 
         return view('app.staff.edit', compact('member'));
     }
 
-    public function update(Request $request, string $id)
+    public function update(UpdateStaffRequest $request, string $id)
     {
-        $member = User::where('tenant_id', tenant('id'))
-            ->whereIn('role', ['cashier', 'technician'])
+        $member = User::whereIn('role', ['cashier', 'technician'])
             ->findOrFail($id);
+        Gate::authorize('update', $member);
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'email' => 'required|email|max:150|unique:users,email,' . $member->id,
-            'role' => 'required|in:cashier,technician',
-            'password' => 'nullable|string|min:8',
-        ]);
+        $validated = $request->validated();
 
         $updates = [
             'name' => $validated['name'],
@@ -95,8 +82,8 @@ class StaffController extends Controller
             'role' => $validated['role'],
         ];
 
-        if (!empty($validated['password'])) {
-            $updates['password'] = Hash::make($validated['password']);
+        if (! empty($validated['password'])) {
+            $updates['password'] = $validated['password'];
         }
 
         $member->update($updates);
@@ -107,13 +94,13 @@ class StaffController extends Controller
 
     public function destroy(string $id)
     {
-        $member = User::where('tenant_id', tenant('id'))
-            ->whereIn('role', ['cashier', 'technician'])
+        $member = User::whereIn('role', ['cashier', 'technician'])
             ->findOrFail($id);
+        Gate::authorize('delete', $member);
 
-        $member->delete();
+        $member->update(['is_active' => false]);
 
         return redirect()->route('app.staff.index')
-            ->with('success', 'Staff member deleted successfully.');
+            ->with('success', 'Staff member deactivated successfully.');
     }
 }

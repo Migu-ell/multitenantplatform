@@ -2,12 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class Customer extends Model
+class Customer extends TenantModel
 {
     protected $fillable = [
-        'tenant_id', 'name', 'contact_number', 'email',
+        'name', 'contact_number', 'email',
     ];
 
     public function sales()

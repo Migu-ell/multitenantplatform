@@ -4,7 +4,7 @@ namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
-use App\Models\User;
+use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
@@ -24,7 +24,7 @@ class DashboardController extends Controller
             'inactiveTenants' => Tenant::where('status', 'inactive')->count(),
             'newTenants' => Tenant::where('created_at', '>=', now()->subDays(7))->count(),
             'recentTenants' => $recentTenants,
-            'chartLabels' => $tenantTrends->pluck('date')->map(fn ($date) => \Carbon\Carbon::parse($date)->format('M d'))->toArray(),
+            'chartLabels' => $tenantTrends->pluck('date')->map(fn ($date) => Carbon::parse($date)->format('M d'))->toArray(),
             'chartValues' => $tenantTrends->pluck('total')->toArray(),
         ]);
     }

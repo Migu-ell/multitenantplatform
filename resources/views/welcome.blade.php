@@ -1,6 +1,6 @@
 @php
     $centralUrl = rtrim(config('app.url'), '/');
-    $loginUrl = $centralUrl . '/login';
+    $loginUrl = $centralUrl . '/admin/login';
     $registerUrl = $centralUrl . '/register';
 
     $features = [

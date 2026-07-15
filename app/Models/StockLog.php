@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\ImmutableLedger;
 
-class StockLog extends Model
+class StockLog extends TenantModel
 {
+    use ImmutableLedger;
+
     protected $fillable = [
-        'tenant_id', 'product_id', 'action_by',
+        'product_id', 'action_by',
         'old_stock', 'new_stock', 'qty_changed',
         'action_type', 'note',
     ];

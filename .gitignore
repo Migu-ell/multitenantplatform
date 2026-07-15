@@ -1,8 +1,15 @@
 *.log
 .DS_Store
 .env
+.env.testing
 .env.backup
 .env.production
+/docker/production/runtime.env
+/docker/production/central-migration.env
+/docker/production/tenant-migration.env
+/docker/production/provisioning.env
+/docker/production/certs/*.crt
+/docker/production/certs/*.pem
 .phpactor.json
 .phpunit.result.cache
 /.codex

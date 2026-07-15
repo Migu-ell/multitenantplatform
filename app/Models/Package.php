@@ -2,12 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class Package extends Model
+class Package extends TenantModel
 {
     protected $fillable = [
-        'tenant_id', 'code', 'name',
+        'code', 'name',
         'price', 'notes', 'is_active',
     ];
 

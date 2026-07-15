@@ -2,12 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class Product extends Model
+class Product extends TenantModel
 {
     protected $fillable = [
-        'tenant_id', 'category_id', 'sku', 'name',
+        'category_id', 'sku', 'name',
         'price', 'cost', 'stock', 'low_stock_threshold',
         'uom', 'alt_uom', 'alt_factor', 'alt_price', 'is_active',
     ];
