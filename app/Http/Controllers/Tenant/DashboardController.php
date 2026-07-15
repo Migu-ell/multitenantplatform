@@ -14,7 +14,6 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        $tenantId = tenant('id');
         $user = auth()->user();
         $role = $user->role;
 
@@ -66,7 +65,7 @@ class DashboardController extends Controller
         $activityLog = collect();
 
         if (in_array($role, ['shop_admin', 'cashier'], true)) {
-            $salesQuery = Sale::where('tenant_id', $tenantId);
+            $salesQuery = Sale::query();
 
             if ($role === 'cashier') {
                 $salesQuery->where('cashier_id', $user->id);
@@ -83,7 +82,7 @@ class DashboardController extends Controller
                     $todaySales = (clone $salesQuery)
                         ->whereDate('created_at', $latestDate->toDateString())
                         ->sum('total_amount');
-                    $todaySalesLabel = 'Latest Sales (' . $latestDate->format('M d') . ')';
+                    $todaySalesLabel = 'Latest Sales ('.$latestDate->format('M d').')';
                 }
             }
 
@@ -108,19 +107,16 @@ class DashboardController extends Controller
         }
 
         if ($role === 'shop_admin') {
-            $totalProducts = Product::where('tenant_id', $tenantId)->count();
-            $lowStockCount = Product::where('tenant_id', $tenantId)
-                ->whereColumn('stock', '<=', 'low_stock_threshold')
+            $totalProducts = Product::count();
+            $lowStockCount = Product::whereColumn('stock', '<=', 'low_stock_threshold')
                 ->count();
-            $ongoingRepairJobs = RepairJob::where('tenant_id', $tenantId)
-                ->whereIn('status', ['pending', 'in_progress'])
+            $ongoingRepairJobs = RepairJob::whereIn('status', ['pending', 'in_progress'])
                 ->count();
-            $totalCustomers = Customer::where('tenant_id', $tenantId)->count();
+            $totalCustomers = Customer::count();
         }
 
         if ($role === 'technician') {
-            $repairQuery = RepairJob::where('tenant_id', $tenantId)
-                ->where('technician_id', $user->id);
+            $repairQuery = RepairJob::where('technician_id', $user->id);
 
             $technicianAssignedRepairs = (clone $repairQuery)->count();
             $technicianInProgressRepairs = (clone $repairQuery)
@@ -146,8 +142,7 @@ class DashboardController extends Controller
                 ->limit(8)
                 ->get();
 
-            $newAssignmentsCount = RepairJob::where('tenant_id', $tenantId)
-                ->where('technician_id', $user->id)
+            $newAssignmentsCount = RepairJob::where('technician_id', $user->id)
                 ->where('created_at', '>=', now()->subDay())
                 ->count();
 
@@ -158,8 +153,7 @@ class DashboardController extends Controller
                 'completed' => 'Completed',
             ];
 
-            $activityLog = RepairJob::where('tenant_id', $tenantId)
-                ->where('technician_id', $user->id)
+            $activityLog = RepairJob::where('technician_id', $user->id)
                 ->latest('updated_at')
                 ->limit(6)
                 ->get()
@@ -168,7 +162,7 @@ class DashboardController extends Controller
                         'job_id' => $job->id,
                         'device' => $job->device,
                         'status_label' => $statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status)),
-                        'note' => Str::limit($job->technician_notes ?: "Updated status to " . ($statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status))), 100),
+                        'note' => Str::limit($job->technician_notes ?: 'Updated status to '.($statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status))), 100),
                         'updated_at' => $job->updated_at->format('M d, H:i'),
                     ];
                 });
@@ -208,20 +202,17 @@ class DashboardController extends Controller
             ]);
         }
 
-        $recentTransactions = Sale::where('tenant_id', $tenantId)
-            ->with(['customer', 'items'])
+        $recentTransactions = Sale::with(['customer', 'items'])
             ->latest()
             ->limit(6)
             ->get();
 
-        $lowStockProducts = Product::where('tenant_id', $tenantId)
-            ->whereColumn('stock', '<=', 'low_stock_threshold')
+        $lowStockProducts = Product::whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
             ->limit(6)
             ->get();
 
-        $recentRepairJobs = RepairJob::where('tenant_id', $tenantId)
-            ->with(['customer', 'technician'])
+        $recentRepairJobs = RepairJob::with(['customer', 'technician'])
             ->latest()
             ->limit(6)
             ->get();

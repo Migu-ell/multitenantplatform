@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CentralUser;
 use App\Models\User;
 
 return [
@@ -38,6 +39,11 @@ return [
     */
 
     'guards' => [
+        'central' => [
+            'driver' => 'session',
+            'provider' => 'central_users',
+        ],
+
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
@@ -62,6 +68,11 @@ return [
     */
 
     'providers' => [
+        'central_users' => [
+            'driver' => 'eloquent',
+            'model' => CentralUser::class,
+        ],
+
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
@@ -93,11 +104,19 @@ return [
     */
 
     'passwords' => [
+        'central_users' => [
+            'provider' => 'central_users',
+            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
+            'expire' => 60,
+            'throttle' => 60,
+            'connection' => 'central',
+        ],
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
             'expire' => 60,
             'throttle' => 60,
+            'connection' => 'tenant',
         ],
     ],
 

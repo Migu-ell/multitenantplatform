@@ -150,7 +150,7 @@
                                                     <span class="mt-1 block text-xs leading-5 text-slate-500">Update tenant details.</span>
                                                 </a>
 
-                                                <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this tenant? This action cannot be undone.');">
+                                                <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Deactivate this tenant? Access will be revoked, but its database will be retained.');">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="group h-full w-full rounded-xl border border-red-200 bg-white p-4 text-left shadow-sm transition hover:bg-red-50">

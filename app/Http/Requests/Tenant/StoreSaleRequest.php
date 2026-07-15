@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Http\Requests\Tenant;
+
+use App\Models\Product;
+use App\Models\Sale;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class StoreSaleRequest extends FormRequest
+{
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('cart_items'))) {
+            $decoded = json_decode($this->input('cart_items'), true);
+            $this->merge(['cart_items' => json_last_error() === JSON_ERROR_NONE ? $decoded : null]);
+        }
+    }
+
+    public function authorize(): bool
+    {
+        return $this->user()?->can('create', Sale::class) ?? false;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'payment_method' => ['required', Rule::in(['cash', 'gcash', 'card'])],
+            'amount_paid' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'discount' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'cart_items' => ['required', 'array', 'min:1', 'max:100'],
+            'cart_items.*' => ['required', 'array:id,quantity'],
+            'cart_items.*.id' => ['required', 'integer', Rule::exists(Product::class, 'id')],
+            'cart_items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+        ];
+    }
+}

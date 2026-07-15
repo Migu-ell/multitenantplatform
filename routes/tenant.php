@@ -2,55 +2,93 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\Tenant\DashboardController;
-use App\Http\Controllers\Tenant\ProductController;
-use App\Http\Controllers\Tenant\CustomerController;
-use App\Http\Controllers\Tenant\SaleController;
-use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
-use App\Http\Controllers\Tenant\StaffController;
+use App\Http\Controllers\Auth\ConfirmablePasswordController;
+use App\Http\Controllers\Auth\EmailVerificationNotificationController;
+use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\NewPasswordController;
+use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\VerifyEmailController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Tenant\AnalyticsController;
+use App\Http\Controllers\Tenant\CustomerController;
+use App\Http\Controllers\Tenant\DashboardController;
+use App\Http\Controllers\Tenant\ImportController;
+use App\Http\Controllers\Tenant\ProductController;
+use App\Http\Controllers\Tenant\RepairJobController;
+use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SettingsController;
+use App\Http\Controllers\Tenant\StaffController;
 use Illuminate\Support\Facades\Route;
 
-// Tenant auth routes
-Route::middleware('guest')->group(function () {
-    Route::get('/login', [AuthenticatedSessionController::class, 'create'])
-        ->name('login');
+Route::middleware('guest:web')->group(function (): void {
+    Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store']);
+
+    Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
+        ->name('password.request');
+    Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->middleware('throttle:5,1')
+        ->name('password.email');
+    Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
+        ->name('password.reset');
+    Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->name('password.store');
 });
 
-Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
-    ->name('logout');
+Route::middleware(['auth:web', 'tenant.user'])->group(function (): void {
+    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
-// Protected tenant routes
-Route::middleware(['auth', 'tenant.user'])->name('app.')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    Route::get('/dashboard', [DashboardController::class, 'index'])
-        ->name('dashboard');
+    Route::get('verify-email', EmailVerificationPromptController::class)->name('verification.notice');
+    Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('verification.verify');
+    Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
+    Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
+        ->name('password.confirm');
+    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+    Route::put('password', [PasswordController::class, 'update'])->name('password.update');
+});
 
-    Route::middleware('role:shop_admin')->group(function () {
-        Route::resource('products', ProductController::class)->except(['show']);
-        Route::resource('customers', CustomerController::class)->except(['show']);
-        Route::get('/import', [\App\Http\Controllers\Tenant\ImportController::class, 'form'])
-        ->name('products.import.form');
-        Route::post('/import', [\App\Http\Controllers\Tenant\ImportController::class, 'import'])
-        ->name('products.import');
-        Route::resource('staff', StaffController::class)->except(['show']);
-        Route::get('/analytics', [AnalyticsController::class, 'index'])
-            ->name('analytics.index');
+Route::middleware(['auth:web', 'tenant.user'])->name('app.')->group(function (): void {
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::middleware('role:shop_admin')->group(function (): void {
+        Route::resource('products', ProductController::class)
+            ->except(['show'])
+            ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::resource('customers', CustomerController::class)
+            ->except(['show'])
+            ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::get('/import', [ImportController::class, 'form'])->name('products.import.form');
+        Route::post('/import', [ImportController::class, 'import'])
+            ->middleware('throttle:imports')
+            ->name('products.import');
+        Route::resource('staff', StaffController::class)
+            ->except(['show'])
+            ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
         Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
             ->name('analytics.forecast');
-        Route::get('/settings', [SettingsController::class, 'index'])
-            ->name('settings.index');
+        Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     });
 
-    Route::middleware('role:shop_admin,cashier')->group(function () {
-        Route::resource('sales', SaleController::class)->except(['show']);
+    Route::middleware('role:shop_admin,cashier')->group(function (): void {
+        Route::resource('sales', SaleController::class)
+            ->except(['show'])
+            ->middlewareFor('store', 'throttle:sales');
     });
 
-    Route::middleware('role:shop_admin,technician')->group(function () {
-        Route::resource('repair-jobs', RepairJobController::class)->except(['show']);
+    Route::middleware('role:shop_admin,technician')->group(function (): void {
+        Route::resource('repair-jobs', RepairJobController::class)
+            ->except(['show'])
+            ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
     });
-
 });

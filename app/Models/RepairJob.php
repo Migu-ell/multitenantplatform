@@ -2,12 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class RepairJob extends Model
+class RepairJob extends TenantModel
 {
     protected $fillable = [
-        'tenant_id', 'technician_id', 'customer_id',
+        'technician_id', 'customer_id',
         'device', 'issue_description', 'status',
         'estimated_cost', 'final_cost',
         'technician_notes', 'completed_at',

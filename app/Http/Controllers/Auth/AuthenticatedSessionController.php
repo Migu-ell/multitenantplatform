@@ -28,20 +28,14 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        $user = auth()->user();
+        $guard = $request->guardName();
+        $user = Auth::guard($guard)->user();
 
-        if ($user->role === 'super_admin') {
+        if ($guard === 'central') {
             return redirect()->route('admin.dashboard');
         }
 
-        if (in_array($request->getHost(), config('tenancy.central_domains', []), true)) {
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return redirect()->to('/login')
-                ->with('status', 'Please log in from your tenant workspace URL.');
-        }
+        $request->session()->put('tenant_context_id', (string) tenant('id'));
 
         return redirect()->to('/dashboard');
     }
@@ -53,12 +47,19 @@ class AuthenticatedSessionController extends Controller
     {
         $redirectTo = route('landing');
 
-        Auth::guard('web')->logout();
+        Auth::guard($this->guardName($request))->logout();
 
         $request->session()->invalidate();
 
         $request->session()->regenerateToken();
 
         return redirect()->to($redirectTo);
+    }
+
+    private function guardName(Request $request): string
+    {
+        return in_array($request->getHost(), config('tenancy.central_domains', []), true)
+            ? 'central'
+            : 'web';
     }
 }

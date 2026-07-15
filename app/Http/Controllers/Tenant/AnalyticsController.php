@@ -30,12 +30,12 @@ class AnalyticsController extends Controller
 
             if ($response->successful()) {
                 $forecastableProducts = $response->json() ?? [];
-                if (!is_array($forecastableProducts)) {
+                if (! is_array($forecastableProducts)) {
                     $forecastableProducts = [];
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('ML products fetch failed: ' . $e->getMessage());
+            Log::warning('ML products fetch failed.', ['exception' => $e::class]);
         }
 
         $forecastableProducts = $this->hydrateForecastableProducts($tenantId, $forecastableProducts);
@@ -73,7 +73,8 @@ class AnalyticsController extends Controller
 
             return response()->json($response->json());
         } catch (\Throwable $e) {
-            Log::warning('ML forecast failed: ' . $e->getMessage());
+            Log::warning('ML forecast failed.', ['exception' => $e::class]);
+
             return response()->json(['error' => 'Forecast failed'], 500);
         }
     }
@@ -82,16 +83,14 @@ class AnalyticsController extends Controller
     {
         $startDate = now()->subDays(30)->startOfDay();
 
-        $soldByProduct = SaleItem::whereHas('sale', function ($query) use ($tenantId, $startDate) {
-            $query->where('tenant_id', $tenantId)
-                ->where('created_at', '>=', $startDate);
+        $soldByProduct = SaleItem::whereHas('sale', function ($query) use ($startDate) {
+            $query->where('created_at', '>=', $startDate);
         })
             ->selectRaw('product_id, SUM(quantity) as units_sold')
             ->groupBy('product_id')
             ->pluck('units_sold', 'product_id');
 
-        $products = Product::where('tenant_id', $tenantId)
-            ->orderBy('name')
+        $products = Product::orderBy('name')
             ->get()
             ->map(function ($product) use ($soldByProduct) {
                 $velocity = (int) ($soldByProduct[$product->id] ?? 0);
@@ -101,6 +100,7 @@ class AnalyticsController extends Controller
                     $velocity > 0 => 'Slow Moving',
                     default => 'Dead Stock',
                 };
+
                 return $product;
             });
 
@@ -123,8 +123,7 @@ class AnalyticsController extends Controller
             return $forecastableProducts;
         }
 
-        $productMap = Product::where('tenant_id', $tenantId)
-            ->whereIn('id', $productIds)
+        $productMap = Product::whereIn('id', $productIds)
             ->with('category')
             ->get()
             ->keyBy('id');
@@ -175,7 +174,7 @@ class AnalyticsController extends Controller
             'mouse', 'keyboard', 'headset', 'speaker',
             'ink', 'cartridge',
             'adapter', 'converter', 'cable',
-            'ups', 'avr', 'cooler'
+            'ups', 'avr', 'cooler',
         ]);
     }
 }

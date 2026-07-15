@@ -1,23 +1,27 @@
 <?php
 
-use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+
+uses(DatabaseMigrations::class);
 
 test('profile page is displayed', function () {
-    $user = User::factory()->create();
+    [$tenant, $user] = provisionTestTenant('profile_screen', 'profile-screen.test');
 
     $response = $this
-        ->actingAs($user)
-        ->get('/profile');
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->get('http://profile-screen.test/profile');
 
     $response->assertOk();
 });
 
 test('profile information can be updated', function () {
-    $user = User::factory()->create();
+    [$tenant, $user] = provisionTestTenant('profile_update', 'profile-update.test');
 
     $response = $this
-        ->actingAs($user)
-        ->patch('/profile', [
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->patch('http://profile-update.test/profile', [
             'name' => 'Test User',
             'email' => 'test@example.com',
         ]);
@@ -26,6 +30,7 @@ test('profile information can be updated', function () {
         ->assertSessionHasNoErrors()
         ->assertRedirect('/profile');
 
+    initializeTestTenant($tenant);
     $user->refresh();
 
     $this->assertSame('Test User', $user->name);
@@ -34,11 +39,15 @@ test('profile information can be updated', function () {
 });
 
 test('email verification status is unchanged when the email address is unchanged', function () {
-    $user = User::factory()->create();
+    [$tenant, $user] = provisionTestTenant('profile_verified', 'profile-verified.test');
+    initializeTestTenant($tenant);
+    $user->forceFill(['email_verified_at' => now()])->save();
+    tenancy()->end();
 
     $response = $this
-        ->actingAs($user)
-        ->patch('/profile', [
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->patch('http://profile-verified.test/profile', [
             'name' => 'Test User',
             'email' => $user->email,
         ]);
@@ -47,33 +56,37 @@ test('email verification status is unchanged when the email address is unchanged
         ->assertSessionHasNoErrors()
         ->assertRedirect('/profile');
 
+    initializeTestTenant($tenant);
     $this->assertNotNull($user->refresh()->email_verified_at);
 });
 
 test('user can delete their account', function () {
-    $user = User::factory()->create();
+    [$tenant, $user, $password] = provisionTestTenant('profile_delete', 'profile-delete.test');
 
     $response = $this
-        ->actingAs($user)
-        ->delete('/profile', [
-            'password' => 'password',
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->delete('http://profile-delete.test/profile', [
+            'password' => $password,
         ]);
 
     $response
         ->assertSessionHasNoErrors()
         ->assertRedirect('/');
 
-    $this->assertGuest();
+    $this->assertGuest('web');
+    initializeTestTenant($tenant);
     $this->assertNull($user->fresh());
 });
 
 test('correct password must be provided to delete account', function () {
-    $user = User::factory()->create();
+    [$tenant, $user] = provisionTestTenant('profile_delete_invalid', 'profile-delete-invalid.test');
 
     $response = $this
-        ->actingAs($user)
-        ->from('/profile')
-        ->delete('/profile', [
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->from('http://profile-delete-invalid.test/profile')
+        ->delete('http://profile-delete-invalid.test/profile', [
             'password' => 'wrong-password',
         ]);
 
@@ -81,5 +94,6 @@ test('correct password must be provided to delete account', function () {
         ->assertSessionHasErrorsIn('userDeletion', 'password')
         ->assertRedirect('/profile');
 
+    initializeTestTenant($tenant);
     $this->assertNotNull($user->fresh());
 });

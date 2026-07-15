@@ -10,16 +10,37 @@ class EnsureTenantUser
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check()) {
+        if (! tenancy()->initialized) {
+            abort(404);
+        }
+
+        if (tenant('status') !== 'active') {
+            abort(403, 'This tenant workspace is inactive.');
+        }
+
+        if (! auth('web')->check()) {
             return redirect()->route('login');
         }
 
-        if (auth()->user()->role === 'super_admin') {
+        $boundTenantId = $request->session()->get('tenant_context_id');
+        if (! is_string($boundTenantId) || ! hash_equals((string) tenant('id'), $boundTenantId)) {
+            auth('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            abort(403, 'Your session is not valid for this workspace.');
+        }
+
+        if (auth('web')->user()->role === 'super_admin') {
             abort(403, 'Super admins cannot access tenant areas.');
         }
 
-        if (!auth()->user()->tenant_id) {
-            abort(403, 'No tenant assigned to this user.');
+        if (! auth('web')->user()->is_active) {
+            auth('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            abort(403, 'This user account is inactive.');
         }
 
         return $next($request);

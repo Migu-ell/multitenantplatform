@@ -1,6 +1,10 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Actions\Tenancy\ProvisionTenant;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /*
@@ -15,8 +19,13 @@ use Tests\TestCase;
 */
 
 pest()->extend(TestCase::class)
-    ->use(RefreshDatabase::class)
     ->in('Feature');
+
+beforeEach(function (): void {
+    // Feature tests render Blade views but should not require a concurrently
+    // running Vite development server or a checked-in production manifest.
+    $this->withoutVite();
+})->in('Feature');
 
 /*
 |--------------------------------------------------------------------------
@@ -48,3 +57,70 @@ function something()
 {
     // ..
 }
+
+/**
+ * Provision a real MySQL tenant database for an integration test.
+ *
+ * The test environment uses an isolated database prefix and root credentials
+ * scoped to the disposable Compose MySQL service.
+ */
+function provisionTestTenant(string $id, string $domain, array $overrides = []): array
+{
+    $database = config('tenancy.database.prefix').$id.config('tenancy.database.suffix');
+    $quoted = '`'.str_replace('`', '``', $database).'`';
+    DB::connection('central')->statement("DROP DATABASE IF EXISTS {$quoted}");
+    $GLOBALS['provisioned_test_tenant_databases'][$database] = true;
+
+    $password = $overrides['password'] ?? 'password';
+    $requestedStatus = $overrides['status'] ?? 'active';
+    $tenant = Tenant::query()->create([
+        'id' => $id,
+        'shop_name' => $overrides['shop_name'] ?? "Test {$id}",
+        'owner_name' => $overrides['owner_name'] ?? 'Test Owner',
+        'email' => $overrides['email'] ?? "admin@{$domain}",
+        'phone_number' => '09171234567',
+        'status' => 'pending',
+        'requested_status' => $requestedStatus,
+    ]);
+    $GLOBALS['provisioned_test_tenant_ids'][(string) $tenant->getTenantKey()] = true;
+    $tenant->domains()->create(['domain' => $domain]);
+
+    // Integration-test helper deliberately executes the privileged action
+    // inline; production HTTP code can reach it only through the queued job.
+    $tenant = app(ProvisionTenant::class)->provision($tenant, Hash::make($password));
+
+    tenancy()->initialize($tenant);
+    $admin = User::query()->where('email', $tenant->email)->firstOrFail();
+    tenancy()->end();
+
+    return [$tenant, $admin, $password];
+}
+
+function initializeTestTenant(Tenant $tenant): void
+{
+    if (tenancy()->initialized) {
+        tenancy()->end();
+    }
+
+    tenancy()->initialize($tenant->fresh());
+}
+
+afterEach(function (): void {
+    if (tenancy()->initialized) {
+        tenancy()->end();
+    }
+
+    foreach (array_keys($GLOBALS['provisioned_test_tenant_databases'] ?? []) as $database) {
+        $quoted = '`'.str_replace('`', '``', $database).'`';
+        DB::purge('tenant');
+        DB::connection('central')->statement("DROP DATABASE IF EXISTS {$quoted}");
+    }
+
+    $GLOBALS['provisioned_test_tenant_databases'] = [];
+
+    $tenantIds = array_keys($GLOBALS['provisioned_test_tenant_ids'] ?? []);
+    if ($tenantIds !== []) {
+        Tenant::query()->whereIn('id', $tenantIds)->delete();
+    }
+    $GLOBALS['provisioned_test_tenant_ids'] = [];
+})->in('Feature');

@@ -19,7 +19,7 @@ return new class extends Migration
             $table->string('device');
             $table->text('issue_description')->nullable();
             $table->enum('status', ['pending', 'in_progress', 'completed', 'released'])
-                  ->default('pending');
+                ->default('pending');
             $table->decimal('estimated_cost', 10, 2)->nullable();
             $table->decimal('final_cost', 10, 2)->nullable();
             $table->text('technician_notes')->nullable();

@@ -54,6 +54,41 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'central_domain' => env('CENTRAL_DOMAIN', 'localhost'),
+
+    'super_admin' => [
+        'name' => env('SUPER_ADMIN_NAME'),
+        'email' => env('SUPER_ADMIN_EMAIL'),
+        'password' => env('SUPER_ADMIN_PASSWORD'),
+    ],
+
+    /*
+    | Only the reverse-proxy networks listed here may supply forwarded request
+    | metadata. Never use "*": doing so lets a direct client forge HTTPS, host,
+    | and client-IP information.
+    */
+    'trusted_proxies' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('TRUSTED_PROXIES', ''))
+    ))),
+
+    'trusted_proxy_headers' => (int) env('TRUSTED_PROXY_HEADERS', 26),
+
+    /*
+    | The canonical host automatically includes its tenant subdomains. Put
+    | additional exact custom domains in TRUSTED_HOSTS as a comma-separated
+    | list; values are escaped before they become trusted-host patterns.
+    */
+    'canonical_host' => env(
+        'APP_CANONICAL_HOST',
+        parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost'
+    ),
+
+    'trusted_hosts' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('TRUSTED_HOSTS', ''))
+    ))),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

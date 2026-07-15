@@ -8,6 +8,7 @@ use App\Models\RepairJob;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class RepairJobController extends Controller
@@ -17,8 +18,8 @@ class RepairJobController extends Controller
      */
     public function index()
     {
+        Gate::authorize('viewAny', RepairJob::class);
         $repairJobsQuery = RepairJob::with('customer')
-            ->where('tenant_id', tenant('id'))
             ->when(request('status'), function ($query, $status) {
                 $query->where('status', $status);
             });
@@ -37,15 +38,11 @@ class RepairJobController extends Controller
      */
     public function create()
     {
-        if (auth()->user()->role === 'technician') {
-            abort(403, 'Technicians cannot create repair jobs.');
-        }
+        Gate::authorize('create', RepairJob::class);
 
-        $customers = Customer::where('tenant_id', tenant('id'))
-            ->orderBy('name')
+        $customers = Customer::orderBy('name')
             ->get();
-        $technicians = User::where('tenant_id', tenant('id'))
-            ->where('role', 'technician')
+        $technicians = User::where('role', 'technician')
             ->orderBy('name')
             ->get();
 
@@ -61,16 +58,12 @@ class RepairJobController extends Controller
      */
     public function store(Request $request)
     {
-        if (auth()->user()->role === 'technician') {
-            abort(403, 'Technicians cannot create repair jobs.');
-        }
+        Gate::authorize('create', RepairJob::class);
 
-        $technicianRule = Rule::exists('users', 'id')
-            ->where('tenant_id', tenant('id'))
+        $technicianRule = Rule::exists(User::class, 'id')
             ->where('role', 'technician');
 
-        $customerRule = Rule::exists('customers', 'id')
-            ->where('tenant_id', tenant('id'));
+        $customerRule = Rule::exists(Customer::class, 'id');
 
         $validated = $request->validate([
             'customer_id' => ['nullable', $customerRule],
@@ -82,8 +75,6 @@ class RepairJobController extends Controller
             'status' => 'required|in:pending,in_progress,completed,released',
             'estimated_cost' => 'nullable|numeric|min:0',
         ]);
-
-        $validated['tenant_id'] = tenant('id');
 
         if (auth()->user()->role === 'technician') {
             $validated['technician_id'] = auth()->id();
@@ -112,8 +103,8 @@ class RepairJobController extends Controller
      */
     public function edit(string $id)
     {
-        $repairJob = RepairJob::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
+        $repairJob = RepairJob::findOrFail($id);
+        Gate::authorize('update', $repairJob);
 
         if (auth()->user()->role === 'technician') {
             if ($repairJob->technician_id !== auth()->id()) {
@@ -126,11 +117,9 @@ class RepairJobController extends Controller
             ]);
         }
 
-        $customers = Customer::where('tenant_id', tenant('id'))
-            ->orderBy('name')
+        $customers = Customer::orderBy('name')
             ->get();
-        $technicians = User::where('tenant_id', tenant('id'))
-            ->where('role', 'technician')
+        $technicians = User::where('role', 'technician')
             ->orderBy('name')
             ->get();
 
@@ -142,8 +131,8 @@ class RepairJobController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        $repairJob = RepairJob::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
+        $repairJob = RepairJob::findOrFail($id);
+        Gate::authorize('update', $repairJob);
 
         if (auth()->user()->role === 'technician') {
             if ($repairJob->technician_id !== auth()->id()) {
@@ -165,12 +154,10 @@ class RepairJobController extends Controller
                 ->with('success', 'Repair job updated successfully.');
         }
 
-        $technicianRule = Rule::exists('users', 'id')
-            ->where('tenant_id', tenant('id'))
+        $technicianRule = Rule::exists(User::class, 'id')
             ->where('role', 'technician');
 
-        $customerRule = Rule::exists('customers', 'id')
-            ->where('tenant_id', tenant('id'));
+        $customerRule = Rule::exists(Customer::class, 'id');
 
         $validated = $request->validate([
             'customer_id' => ['nullable', $customerRule],
@@ -202,12 +189,8 @@ class RepairJobController extends Controller
      */
     public function destroy(string $id)
     {
-        if (auth()->user()->role === 'technician') {
-            abort(403, 'Technicians cannot delete repair jobs.');
-        }
-
-        $repairJob = RepairJob::where('tenant_id', tenant('id'))
-            ->findOrFail($id);
+        $repairJob = RepairJob::findOrFail($id);
+        Gate::authorize('delete', $repairJob);
 
         $repairJob->delete();
 

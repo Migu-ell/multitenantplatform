@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProvisionTenant as ProvisionTenantJob;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class TenantController extends Controller
 {
@@ -37,50 +40,53 @@ class TenantController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'shop_name'        => 'required|string|max:100',
+            'shop_name' => 'required|string|max:100|unique:central.tenants,shop_name',
             'business_address' => 'nullable|string|max:255',
-            'owner_name'       => 'required|string|max:100',
-            'email'            => 'required|email|unique:tenants,email|unique:users,email',
-            'phone_number'     => 'nullable|string|max:20',
-            'username'         => 'nullable|string|max:50',
-            'password'         => 'required|string|min:8',
-            'status'           => 'required|in:active,inactive',
+            'owner_name' => 'required|string|max:100',
+            'email' => 'required|email|max:255|unique:central.tenants,email',
+            'phone_number' => 'nullable|string|max:20',
+            'username' => 'nullable|string|max:50',
+            'password' => 'required|string|min:8',
+            'status' => 'required|in:active,inactive',
         ]);
 
-        $tenant = Tenant::create([
-            'id'           => Str::slug($validated['shop_name']) . '-' . Str::random(4),
-            'shop_name'    => $validated['shop_name'],
-            'owner_name'   => $validated['owner_name'],
-            'email'        => $validated['email'],
-            'phone_number' => $validated['phone_number'] ?? null,
-            'status'       => $validated['status'],
-            'data'         => [
+        $slug = Str::limit(Str::slug($validated['shop_name']) ?: 'tenant', 40, '');
+        $tenantId = $slug.'-'.Str::lower(Str::random(12));
+
+        // Hash before queue serialization: neither Redis nor failed_jobs may ever
+        // contain the administrator's plaintext credential.
+        $adminPasswordHash = Hash::make($validated['password']);
+
+        DB::connection('central')->transaction(function () use ($validated, $tenantId, $adminPasswordHash): void {
+            $tenant = Tenant::query()->create([
+                'id' => $tenantId,
+                'shop_name' => $validated['shop_name'],
+                'owner_name' => $validated['owner_name'],
+                'email' => $validated['email'],
+                'phone_number' => $validated['phone_number'] ?? null,
+                'status' => 'pending',
                 'business_address' => $validated['business_address'] ?? null,
-                'username'         => $validated['username'] ?? null,
-            ],
-        ]);
+                'username' => $validated['username'] ?? null,
+                'requested_status' => $validated['status'],
+            ]);
 
-        $tenant->domains()->create([
-            'domain' => Str::slug($validated['shop_name']) . '.' . config('app.central_domain', 'localhost'),
-        ]);
+            $tenant->domains()->create([
+                'domain' => $tenantId.'.'.config('app.central_domain', 'localhost'),
+            ]);
 
-        User::create([
-            'tenant_id' => $tenant->id,
-            'name'      => $validated['owner_name'],
-            'email'     => $validated['email'],
-            'password'  => bcrypt($validated['password']),
-            'role'      => 'shop_admin',
-            'is_active' => true,
-        ]);
+            ProvisionTenantJob::dispatch((string) $tenant->getTenantKey(), $adminPasswordHash)
+                ->afterCommit();
+        });
 
         return redirect()->route('admin.tenants.index')
-            ->with('success', 'Tenant created successfully.');
+            ->with('success', 'Tenant provisioning was queued.');
     }
 
     public function show(Tenant $tenant)
     {
         $tenant->load('domains');
-        $staff = User::where('tenant_id', $tenant->id)->get();
+        $staff = $tenant->run(fn () => User::query()->orderBy('name')->get());
+
         return view('super-admin.tenants.show', compact('tenant', 'staff'));
     }
 
@@ -92,24 +98,33 @@ class TenantController extends Controller
     public function update(Request $request, Tenant $tenant)
     {
         $validated = $request->validate([
-            'shop_name'        => 'required|string|max:100',
+            'shop_name' => 'required|string|max:100',
             'business_address' => 'nullable|string|max:255',
-            'owner_name'       => 'required|string|max:100',
-            'phone_number'     => 'nullable|string|max:20',
-            'username'         => 'nullable|string|max:50',
-            'status'           => 'required|in:active,inactive',
+            'owner_name' => 'required|string|max:100',
+            'phone_number' => 'nullable|string|max:20',
+            'username' => 'nullable|string|max:50',
+            'status' => 'required|in:active,inactive',
         ]);
 
-        $tenant->update([
-            'shop_name'    => $validated['shop_name'],
-            'owner_name'   => $validated['owner_name'],
+        if ($validated['status'] === 'active' && ! $tenant->isReadyForActivation()) {
+            throw ValidationException::withMessages([
+                'status' => 'Provisioning or a verified legacy data copy must complete before activation.',
+            ]);
+        }
+
+        $tenant->fill([
+            'shop_name' => $validated['shop_name'],
+            'owner_name' => $validated['owner_name'],
             'phone_number' => $validated['phone_number'] ?? null,
-            'status'       => $validated['status'],
-            'data'         => array_merge($tenant->data ?? [], [
-                'business_address' => $validated['business_address'] ?? null,
-                'username'         => $validated['username'] ?? null,
-            ]),
-        ]);
+            'business_address' => $validated['business_address'] ?? null,
+            'username' => $validated['username'] ?? null,
+        ])->save();
+
+        if ($validated['status'] === 'active') {
+            $tenant->activate();
+        } else {
+            $tenant->forceFill(['status' => 'inactive'])->save();
+        }
 
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant updated successfully.');
@@ -117,55 +132,37 @@ class TenantController extends Controller
 
     public function destroy(Tenant $tenant)
     {
-        User::where('tenant_id', $tenant->id)->delete();
-        $tenant->delete();
+        // Database destruction is intentionally a separate, audited operation.
+        // A resource DELETE only revokes access and retains tenant data.
+        $tenant->update(['status' => 'inactive']);
+
         return redirect()->route('admin.tenants.index')
-            ->with('success', 'Tenant deleted successfully.');
+            ->with('success', 'Tenant deactivated. Its database was retained.');
     }
 
     public function repair(Request $request, Tenant $tenant)
     {
-        $user = User::where('email', $tenant->email)->first();
-
-        if ($user) {
-            $updates = [];
-
-            if ($user->tenant_id !== $tenant->id) {
-                $updates['tenant_id'] = $tenant->id;
-            }
-
-            if ($user->role !== 'shop_admin') {
-                $updates['role'] = 'shop_admin';
-            }
-
-            if (! $user->is_active) {
-                $updates['is_active'] = true;
-            }
-
-            if (! empty($updates)) {
-                $user->update($updates);
-                return redirect()->route('admin.tenants.index')
-                    ->with('success', 'Tenant admin repaired successfully.');
-            }
-
-            return redirect()->route('admin.tenants.index')
-                ->with('success', 'Tenant admin is already valid.');
-        }
-
         $validated = $request->validate([
-            'admin_password' => 'required|string|min:8',
+            'admin_password' => 'required|string|min:8|max:255',
         ]);
 
-        User::create([
-            'tenant_id' => $tenant->id,
-            'name'      => $tenant->owner_name,
-            'email'     => $tenant->email,
-            'password'  => Hash::make($validated['admin_password']),
-            'role'      => 'shop_admin',
-            'is_active' => true,
-        ]);
+        $adminPasswordHash = Hash::make($validated['admin_password']);
+
+        DB::connection('central')->transaction(function () use ($tenant, $adminPasswordHash): void {
+            $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->getTenantKey());
+
+            $lockedTenant->forceFill([
+                'status' => 'pending',
+                'requested_status' => 'active',
+                'provisioning_error' => null,
+                'provisioning_failed_at' => null,
+            ])->save();
+
+            ProvisionTenantJob::dispatch((string) $lockedTenant->getTenantKey(), $adminPasswordHash)
+                ->afterCommit();
+        });
 
         return redirect()->route('admin.tenants.index')
-            ->with('success', 'Tenant admin created successfully.');
+            ->with('success', 'Tenant repair was queued.');
     }
 }

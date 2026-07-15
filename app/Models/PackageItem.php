@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class PackageItem extends Model
+class PackageItem extends TenantModel
 {
     protected $fillable = [
         'package_id', 'product_id',

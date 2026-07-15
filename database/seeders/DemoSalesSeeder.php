@@ -9,6 +9,7 @@ use App\Models\SaleItem;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -17,27 +18,25 @@ class DemoSalesSeeder extends Seeder
 {
     public function run(): void
     {
-        $tenantId = $this->resolveTenantId();
+        if (! tenancy()->initialized) {
+            $this->command?->error('Demo sales must be seeded from an initialized tenant context.');
 
-        if (! $tenantId) {
-            $this->command?->error('No tenant found to seed. Set DEMO_TENANT_ID or create a cessnet domain.');
             return;
         }
 
-        $cashierIds = User::where('tenant_id', $tenantId)
-            ->whereIn('role', ['cashier', 'shop_admin'])
+        $cashierIds = User::query()->whereIn('role', ['cashier', 'shop_admin'])
             ->pluck('id');
 
         if ($cashierIds->isEmpty()) {
             $this->command?->error('No cashier or shop admin found for this tenant.');
+
             return;
         }
 
-        $startDate = Carbon::parse(env('DEMO_SALES_START', '2026-04-01'))->startOfDay();
-        $endDate = Carbon::parse(env('DEMO_SALES_END', now()->toDateString()))->endOfDay();
+        $startDate = Carbon::parse(config('demo-sales.start'))->startOfDay();
+        $endDate = Carbon::parse(config('demo-sales.end'))->endOfDay();
 
-        $existingDates = Sale::where('tenant_id', $tenantId)
-            ->whereBetween('created_at', [$startDate, $endDate])
+        $existingDates = Sale::query()->whereBetween('created_at', [$startDate, $endDate])
             ->selectRaw('DATE(created_at) as sale_date')
             ->groupBy('sale_date')
             ->pluck('sale_date')
@@ -45,26 +44,23 @@ class DemoSalesSeeder extends Seeder
 
         $existingDateMap = array_fill_keys($existingDates, true);
 
-        $printingCategoryIds = Category::where('tenant_id', $tenantId)
-            ->where('name', 'like', '%Printing%')
+        $printingCategoryIds = Category::query()->where('name', 'like', '%Printing%')
             ->pluck('id');
 
-        $hardwareCategoryIds = Category::where('tenant_id', $tenantId)
-            ->where(function ($query) {
-                $query->where('name', 'like', '%Computer Parts%')
-                    ->orWhere('name', 'like', '%Printer - Ink%')
-                    ->orWhere('name', 'like', '%Accessories%');
-            })
+        $hardwareCategoryIds = Category::query()->where(function ($query) {
+            $query->where('name', 'like', '%Computer Parts%')
+                ->orWhere('name', 'like', '%Printer - Ink%')
+                ->orWhere('name', 'like', '%Accessories%');
+        })
             ->pluck('id');
 
-        $printingProducts = Product::where('tenant_id', $tenantId)
-            ->when($printingCategoryIds->isNotEmpty(), function ($query) use ($printingCategoryIds) {
-                $query->whereIn('category_id', $printingCategoryIds);
-            })
+        $printingProducts = Product::query()->when($printingCategoryIds->isNotEmpty(), function ($query) use ($printingCategoryIds) {
+            $query->whereIn('category_id', $printingCategoryIds);
+        })
             ->get();
 
         $preferredPrintingProducts = $this->filterProducts($printingProducts, [
-            'xerox', 'print', 'laminate', 'scan', 'tarp'
+            'xerox', 'print', 'laminate', 'scan', 'tarp',
         ]);
         $xeroxProduct = $preferredPrintingProducts
             ->first(fn ($product) => str_contains(strtolower($product->name), 'xerox'));
@@ -81,10 +77,9 @@ class DemoSalesSeeder extends Seeder
             $printingProductsForRandom = $printingProducts;
         }
 
-        $hardwareProducts = Product::where('tenant_id', $tenantId)
-            ->when($hardwareCategoryIds->isNotEmpty(), function ($query) use ($hardwareCategoryIds) {
-                $query->whereIn('category_id', $hardwareCategoryIds);
-            })
+        $hardwareProducts = Product::query()->when($hardwareCategoryIds->isNotEmpty(), function ($query) use ($hardwareCategoryIds) {
+            $query->whereIn('category_id', $hardwareCategoryIds);
+        })
             ->get();
 
         $hardwareGroups = $this->groupHardwareProducts($hardwareProducts);
@@ -92,32 +87,32 @@ class DemoSalesSeeder extends Seeder
 
         if ($printingProducts->isEmpty() && $hardwareProducts->isEmpty()) {
             $this->command?->error('No products found to seed sales for this tenant.');
+
             return;
         }
 
-        $recentStart = Carbon::parse(env('DEMO_RECENT_START', now()->subDays(29)->toDateString()))->startOfDay();
-        $recentEnd = Carbon::parse(env('DEMO_RECENT_END', now()->toDateString()))->endOfDay();
-        $printTextDailyMin = (int) env('DEMO_PRINT_TEXT_DAILY_MIN', 20);
-        $printTextDailyMax = (int) env('DEMO_PRINT_TEXT_DAILY_MAX', 40);
-        $printTextLowMin = (int) env('DEMO_PRINT_TEXT_LOW_MIN', 8);
-        $printTextLowMax = (int) env('DEMO_PRINT_TEXT_LOW_MAX', 12);
-        $printTextLowDays = (int) env('DEMO_PRINT_TEXT_LOW_DAYS', 2);
-        $recentXeroxTarget = (int) env('DEMO_RECENT_XEROX_UNITS', 1000);
-        $recentHardwareTarget = (int) env('DEMO_RECENT_HARDWARE_UNITS', 60);
+        $recentStart = Carbon::parse(config('demo-sales.recent_start'))->startOfDay();
+        $recentEnd = Carbon::parse(config('demo-sales.recent_end'))->endOfDay();
+        $printTextDailyMin = (int) config('demo-sales.print_text_daily_min');
+        $printTextDailyMax = (int) config('demo-sales.print_text_daily_max');
+        $printTextLowMin = (int) config('demo-sales.print_text_low_min');
+        $printTextLowMax = (int) config('demo-sales.print_text_low_max');
+        $printTextLowDays = (int) config('demo-sales.print_text_low_days');
+        $recentXeroxTarget = (int) config('demo-sales.recent_xerox_units');
+        $recentHardwareTarget = (int) config('demo-sales.recent_hardware_units');
 
-        $boostStart = Carbon::parse(env('DEMO_HARDWARE_BOOST_START', '2026-01-01'))->startOfDay();
-        $boostEnd = Carbon::parse(env('DEMO_HARDWARE_BOOST_END', '2026-05-01'))->endOfDay();
-        $boostTargetUnits = (int) env('DEMO_HARDWARE_BOOST_UNITS', 100);
+        $boostStart = Carbon::parse(config('demo-sales.hardware_boost_start'))->startOfDay();
+        $boostEnd = Carbon::parse(config('demo-sales.hardware_boost_end'))->endOfDay();
+        $boostTargetUnits = (int) config('demo-sales.hardware_boost_units');
 
         $current = $startDate->copy();
         $createdCount = 0;
 
-        DB::beginTransaction();
+        DB::connection('tenant')->beginTransaction();
 
         try {
             if ($hardwareProducts->isNotEmpty()) {
                 $createdCount += $this->seedHardwareBoost(
-                    $tenantId,
                     $cashierIds,
                     $hardwareGroups,
                     $boostStart,
@@ -128,7 +123,6 @@ class DemoSalesSeeder extends Seeder
 
             if ($printTextProduct) {
                 $createdCount += $this->normalizeRecentPrintTextSales(
-                    $tenantId,
                     $cashierIds,
                     $printTextProduct,
                     $recentStart,
@@ -143,7 +137,6 @@ class DemoSalesSeeder extends Seeder
 
             if ($xeroxProduct && $recentXeroxTarget > 0) {
                 $createdCount += $this->seedProductUnitTarget(
-                    $tenantId,
                     $cashierIds,
                     $xeroxProduct,
                     $recentStart,
@@ -156,7 +149,6 @@ class DemoSalesSeeder extends Seeder
 
             if ($hardwareProducts->isNotEmpty() && $recentHardwareTarget > 0) {
                 $createdCount += $this->seedHardwareRecentBoost(
-                    $tenantId,
                     $cashierIds,
                     $hardwareGroups,
                     $recentStart,
@@ -172,7 +164,6 @@ class DemoSalesSeeder extends Seeder
                     $dailyPrintSales = random_int(3, 7);
                     for ($i = 0; $i < $dailyPrintSales; $i++) {
                         $createdCount += $this->createRandomSale(
-                            $tenantId,
                             $cashierIds,
                             $printingProductsForRandom->isEmpty() ? $hardwareProducts : $printingProductsForRandom,
                             $current,
@@ -191,7 +182,6 @@ class DemoSalesSeeder extends Seeder
                     $xeroxQty = random_int(5, 15);
                     $unitPrice = (float) $xeroxProduct->price;
                     $createdCount += $this->createSaleFromItems(
-                        $tenantId,
                         $cashierIds,
                         [[
                             'product_id' => $xeroxProduct->id,
@@ -208,7 +198,6 @@ class DemoSalesSeeder extends Seeder
                 if (! $hardwareProducts->isEmpty()) {
                     if ($dayOfWeek === 3) {
                         $createdCount += $this->createBuildSale(
-                            $tenantId,
                             $cashierIds,
                             $hardwareGroups,
                             $hardwareProducts,
@@ -218,7 +207,6 @@ class DemoSalesSeeder extends Seeder
 
                     if (in_array($dayOfWeek, [2, 5], true)) {
                         $createdCount += $this->createRandomSale(
-                            $tenantId,
                             $cashierIds,
                             $partsProducts,
                             $current,
@@ -233,28 +221,14 @@ class DemoSalesSeeder extends Seeder
                 $current->addDay();
             }
 
-            DB::commit();
+            DB::connection('tenant')->commit();
         } catch (\Throwable $e) {
-            DB::rollBack();
-            Log::error('Demo sales seeding failed: ' . $e->getMessage());
+            DB::connection('tenant')->rollBack();
+            Log::error('Demo sales seeding failed: '.$e->getMessage());
             throw $e;
         }
 
         $this->command?->info("Demo sales seeded: {$createdCount} sales created.");
-    }
-
-    private function resolveTenantId(): ?string
-    {
-        $tenantId = env('DEMO_TENANT_ID');
-        if ($tenantId) {
-            return $tenantId;
-        }
-
-        $domainMatch = DB::table('domains')
-            ->where('domain', 'like', '%cessnet%')
-            ->value('tenant_id');
-
-        return $domainMatch ?: DB::table('tenants')->value('id');
     }
 
     private function groupHardwareProducts($hardwareProducts): array
@@ -275,7 +249,8 @@ class DemoSalesSeeder extends Seeder
     private function filterProducts($products, array $keywords)
     {
         return collect($products)->filter(function ($product) use ($keywords) {
-            $haystack = strtolower(trim($product->name . ' ' . ($product->sku ?? '')));
+            $haystack = strtolower(trim($product->name.' '.($product->sku ?? '')));
+
             return Str::contains($haystack, $keywords);
         })->values();
     }
@@ -299,7 +274,6 @@ class DemoSalesSeeder extends Seeder
     }
 
     private function seedHardwareBoost(
-        string $tenantId,
         $cashierIds,
         array $hardwareGroups,
         Carbon $startDate,
@@ -323,9 +297,8 @@ class DemoSalesSeeder extends Seeder
 
             $productIds = $products->pluck('id');
             $existingUnits = (int) SaleItem::whereIn('product_id', $productIds)
-                ->whereHas('sale', function ($query) use ($tenantId, $startDate, $endDate) {
-                    $query->where('tenant_id', $tenantId)
-                        ->whereBetween('created_at', [$startDate, $endDate]);
+                ->whereHas('sale', function ($query) use ($startDate, $endDate) {
+                    $query->whereBetween('created_at', [$startDate, $endDate]);
                 })
                 ->sum('quantity');
 
@@ -350,7 +323,6 @@ class DemoSalesSeeder extends Seeder
                 ]];
 
                 $this->createSaleFromItems(
-                    $tenantId,
                     $cashierIds,
                     $items,
                     $this->randomDateBetween($startDate, $endDate)
@@ -365,7 +337,6 @@ class DemoSalesSeeder extends Seeder
     }
 
     private function seedProductUnitTarget(
-        string $tenantId,
         $cashierIds,
         Product $product,
         Carbon $startDate,
@@ -375,9 +346,8 @@ class DemoSalesSeeder extends Seeder
         int $maxQty
     ): int {
         $existingUnits = (int) SaleItem::where('product_id', $product->id)
-            ->whereHas('sale', function ($query) use ($tenantId, $startDate, $endDate) {
-                $query->where('tenant_id', $tenantId)
-                    ->whereBetween('created_at', [$startDate, $endDate]);
+            ->whereHas('sale', function ($query) use ($startDate, $endDate) {
+                $query->whereBetween('created_at', [$startDate, $endDate]);
             })
             ->sum('quantity');
 
@@ -389,7 +359,6 @@ class DemoSalesSeeder extends Seeder
             $unitPrice = (float) $product->price;
 
             $this->createSaleFromItems(
-                $tenantId,
                 $cashierIds,
                 [[
                     'product_id' => $product->id,
@@ -410,7 +379,6 @@ class DemoSalesSeeder extends Seeder
     }
 
     private function normalizeRecentPrintTextSales(
-        string $tenantId,
         $cashierIds,
         Product $product,
         Carbon $startDate,
@@ -421,39 +389,29 @@ class DemoSalesSeeder extends Seeder
         int $lowMax,
         int $lowDaysPerWeek
     ): int {
-        $saleIds = SaleItem::where('product_id', $product->id)
-            ->whereHas('sale', function ($query) use ($tenantId, $startDate, $endDate) {
-                $query->where('tenant_id', $tenantId)
-                    ->whereBetween('created_at', [$startDate, $endDate]);
-            })
-            ->pluck('sale_id')
-            ->unique()
-            ->values();
-
-        SaleItem::where('product_id', $product->id)
-            ->whereHas('sale', function ($query) use ($tenantId, $startDate, $endDate) {
-                $query->where('tenant_id', $tenantId)
-                    ->whereBetween('created_at', [$startDate, $endDate]);
-            })
-            ->delete();
-
-        foreach ($saleIds as $saleId) {
-            $this->recalculateSaleTotals((int) $saleId);
-        }
-
         $current = $startDate->copy();
         $salesCreated = 0;
 
         while ($current->lte($endDate)) {
-            $useLow = random_int(1, 7) <= max(1, $lowDaysPerWeek);
-            $qty = $useLow
-                ? random_int($lowMin, $lowMax)
-                : random_int($dailyMin, $dailyMax);
+            $seed = (int) sprintf('%u', crc32($product->id.'|'.$current->toDateString()));
+            $useLow = $seed % 7 < max(1, $lowDaysPerWeek);
+            $minimum = $useLow ? $lowMin : $dailyMin;
+            $maximum = $useLow ? $lowMax : $dailyMax;
+            $targetQuantity = $minimum + ($seed % max(1, $maximum - $minimum + 1));
+            $existingQuantity = (int) SaleItem::where('product_id', $product->id)
+                ->whereHas('sale', fn ($query) => $query->whereDate('created_at', $current->toDateString()))
+                ->sum('quantity');
+            $qty = max(0, $targetQuantity - $existingQuantity);
+
+            if ($qty === 0) {
+                $current->addDay();
+
+                continue;
+            }
 
             $unitPrice = (float) $product->price;
 
             $this->createSaleFromItems(
-                $tenantId,
                 $cashierIds,
                 [[
                     'product_id' => $product->id,
@@ -473,31 +431,7 @@ class DemoSalesSeeder extends Seeder
         return $salesCreated;
     }
 
-    private function recalculateSaleTotals(int $saleId): void
-    {
-        $items = SaleItem::where('sale_id', $saleId)->get();
-
-        if ($items->isEmpty()) {
-            Sale::where('id', $saleId)->delete();
-            return;
-        }
-
-        $subtotal = (float) $items->sum('line_total');
-        $vatAmount = round($subtotal * 0.12, 2);
-        $totalAmount = $subtotal + $vatAmount;
-
-        Sale::where('id', $saleId)->update([
-            'subtotal' => $subtotal,
-            'discount_amount' => 0,
-            'vat_amount' => $vatAmount,
-            'total_amount' => $totalAmount,
-            'amount_paid' => $totalAmount,
-            'change_amount' => 0,
-        ]);
-    }
-
     private function seedHardwareRecentBoost(
-        string $tenantId,
         $cashierIds,
         array $hardwareGroups,
         Carbon $startDate,
@@ -515,9 +449,8 @@ class DemoSalesSeeder extends Seeder
 
             $productIds = $products->pluck('id');
             $existingUnits = (int) SaleItem::whereIn('product_id', $productIds)
-                ->whereHas('sale', function ($query) use ($tenantId, $startDate, $endDate) {
-                    $query->where('tenant_id', $tenantId)
-                        ->whereBetween('created_at', [$startDate, $endDate]);
+                ->whereHas('sale', function ($query) use ($startDate, $endDate) {
+                    $query->whereBetween('created_at', [$startDate, $endDate]);
                 })
                 ->sum('quantity');
 
@@ -534,7 +467,6 @@ class DemoSalesSeeder extends Seeder
                 $unitPrice = (float) $product->price;
 
                 $this->createSaleFromItems(
-                    $tenantId,
                     $cashierIds,
                     [[
                         'product_id' => $product->id,
@@ -565,7 +497,6 @@ class DemoSalesSeeder extends Seeder
     }
 
     private function createBuildSale(
-        string $tenantId,
         $cashierIds,
         array $hardwareGroups,
         $hardwareProducts,
@@ -598,7 +529,7 @@ class DemoSalesSeeder extends Seeder
             return 0;
         }
 
-        return $this->createSaleFromItems($tenantId, $cashierIds, $selectedItems, $day);
+        return $this->createSaleFromItems($cashierIds, $selectedItems, $day);
     }
 
     private function pickProduct($preferred, $fallback, array $excludedIds)
@@ -619,7 +550,6 @@ class DemoSalesSeeder extends Seeder
     }
 
     private function createRandomSale(
-        string $tenantId,
         $cashierIds,
         $products,
         Carbon $day,
@@ -639,7 +569,7 @@ class DemoSalesSeeder extends Seeder
             ? $products
             : $products->random($itemsCount);
 
-        $selected = $selected instanceof \Illuminate\Support\Collection
+        $selected = $selected instanceof Collection
             ? $selected
             : collect([$selected]);
 
@@ -661,10 +591,10 @@ class DemoSalesSeeder extends Seeder
             ];
         }
 
-        return $this->createSaleFromItems($tenantId, $cashierIds, $items, $day);
+        return $this->createSaleFromItems($cashierIds, $items, $day);
     }
 
-    private function createSaleFromItems(string $tenantId, $cashierIds, array $items, Carbon $day): int
+    private function createSaleFromItems($cashierIds, array $items, Carbon $day): int
     {
         if (empty($items)) {
             return 0;
@@ -685,11 +615,10 @@ class DemoSalesSeeder extends Seeder
             random_int(0, 59)
         );
 
-        return $this->persistSale($tenantId, $cashierIds->random(), $items, $time, $vatAmount, $totalAmount);
+        return $this->persistSale($cashierIds->random(), $items, $time, $vatAmount, $totalAmount);
     }
 
     private function persistSale(
-        string $tenantId,
         int $cashierId,
         array $items,
         Carbon $time,
@@ -699,7 +628,6 @@ class DemoSalesSeeder extends Seeder
         $subtotal = array_sum(array_column($items, 'line_total'));
 
         $sale = new Sale([
-            'tenant_id' => $tenantId,
             'cashier_id' => $cashierId,
             'customer_id' => null,
             'quotation_id' => null,
@@ -743,6 +671,7 @@ class DemoSalesSeeder extends Seeder
         if ($roll <= 95) {
             return 'gcash';
         }
+
         return 'card';
     }
 }

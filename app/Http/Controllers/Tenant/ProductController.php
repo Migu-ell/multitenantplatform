@@ -3,17 +3,21 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreProductRequest;
+use App\Http\Requests\Tenant\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockLog;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class ProductController extends Controller
 {
     public function index()
     {
+        Gate::authorize('viewAny', Product::class);
+
         $products = Product::with('category')
-            ->where('tenant_id', tenant('id'))
             ->latest()
             ->paginate(15);
 
@@ -22,43 +26,29 @@ class ProductController extends Controller
 
     public function create()
     {
-        $categories = Category::where('tenant_id', tenant('id'))->get();
+        Gate::authorize('create', Product::class);
+        $categories = Category::orderBy('name')->get();
+
         return view('app.products.create', compact('categories'));
     }
 
-    public function store(Request $request)
+    public function store(StoreProductRequest $request)
     {
-        $validated = $request->validate([
-            'name'               => 'required|string|max:100',
-            'category_id'        => 'nullable|exists:categories,id',
-            'sku'                => 'nullable|string|max:100',
-            'price'              => 'required|numeric|min:0',
-            'cost'               => 'nullable|numeric|min:0',
-            'stock'              => 'required|integer|min:0',
-            'low_stock_threshold'=> 'required|integer|min:0',
-            'uom'                => 'nullable|string|max:50',
-            'alt_uom'            => 'nullable|string|max:50',
-            'alt_factor'         => 'nullable|numeric|min:0',
-            'alt_price'          => 'nullable|numeric|min:0',
-        ]);
+        DB::connection('tenant')->transaction(function () use ($request): void {
+            $product = Product::create($request->validated());
 
-        $validated['tenant_id'] = tenant('id');
-
-        $product = Product::create($validated);
-
-        // Log initial stock
-        if ($product->stock > 0) {
-            StockLog::create([
-                'tenant_id'   => tenant('id'),
-                'product_id'  => $product->id,
-                'action_by'   => auth()->id(),
-                'old_stock'   => 0,
-                'new_stock'   => $product->stock,
-                'qty_changed' => $product->stock,
-                'action_type' => 'initial_stock',
-                'note'        => 'Initial stock on product creation',
-            ]);
-        }
+            if ($product->stock > 0) {
+                StockLog::create([
+                    'product_id' => $product->id,
+                    'action_by' => $request->user()->id,
+                    'old_stock' => 0,
+                    'new_stock' => $product->stock,
+                    'qty_changed' => $product->stock,
+                    'action_type' => 'initial_stock',
+                    'note' => 'Initial stock on product creation',
+                ]);
+            }
+        });
 
         return redirect()->route('app.products.index')
             ->with('success', 'Product created successfully.');
@@ -71,26 +61,15 @@ class ProductController extends Controller
 
     public function edit(Product $product)
     {
-        $categories = Category::where('tenant_id', tenant('id'))->get();
+        Gate::authorize('update', $product);
+        $categories = Category::orderBy('name')->get();
+
         return view('app.products.edit', compact('product', 'categories'));
     }
 
-    public function update(Request $request, Product $product)
+    public function update(UpdateProductRequest $request, Product $product)
     {
-        $validated = $request->validate([
-            'name'               => 'required|string|max:100',
-            'category_id'        => 'nullable|exists:categories,id',
-            'sku'                => 'nullable|string|max:100',
-            'price'              => 'required|numeric|min:0',
-            'cost'               => 'nullable|numeric|min:0',
-            'low_stock_threshold'=> 'required|integer|min:0',
-            'uom'                => 'nullable|string|max:50',
-            'alt_uom'            => 'nullable|string|max:50',
-            'alt_factor'         => 'nullable|numeric|min:0',
-            'alt_price'          => 'nullable|numeric|min:0',
-        ]);
-
-        $product->update($validated);
+        $product->update($request->validated());
 
         return redirect()->route('app.products.index')
             ->with('success', 'Product updated successfully.');
@@ -98,8 +77,10 @@ class ProductController extends Controller
 
     public function destroy(Product $product)
     {
-        $product->delete();
+        Gate::authorize('delete', $product);
+        $product->update(['is_active' => false]);
+
         return redirect()->route('app.products.index')
-            ->with('success', 'Product deleted.');
+            ->with('success', 'Product archived.');
     }
 }

@@ -56,7 +56,7 @@
                     </div>
                     <div class="rounded-xl bg-slate-50 p-3 sm:col-span-2">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Business Address</p>
-                        <p class="mt-1 text-sm text-slate-900">{{ $tenant->data['business_address'] ?? 'N/A' }}</p>
+                        <p class="mt-1 text-sm text-slate-900">{{ $tenant->business_address ?? 'N/A' }}</p>
                     </div>
                 </div>
             </section>
@@ -76,7 +76,7 @@
                     </div>
                     <div class="rounded-xl bg-slate-50 p-3">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p>
-                        <p class="mt-1 text-sm text-slate-900">{{ $tenant->data['username'] ?? 'N/A' }}</p>
+                        <p class="mt-1 text-sm text-slate-900">{{ $tenant->username ?? 'N/A' }}</p>
                     </div>
                     <div class="rounded-xl bg-slate-50 p-3 sm:col-span-2">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Domain</p>

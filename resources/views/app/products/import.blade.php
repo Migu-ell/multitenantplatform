@@ -5,7 +5,7 @@
                 <i class="fas fa-arrow-left"></i> Back to Products
             </a>
             <h1 class="text-3xl font-bold text-gray-900">Import Data</h1>
-            <p class="text-gray-600 mt-2">Upload your exported SQL file to import products, categories, customers, and sales history.</p>
+            <p class="text-gray-600 mt-2">Import categories and products from a CessNet legacy SQLite export (v1).</p>
         </div>
 
         <x-card>
@@ -14,6 +14,11 @@
                     {{ session('error') }}
                 </div>
             @endif
+
+            <div class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Only category and product records are imported. Users, customers, sales, quotations, repairs,
+                packages, returns, activity logs, and every other table in the SQL file are ignored.
+            </div>
 
             <form method="POST" action="{{ route('app.products.import') }}" enctype="multipart/form-data" class="space-y-6">
                 @csrf

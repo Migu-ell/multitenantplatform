@@ -2,23 +2,31 @@
 
 namespace Database\Seeders;
 
-use App\Models\Tenant;
-use App\Models\User;
+use App\Models\CentralUser;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Hash;
 
 class InitialDataSeeder extends Seeder
 {
     public function run(): void
     {
-        User::firstOrCreate(
-            ['email' => env('SUPER_ADMIN_EMAIL')],
+        $name = config('app.super_admin.name');
+        $email = config('app.super_admin.email');
+        $password = config('app.super_admin.password');
+
+        if (! filled($name) || ! filled($email) || ! filled($password)) {
+            $this->command?->warn('Central super administrator was not seeded because its configuration is incomplete.');
+
+            return;
+        }
+
+        CentralUser::query()->firstOrCreate(
+            ['email' => $email],
             [
-                'name'     => env('SUPER_ADMIN_NAME'),
-                'password' => bcrypt(env('SUPER_ADMIN_PASSWORD')),
-                'role'     => 'super_admin',
-                'tenant_id'=> null,
-                'is_active'=> true,
+                'name' => $name,
+                'password' => Hash::make($password),
+                'role' => 'super_admin',
+                'is_active' => true,
             ]
         );
     }

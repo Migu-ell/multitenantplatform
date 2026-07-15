@@ -10,11 +10,11 @@ class CheckRole
 {
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        if (!auth()->check()) {
-            return redirect()->route('login');
+        if (! $request->user()) {
+            abort(401);
         }
 
-        if (!in_array(auth()->user()->role, $roles)) {
+        if (! in_array($request->user()->role, $roles, true)) {
             abort(403, 'Unauthorized.');
         }
 
