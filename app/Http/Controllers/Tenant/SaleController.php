@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Actions\Sales\RecordSaleAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreSaleRequest;
@@ -26,9 +27,10 @@ class SaleController extends Controller
         return view('app.sales.index', compact('sales'));
     }
 
-    public function create()
+    public function create(BuildOfflineOwnerKeyAction $buildOfflineOwnerKey)
     {
         Gate::authorize('create', Sale::class);
+        $offlineOwnerKey = $buildOfflineOwnerKey->execute(tenant(), auth('web')->user());
         $products = Product::where('is_active', true)
             ->with('category')
             ->get(['id', 'sku', 'name', 'price', 'stock', 'uom', 'category_id'])
@@ -56,7 +58,13 @@ class SaleController extends Controller
             ->limit(5)
             ->get();
 
-        return view('app.sales.create', compact('products', 'categories', 'recentTransactions', 'lowStockProducts'));
+        return view('app.sales.create', compact(
+            'products',
+            'categories',
+            'recentTransactions',
+            'lowStockProducts',
+            'offlineOwnerKey',
+        ));
     }
 
     public function store(StoreSaleRequest $request, RecordSaleAction $recordSale)

@@ -2,12 +2,13 @@
 
 ## Current local services
 
-Start Sail and the tenant-provisioning worker from this worktree:
+Start Sail and the tenant-provisioning worker from the production-ready
+repository root:
 
 ```bash
-cd /home/miguel/saas_capstone-db-migration
+cd /path/to/saas_capstone-production
 ./vendor/bin/sail up -d
-docker compose exec -d laravel.test php artisan queue:work redis --queue=provisioning,default --tries=3 --timeout=900 --sleep=1
+docker compose exec -d laravel.test php artisan queue:work central_database --queue=provisioning --tries=3 --timeout=900 --sleep=1
 ```
 
 The queue worker is required for new tenants. Check it with:
@@ -30,7 +31,7 @@ For a tenant, replace `localhost` with its saved tenant domain. Example:
 & 'C:\Program Files (x86)\cloudflared\cloudflared.exe' tunnel --url http://127.0.0.1:80 --http-host-header cessnet-twvyi5dgbylb.localhost
 ```
 
-This creates a separate random URL for that one tenant. It is only suitable for temporary reviewer testing: forms and links generated with the local tenant hostname may not remain inside the Quick Tunnel. Use a named tunnel and wildcard DNS for complete tenant testing.
+This creates a separate random URL for that one tenant. It is only suitable for temporary reviewer testing: forms and links generated with the local tenant hostname may not remain inside the Quick Tunnel. Use a named tunnel and wildcard DNS for complete tenant testing. Production uses proxied apex plus wildcard DNS, Full (strict), and an apex/wildcard origin certificate; it never uses a Quick Tunnel.
 
 Keep that process running. It prints a new `trycloudflare.com` URL every time. Stop it with `Stop-Process -Name cloudflared`.
 
@@ -78,7 +79,7 @@ APP_URL=https://admin.test.example.com
 CENTRAL_DOMAIN=admin.test.example.com
 TENANCY_CENTRAL_DOMAINS=admin.test.example.com
 APP_CANONICAL_HOST=admin.test.example.com
-SESSION_DOMAIN=.test.example.com
+SESSION_DOMAIN=
 ```
 
-Do not expose MySQL, Redis, Mailpit, or the ML service through the tunnel. The Laravel origin alone should be public.
+Keep `SESSION_DOMAIN` empty so central and tenant hosts receive separate host-only cookies. Do not expose MySQL, Redis, Mailpit, or the ML service through the tunnel. The Laravel origin alone should be public.

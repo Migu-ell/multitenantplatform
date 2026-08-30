@@ -18,13 +18,49 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <env name="DESTRUCTIVE_TENANCY_TESTS_ALLOWED" value="(true)" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="DB_DATABASE" value="testing"/>
-        <env name="DB_URL" value=""/>
+        <env name="DB_CONNECTION" value="central" force="true"/>
+        <env name="DB_HOST" value="mysql" force="true"/>
+        <env name="DB_PORT" value="3306" force="true"/>
+        <env name="DB_DATABASE" value="testing" force="true"/>
+        <env name="DB_URL" value="" force="true"/>
+        <env name="CENTRAL_DB_DRIVER" value="mysql" force="true"/>
+        <env name="CENTRAL_DB_HOST" value="mysql" force="true"/>
+        <env name="CENTRAL_DB_PORT" value="3306" force="true"/>
+        <env name="CENTRAL_DB_DATABASE" value="testing" force="true"/>
+        <env name="CENTRAL_DB_URL" value="" force="true"/>
+        <env name="LEGACY_COPY_SOURCE_DB_DRIVER" value="mysql" force="true"/>
+        <env name="LEGACY_COPY_SOURCE_DB_HOST" value="mysql" force="true"/>
+        <env name="LEGACY_COPY_SOURCE_DB_PORT" value="3306" force="true"/>
+        <env name="LEGACY_COPY_SOURCE_DB_DATABASE" value="testing" force="true"/>
+        <env name="TENANT_DB_URL" value="" force="true"/>
+        <env name="TENANT_RUNTIME_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_RUNTIME_DB_HOST" value="mysql" force="true"/>
+        <env name="TENANT_RUNTIME_DB_PORT" value="3306" force="true"/>
+        <env name="TENANT_PROVISIONER_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_PROVISIONER_DB_HOST" value="mysql" force="true"/>
+        <env name="TENANT_PROVISIONER_DB_PORT" value="3306" force="true"/>
+        <env name="TENANT_PROVISIONER_DB_DATABASE" value="mysql" force="true"/>
+        <env name="TENANT_MIGRATION_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_MIGRATION_DB_HOST" value="mysql" force="true"/>
+        <env name="TENANT_MIGRATION_DB_PORT" value="3306" force="true"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_HOST" value="mysql" force="true"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_PORT" value="3306" force="true"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_DATABASE" value="mysql" force="true"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_USERNAME" value="root"/>
+        <env name="TENANT_LIFECYCLE_LOCK_DB_PASSWORD" value="password"/>
+        <env name="TENANT_SESSION_REAPER_DB_DRIVER" value="mysql" force="true"/>
+        <env name="TENANT_SESSION_REAPER_DB_HOST" value="mysql" force="true"/>
+        <env name="TENANT_SESSION_REAPER_DB_PORT" value="3306" force="true"/>
+        <env name="TENANT_CUTOVER_EVIDENCE_CURRENT_KEY_ID" value="test-v1"/>
+        <env name="TENANT_CUTOVER_EVIDENCE_CURRENT_KEY" value="dGVzdC1vbmx5LWN1dG92ZXItZXZpZGVuY2Uta2V5LTMyLWJ5dGVzLW1pbmltdW0="/>
+        <env name="TENANCY_DATABASE_PREFIX" value="testing_" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

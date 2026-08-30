@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="MAGJP">
+    <rect width="48" height="48" fill="#047857" />
+    <path
+        d="M12.5 33V15L24 24.5L35.5 15V33"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+    />
+</svg>

@@ -11,12 +11,18 @@ class TenantCopyPreflight
     public function __construct(
         private readonly TenantCopyManifest $manifest,
         private readonly TenantCopyVerifier $verifier,
+        private readonly TenantCopyOwnershipGate $ownershipGate,
     ) {}
 
-    /** @return array{counts: array<string, int>, checksums: array<string, string>} */
-    public function inspectSource(string $tenantId): array
+    public function assertGlobalOwnership(string $sourceConnection = 'central'): void
     {
-        $schema = DB::connection('central')->getSchemaBuilder();
+        $this->ownershipGate->assertReady($sourceConnection);
+    }
+
+    /** @return array{counts: array<string, int>, checksums: array<string, string>} */
+    public function inspectSource(string $tenantId, string $sourceConnection = 'central'): array
+    {
+        $schema = DB::connection($sourceConnection)->getSchemaBuilder();
 
         foreach ($this->manifest->tables() as $table) {
             if (! $schema->hasTable($table)) {
@@ -32,16 +38,24 @@ class TenantCopyPreflight
             }
         }
 
-        $this->assertNoUnassignableChildren();
-        $this->assertTenantReferencesAreIsolated($tenantId);
+        $this->assertNoUnassignableChildren($sourceConnection);
+        $this->assertTenantReferencesAreIsolated($tenantId, $sourceConnection);
 
-        return $this->verifier->sourceSnapshot($tenantId);
+        return $this->verifier->sourceSnapshot($tenantId, $sourceConnection);
     }
 
-    public function inspectTarget(): void
-    {
-        $centralSchema = DB::connection('central')->getSchemaBuilder();
-        $tenantSchema = DB::connection('tenant')->getSchemaBuilder();
+    public function inspectTarget(
+        string $targetConnection = 'tenant',
+        string $sourceConnection = 'central',
+    ): void {
+        $centralSchema = DB::connection($sourceConnection)->getSchemaBuilder();
+        $tenantSchema = DB::connection($targetConnection)->getSchemaBuilder();
+
+        foreach ($this->manifest->targetOnlyTables() as $table) {
+            if (! $tenantSchema->hasTable($table)) {
+                throw new RuntimeException("Tenant destination-only table [{$table}] does not exist.");
+            }
+        }
 
         foreach ($this->manifest->tables() as $table) {
             if (! $tenantSchema->hasTable($table)) {
@@ -51,6 +65,28 @@ class TenantCopyPreflight
             $sourceMetadata = $this->columnsByName($centralSchema->getColumns($table));
             $targetMetadata = $this->columnsByName($tenantSchema->getColumns($table));
             unset($sourceMetadata['tenant_id']);
+
+            foreach ($this->manifest->targetOnlyColumns($table) as $column => $contract) {
+                $targetColumn = $targetMetadata[$column] ?? null;
+                if ($targetColumn === null
+                    || $this->compatibleType($targetColumn) !== $contract['type']
+                    || ($targetColumn['nullable'] ?? false) !== true
+                    || ($targetColumn['auto_increment'] ?? false) === true
+                    || ($targetColumn['default'] ?? null) !== null
+                    || trim((string) ($targetColumn['generation'] ?? '')) !== ''
+                    || ($contract['unique'] && ! $this->hasSingleColumnUniqueIndex(
+                        $targetConnection,
+                        $table,
+                        $column,
+                    ))
+                ) {
+                    throw new RuntimeException(
+                        "Tenant destination metadata [{$table}.{$column}] is incompatible."
+                    );
+                }
+
+                unset($targetMetadata[$column]);
+            }
 
             $sourceColumns = array_keys($sourceMetadata);
             $targetColumns = array_keys($targetMetadata);
@@ -92,16 +128,26 @@ class TenantCopyPreflight
         }
     }
 
-    public function schemaFingerprint(): string
-    {
-        $centralSchema = DB::connection('central')->getSchemaBuilder();
-        $tenantSchema = DB::connection('tenant')->getSchemaBuilder();
+    public function schemaFingerprint(
+        string $targetConnection = 'tenant',
+        string $sourceConnection = 'central',
+    ): string {
+        $centralSchema = DB::connection($sourceConnection)->getSchemaBuilder();
+        $tenantSchema = DB::connection($targetConnection)->getSchemaBuilder();
         $schema = [
             'manifest' => $this->manifest->schemaVersion(),
             'foreign_keys' => [],
             'source' => [],
             'target' => [],
+            'target_only' => [],
         ];
+
+        foreach ($this->manifest->targetOnlyTables() as $table) {
+            $schema['target_only'][$table] = array_map(
+                $this->fingerprintColumn(...),
+                $this->columnsByName($tenantSchema->getColumns($table)),
+            );
+        }
 
         foreach ($this->manifest->tables() as $table) {
             $sourceColumns = $this->columnsByName($centralSchema->getColumns($table));
@@ -118,7 +164,7 @@ class TenantCopyPreflight
         return hash('sha256', json_encode($schema, JSON_THROW_ON_ERROR));
     }
 
-    private function assertNoUnassignableChildren(): void
+    private function assertNoUnassignableChildren(string $sourceConnection): void
     {
         foreach ($this->manifest->tables() as $table) {
             $owner = $this->manifest->owner($table);
@@ -127,7 +173,7 @@ class TenantCopyPreflight
                 continue;
             }
 
-            $hasOrphan = DB::connection('central')->table("{$table} as child")
+            $hasOrphan = DB::connection($sourceConnection)->table("{$table} as child")
                 ->leftJoin("{$owner['table']} as owner", 'owner.id', '=', "child.{$owner['foreign_key']}")
                 ->whereNull('owner.id')
                 ->exists();
@@ -140,16 +186,22 @@ class TenantCopyPreflight
         }
     }
 
-    private function assertTenantReferencesAreIsolated(string $tenantId): void
-    {
+    private function assertTenantReferencesAreIsolated(
+        string $tenantId,
+        string $sourceConnection,
+    ): void {
         foreach ($this->manifest->tables() as $table) {
             foreach ($this->manifest->foreignKeys($table) as $column => $referencedTable) {
-                $selected = $this->manifest->sourceQuery($table, $tenantId)
+                $selected = $this->manifest->sourceQuery($table, $tenantId, $sourceConnection)
                     ->select(['source.id as selected_id', "source.{$column} as foreign_id"]);
-                $ownedReferences = $this->manifest->sourceQuery($referencedTable, $tenantId)
+                $ownedReferences = $this->manifest->sourceQuery(
+                    $referencedTable,
+                    $tenantId,
+                    $sourceConnection,
+                )
                     ->select('source.id as owned_id');
 
-                $base = DB::connection('central')->query()
+                $base = DB::connection($sourceConnection)->query()
                     ->fromSub($selected, 'selected')
                     ->leftJoin("{$referencedTable} as referenced", 'referenced.id', '=', 'selected.foreign_id')
                     ->leftJoinSub($ownedReferences, 'owned', 'owned.owned_id', '=', 'selected.foreign_id')
@@ -185,6 +237,38 @@ class TenantCopyPreflight
         ksort($indexed);
 
         return $indexed;
+    }
+
+    private function hasSingleColumnUniqueIndex(
+        string $connectionName,
+        string $table,
+        string $column,
+    ): bool {
+        $connection = DB::connection($connectionName);
+        $indexes = $connection->table('information_schema.statistics')
+            ->select([
+                'index_name as index_key',
+                'column_name as indexed_column',
+                'sub_part as prefix_length',
+            ])
+            ->where('table_schema', $connection->getDatabaseName())
+            ->where('table_name', $table)
+            ->where('non_unique', 0)
+            ->orderBy('index_name')
+            ->orderBy('seq_in_index')
+            ->get()
+            ->groupBy('index_key');
+
+        foreach ($indexes as $indexColumns) {
+            if ($indexColumns->count() === 1
+                && $indexColumns->first()->indexed_column === $column
+                && $indexColumns->first()->prefix_length === null
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $column */

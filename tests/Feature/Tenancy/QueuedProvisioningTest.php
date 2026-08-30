@@ -1,119 +1,15 @@
 <?php
 
-use App\Actions\Tenancy\ProvisionTenant as ProvisionTenantAction;
-use App\Jobs\ProvisionTenant;
+use App\Enums\ProvisioningAttemptState;
+use App\Enums\ProvisioningStage;
+use App\Enums\ProvisioningWorkflow;
 use App\Models\CentralUser;
 use App\Models\Tenant;
 use App\Models\TenantDataCopy;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
+use App\Models\TenantProvisioningAttempt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-
-test('central tenant creation commits pending state before dispatching a hashed provisioning job', function (): void {
-    Queue::fake();
-    $suffix = Str::lower(Str::random(10));
-    $plainPassword = 'DoNotQueueThis!'.$suffix;
-    $centralUser = CentralUser::query()->create([
-        'name' => 'Provisioning Operator',
-        'email' => "operator-{$suffix}@example.test",
-        'password' => 'password',
-        'role' => 'super_admin',
-        'is_active' => true,
-    ]);
-
-    try {
-        $this->actingAs($centralUser, 'central')
-            ->post(route('admin.tenants.store'), [
-                'shop_name' => 'Queued Shop '.$suffix,
-                'owner_name' => 'Queued Owner',
-                'email' => "owner-{$suffix}@example.test",
-                'phone_number' => '09171234567',
-                'username' => 'queued-owner',
-                'password' => $plainPassword,
-                'status' => 'active',
-            ])
-            ->assertRedirect(route('admin.tenants.index'));
-
-        $tenant = Tenant::query()->where('email', "owner-{$suffix}@example.test")->firstOrFail();
-
-        expect($tenant->status)->toBe('pending')
-            ->and($tenant->requested_status)->toBe('active');
-
-        Queue::assertPushed(ProvisionTenant::class, function (ProvisionTenant $job) use ($tenant, $plainPassword): bool {
-            return $job->tenantId === $tenant->getTenantKey()
-                && $job->queue === 'provisioning'
-                && Hash::check($plainPassword, $job->adminPasswordHash)
-                && ! str_contains(serialize($job), $plainPassword);
-        });
-    } finally {
-        Tenant::query()->where('email', "owner-{$suffix}@example.test")->delete();
-        $centralUser->delete();
-    }
-});
-
-test('provisioning job is unique and records terminal failure state', function (): void {
-    $tenant = Tenant::query()->create([
-        'id' => 'failed-'.Str::lower(Str::random(10)),
-        'shop_name' => 'Failed Shop',
-        'owner_name' => 'Failed Owner',
-        'email' => 'failed-'.Str::lower(Str::random(10)).'@example.test',
-        'status' => 'pending',
-        'requested_status' => 'active',
-    ]);
-
-    try {
-        $job = new ProvisionTenant((string) $tenant->getTenantKey(), Hash::make('password'));
-
-        expect($job)->toBeInstanceOf(ShouldBeUnique::class)
-            ->and($job->uniqueId())->toBe('tenant:'.$tenant->getTenantKey())
-            ->and($job->tries)->toBe(3)
-            ->and($job->backoff())->toBe([60, 300, 900]);
-
-        $job->failed(new RuntimeException('Database provisioning failed safely.'));
-
-        $tenant->refresh();
-        expect($tenant->status)->toBe('failed')
-            ->and($tenant->provisioning_error)->toBe('Database provisioning failed safely.')
-            ->and($tenant->provisioning_failed_at)->not->toBeNull()
-            ->and(json_encode($tenant->getAttributes()))->not->toContain($job->adminPasswordHash);
-    } finally {
-        $tenant->delete();
-    }
-});
-
-test('provisioning job transitions through provisioning to the requested status', function (): void {
-    $tenant = Tenant::query()->create([
-        'id' => 'transition-'.Str::lower(Str::random(10)),
-        'shop_name' => 'Transition Shop',
-        'owner_name' => 'Transition Owner',
-        'email' => 'transition-'.Str::lower(Str::random(10)).'@example.test',
-        'status' => 'pending',
-        'requested_status' => 'active',
-    ]);
-
-    try {
-        $action = Mockery::mock(ProvisionTenantAction::class);
-        $action->shouldReceive('provision')
-            ->once()
-            ->withArgs(function (Tenant $receivedTenant, string $passwordHash) use ($tenant): bool {
-                expect($receivedTenant->status)->toBe('provisioning');
-                $receivedTenant->forceFill([
-                    'status' => 'active',
-                    'provisioned_at' => now(),
-                ])->save();
-
-                return $receivedTenant->is($tenant) && password_get_info($passwordHash)['algoName'] !== 'unknown';
-            });
-
-        (new ProvisionTenant((string) $tenant->getTenantKey(), Hash::make('password')))->handle($action);
-
-        expect($tenant->fresh()->status)->toBe('active');
-    } finally {
-        $tenant->delete();
-    }
-});
 
 test('copy completion guard refuses to run without a global source freeze', function (): void {
     $maintenance = app()->maintenanceMode();
@@ -205,20 +101,39 @@ test('pending tenant cannot be activated until provisioning completes', function
 
         expect($tenant->fresh()->status)->toBe('pending');
 
-        $tenant->forceFill(['provisioned_at' => now()])->save();
+        [$readyTenant] = provisionTestTenant(
+            "activation-ready-{$suffix}",
+            "activation-ready-{$suffix}.example.test",
+            [
+                'shop_name' => 'Ready Activation',
+                'email' => "activation-ready-{$suffix}@example.test",
+            ],
+        );
+        $readyTenant->forceFill([
+            'status' => 'inactive',
+            'requested_status' => 'inactive',
+        ])->save();
+        $readyPayload = [
+            'shop_name' => 'Ready Activation',
+            'business_address' => null,
+            'owner_name' => 'Test Owner',
+            'phone_number' => '09171234567',
+            'username' => null,
+            'status' => 'active',
+        ];
 
         $this->actingAs($centralUser, 'central')
-            ->put(route('admin.tenants.update', $tenant), $payload)
+            ->put(route('admin.tenants.update', $readyTenant), $readyPayload)
             ->assertRedirect(route('admin.tenants.index'));
 
-        expect($tenant->fresh()->status)->toBe('active');
+        expect($readyTenant->fresh()->status)->toBe('active');
     } finally {
         $tenant->delete();
         $centralUser->delete();
     }
 });
 
-test('completed verified legacy copy satisfies the activation invariant', function (): void {
+test('fabricated completed legacy copy cannot satisfy the activation invariant', function (): void {
     $suffix = Str::lower(Str::random(10));
     $tenant = Tenant::query()->create([
         'id' => "legacy-ready-{$suffix}",
@@ -227,13 +142,26 @@ test('completed verified legacy copy satisfies the activation invariant', functi
         'email' => "legacy-ready-{$suffix}@example.test",
         'status' => 'inactive',
     ]);
+    $attempt = null;
+    $copy = null;
 
     try {
-        TenantDataCopy::query()->create([
+        $attemptId = (string) Str::uuid();
+        $attempt = TenantProvisioningAttempt::startForTenant(
+            $tenant,
+            1,
+            'active',
+            Hash::make('Temporary-password'),
+            ProvisioningWorkflow::LegacyCopy,
+            $attemptId,
+        );
+        $copy = (new TenantDataCopy)->forceFill([
             'tenant_id' => $tenant->getTenantKey(),
-            'run_uuid' => (string) Str::uuid(),
+            'run_uuid' => $attemptId,
+            'provisioning_attempt_id' => $attemptId,
             'target_database' => $tenant->database()->getName(),
             'schema_version' => 'test-schema',
+            'source_admin_user_id' => 1,
             'status' => 'completed',
             'source_counts' => ['users' => 1],
             'target_counts' => ['users' => 1],
@@ -242,11 +170,121 @@ test('completed verified legacy copy satisfies the activation invariant', functi
             'verified_at' => now(),
             'completed_at' => now(),
         ]);
+        $copy->save();
 
-        $tenant->activate();
+        expect(fn () => $tenant->activate())->toThrow(DomainException::class)
+            ->and($tenant->fresh()->status)->toBe('inactive');
+    } finally {
+        $copy?->delete();
+        $attempt?->delete();
+        $tenant->delete();
+    }
+});
 
-        expect($tenant->fresh()->status)->toBe('active');
+test('tenant lifecycle changes do not rewrite terminal provisioning intent', function (
+    ProvisioningAttemptState $terminalState,
+): void {
+    $suffix = Str::lower(Str::random(10));
+    $centralUser = CentralUser::query()->create([
+        'name' => 'Lifecycle Operator',
+        'email' => "lifecycle-operator-{$suffix}@example.test",
+        'password' => 'password',
+        'role' => 'super_admin',
+        'is_active' => true,
+    ]);
+    $tenant = Tenant::query()->create([
+        'id' => "lifecycle-{$suffix}",
+        'shop_name' => 'Lifecycle Shop',
+        'owner_name' => 'Lifecycle Owner',
+        'email' => "lifecycle-owner-{$suffix}@example.test",
+        'status' => $terminalState === ProvisioningAttemptState::Succeeded ? 'active' : 'failed',
+        'requested_status' => 'active',
+    ]);
+    $attempt = TenantProvisioningAttempt::startForTenant(
+        $tenant,
+        1,
+        'active',
+        Hash::make('Temporary-password'),
+    );
+    $attempt->forceFill([
+        'state' => $terminalState,
+        'stage' => $terminalState === ProvisioningAttemptState::Succeeded
+            ? ProvisioningStage::Verified
+            : ProvisioningStage::Claimed,
+        'verified_at' => $terminalState === ProvisioningAttemptState::Succeeded ? now() : null,
+        'completed_at' => $terminalState === ProvisioningAttemptState::Succeeded ? now() : null,
+        'failed_at' => $terminalState === ProvisioningAttemptState::Failed ? now() : null,
+    ])->save();
+    $tenant->forceFill([
+        'current_provisioning_attempt_id' => $attempt->getKey(),
+        'provisioned_at' => $terminalState === ProvisioningAttemptState::Succeeded ? now() : null,
+    ])->save();
+
+    try {
+        $payload = [
+            'shop_name' => 'Lifecycle Shop',
+            'business_address' => null,
+            'owner_name' => 'Lifecycle Owner',
+            'phone_number' => null,
+            'username' => null,
+            'status' => 'inactive',
+        ];
+
+        $this->actingAs($centralUser, 'central')
+            ->put(route('admin.tenants.update', $tenant), $payload)
+            ->assertRedirect(route('admin.tenants.index'));
+        $this->actingAs($centralUser, 'central')
+            ->delete(route('admin.tenants.destroy', $tenant))
+            ->assertRedirect(route('admin.tenants.index'));
+
+        expect($tenant->fresh()->requested_status)->toBe('inactive')
+            ->and($tenant->fresh()->status)->toBe('inactive')
+            ->and($attempt->fresh()->desired_status)->toBe('active')
+            ->and(fn () => $attempt->fresh()->forceFill(['desired_status' => 'inactive'])->save())
+            ->toThrow(LogicException::class, 'intent cannot be changed');
+    } finally {
+        $tenant->forceFill(['current_provisioning_attempt_id' => null])->save();
+        $attempt->delete();
+        $tenant->delete();
+        $centralUser->delete();
+    }
+})->with([
+    'succeeded attempt' => ProvisioningAttemptState::Succeeded,
+    'failed attempt' => ProvisioningAttemptState::Failed,
+]);
+
+test('repair validation never flashes administrator password input', function (): void {
+    $suffix = Str::lower(Str::random(10));
+    $secret = substr($suffix, 0, 6);
+    $centralUser = CentralUser::query()->create([
+        'name' => 'Repair Operator',
+        'email' => "repair-operator-{$suffix}@example.test",
+        'password' => 'password',
+        'role' => 'super_admin',
+        'is_active' => true,
+    ]);
+    $tenant = Tenant::query()->create([
+        'id' => "repair-secret-{$suffix}",
+        'shop_name' => 'Repair Secret',
+        'owner_name' => 'Repair Owner',
+        'email' => "repair-owner-{$suffix}@example.test",
+        'status' => 'failed',
+        'requested_status' => 'active',
+    ]);
+
+    try {
+        $this->actingAs($centralUser, 'central')
+            ->from(route('admin.tenants.index'))
+            ->post(route('admin.tenants.repair', $tenant), [
+                'admin_password' => $secret,
+            ])
+            ->assertRedirect(route('admin.tenants.index'))
+            ->assertSessionHasErrors('admin_password');
+
+        expect(session()->getOldInput())->not->toHaveKey('admin_password')
+            ->and(json_encode(session()->all()))->not->toContain($secret);
     } finally {
         $tenant->delete();
+        $centralUser->delete();
     }
 });

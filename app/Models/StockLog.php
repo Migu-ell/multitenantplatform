@@ -10,6 +10,7 @@ class StockLog extends TenantModel
 
     protected $fillable = [
         'product_id', 'action_by',
+        'inventory_import_batch_id',
         'old_stock', 'new_stock', 'qty_changed',
         'action_type', 'note',
     ];
@@ -22,5 +23,10 @@ class StockLog extends TenantModel
     public function actionBy()
     {
         return $this->belongsTo(User::class, 'action_by');
+    }
+
+    public function inventoryImportBatch()
+    {
+        return $this->belongsTo(InventoryImportBatch::class);
     }
 }

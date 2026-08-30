@@ -1,5 +1,11 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-app: &app
-  image: ${APP_IMAGE:-saas-capstone-app:latest}
+  image: ${APP_IMAGE:-saas-capstone-app:production}
   build:
     context: .
     dockerfile: Dockerfile.production
@@ -7,32 +13,301 @@ x-app: &app
   env_file:
     - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
       required: true
+  environment:
+    APP_KEY_FILE: /run/secrets/app_key
+    CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_web_password
+    REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    TENANT_RUNTIME_ACCOUNT_HOST: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.0/255.255.255.0
+    SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD REDIS_PASSWORD
+    SAAS_VERIFY_GRANTS: "true"
+    SAAS_GRANT_PROFILE: runtime
+  secrets:
+    - app_key
+    - central_web_password
+    - redis_password
   restart: unless-stopped
+  init: true
   read_only: true
   tmpfs:
     - /tmp:size=64m,mode=1777
+    - /var/www/html/storage/framework:size=128m,uid=33,gid=33,mode=0770
   volumes:
-    - app-storage:/var/www/html/storage
-    - app-cache:/var/www/html/bootstrap/cache
-  secrets:
-    - managed_mysql_ca
+    - type: bind
+      source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}
+      target: /var/www/html/storage
+    - type: tmpfs
+      target: /var/www/html/bootstrap/cache
+      tmpfs:
+        size: 16777216
+        mode: 511
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
   networks:
-    - app
+    - backend
+  group_add:
+    - "${SAAS_SECRET_GID:-2100}"
+    - "${SAAS_STORAGE_GID:-2200}"
   security_opt:
     - no-new-privileges:true
   cap_drop:
     - ALL
   stop_grace_period: 30s
+  logging: *default-logging
 
 services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    init: true
+    environment:
+      MYSQL_DATABASE: central
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      SAAS_BACKEND_NETWORK_PREFIX: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}
+      MYSQL_APP_ACCOUNT_HOST: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.0/255.255.255.0
+      CENTRAL_WEB_PASSWORD_FILE: /run/secrets/central_web_password
+      CENTRAL_PROVISIONING_PASSWORD_FILE: /run/secrets/central_provisioning_password
+      CENTRAL_CUTOVER_PASSWORD_FILE: /run/secrets/central_cutover_password
+      LEGACY_COPY_READER_PASSWORD_FILE: /run/secrets/legacy_copy_reader_password
+      CENTRAL_DEPLOYER_PASSWORD_FILE: /run/secrets/central_deployer_password
+      GRANT_RECONCILER_PASSWORD_FILE: /run/secrets/grant_reconciler_password
+      TENANT_PROVISIONER_PASSWORD_FILE: /run/secrets/tenant_provisioner_password
+      TENANT_SESSION_REAPER_PASSWORD_FILE: /run/secrets/tenant_session_reaper_password
+      TENANT_MIGRATOR_PASSWORD_FILE: /run/secrets/tenant_migrator_password
+      TENANT_LIFECYCLE_LOCK_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      BACKUP_READER_PASSWORD_FILE: /run/secrets/backup_reader_password
+      BINLOG_ARCHIVER_PASSWORD_FILE: /run/secrets/binlog_archiver_password
+      BACKUP_METADATA_PASSWORD_FILE: /run/secrets/backup_metadata_password
+    secrets:
+      - mysql_root_password
+      - central_web_password
+      - central_provisioning_password
+      - central_cutover_password
+      - legacy_copy_reader_password
+      - central_deployer_password
+      - grant_reconciler_password
+      - tenant_provisioner_password
+      - tenant_session_reaper_password
+      - tenant_migrator_password
+      - tenant_lifecycle_lock_password
+      - backup_reader_password
+      - binlog_archiver_password
+      - backup_metadata_password
+    # The bootstrap hook runs as the image's mysql user after initialization.
+    # These groups must match the host secret and data-directory groups.
+    group_add:
+      - "${SAAS_SECRET_GID:-2100}"
+      - "${SAAS_STORAGE_GID:-2200}"
+    volumes:
+      - type: bind
+        source: ${SAAS_MYSQL_PATH:-/srv/saas/mysql}
+        target: /var/lib/mysql
+      - ./docker/production/mysql/conf.d/production.cnf:/etc/mysql/conf.d/production.cnf:ro
+      - ./docker/production/mysql/init/10-bootstrap-accounts.sh:/docker-entrypoint-initdb.d/10-bootstrap-accounts.sh:ro
+      - ./docker/production/mysql/reconcile-grants.sh:/opt/saas/reconcile-grants.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --silent"]
+      interval: 10s
+      timeout: 5s
+      start_period: 45s
+      retries: 10
+    networks:
+      backend:
+        ipv4_address: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.2
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    stop_grace_period: 60s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: redis
+    group_add:
+      - "${SAAS_SECRET_GID:-2100}"
+      - "${SAAS_STORAGE_GID:-2200}"
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    environment:
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    secrets:
+      - redis_password
+    entrypoint: ["/usr/local/bin/redis-entrypoint"]
+    volumes:
+      - type: bind
+        source: ${SAAS_REDIS_PATH:-/srv/saas/redis}
+        target: /data
+      - ./docker/production/redis.conf:/usr/local/etc/redis/redis.production.conf:ro
+      - ./docker/production/redis-entrypoint.sh:/usr/local/bin/redis-entrypoint:ro
+      - ./docker/production/redis-healthcheck.sh:/usr/local/bin/redis-healthcheck:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/redis-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      backend:
+        ipv4_address: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    stop_grace_period: 30s
+
   php:
     <<: *app
     command: ["php-fpm", "-F"]
+    networks:
+      edge:
+        ipv4_address: 172.27.0.3
+      backend: {}
     healthcheck:
       test: ["CMD", "php", "/usr/local/bin/php-fpm-healthcheck.php"]
       interval: 30s
       timeout: 5s
-      start_period: 20s
+      start_period: 30s
+      retries: 3
+
+  web:
+    image: ${NGINX_IMAGE:-saas-capstone-nginx:production}
+    build:
+      context: .
+      dockerfile: Dockerfile.production
+      target: nginx
+    restart: unless-stopped
+    init: true
+    read_only: true
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN to the apex production domain}
+    tmpfs:
+      - /tmp:size=16m,uid=101,gid=101,mode=1777
+      - /var/cache/nginx:size=32m,uid=101,gid=101
+    volumes:
+      - type: bind
+        source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}/app/public
+        target: /var/www/html/storage/app/public
+        read_only: true
+    secrets:
+      - cloudflare_origin_cert
+      - cloudflare_origin_key
+    ports:
+      - "443:8443"
+    depends_on:
+      php:
+        condition: service_healthy
+    networks:
+      edge:
+        ipv4_address: 172.27.0.2
+    group_add:
+      - "${SAAS_SECRET_GID:-2100}"
+      - "${SAAS_STORAGE_GID:-2200}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging: *default-logging
+
+  worker:
+    <<: *app
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=tenant,default
+      - --sleep=3
+      - --tries=3
+      - --backoff=10
+      - --timeout=90
+      - --max-time=3600
+    networks:
+      - backend
+      - outbound
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  central-provisioning-worker:
+    <<: *app
+    env_file:
+      - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
+        required: true
+      - path: ${PROVISIONING_ENV_FILE:-./docker/production/provisioning.env}
+        required: true
+      - path: ${TENANT_LIFECYCLE_LOCK_ENV_FILE:-./docker/production/tenant-lifecycle-lock.env}
+        required: true
+    environment:
+      APP_KEY_FILE: /run/secrets/app_key
+      CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_provisioning_password
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      TENANT_PROVISIONER_DB_PASSWORD_FILE: /run/secrets/tenant_provisioner_password
+      TENANT_SESSION_REAPER_DB_PASSWORD_FILE: /run/secrets/tenant_session_reaper_password
+      TENANT_MIGRATION_DB_PASSWORD_FILE: /run/secrets/tenant_migrator_password
+      TENANT_LIFECYCLE_LOCK_DB_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD REDIS_PASSWORD TENANT_PROVISIONER_DB_PASSWORD TENANT_SESSION_REAPER_DB_PASSWORD TENANT_MIGRATION_DB_PASSWORD TENANT_LIFECYCLE_LOCK_DB_PASSWORD
+      SAAS_VERIFY_GRANTS: "true"
+      SAAS_GRANT_PROFILE: provisioning
+    secrets:
+      - app_key
+      - central_provisioning_password
+      - redis_password
+      - tenant_provisioner_password
+      - tenant_session_reaper_password
+      - tenant_migrator_password
+      - tenant_lifecycle_lock_password
+    command:
+      - php
+      - artisan
+      - queue:work
+      - central_database
+      - --queue=provisioning
+      - --sleep=3
+      - --tries=3
+      - --backoff=60
+      - --timeout=900
+      - --max-time=3600
+    volumes:
+      - type: bind
+        source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}
+        target: /var/www/html/storage
+      - type: tmpfs
+        target: /var/www/html/bootstrap/cache
+        tmpfs:
+          size: 16777216
+          mode: 511
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    networks:
+      - backend
+      - outbound
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
       retries: 3
 
   central-migrator:
@@ -43,18 +318,22 @@ services:
         required: true
       - path: ${CENTRAL_MIGRATION_ENV_FILE:-./docker/production/central-migration.env}
         required: true
+    environment:
+      APP_KEY_FILE: /run/secrets/app_key
+      CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_deployer_password
+      SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD
+      SAAS_VERIFY_GRANTS: "true"
+      SAAS_GRANT_PROFILE: deployer
+    secrets:
+      - app_key
+      - central_deployer_password
     command: ["php", "artisan", "migrate", "--database=central", "--force"]
     restart: "no"
-    init: true
-    pids_limit: 128
-    # Never consume the runtime's cached config (which contains DML-only DB
-    # credentials) and never persist migration scratch data after exit.
     volumes:
       - type: tmpfs
         target: /var/www/html/storage
         tmpfs:
           size: 67108864
-          # Decimal 511 is Unix 0777; the image runs only as www-data.
           mode: 511
       - type: tmpfs
         target: /var/www/html/bootstrap/cache
@@ -72,18 +351,27 @@ services:
         required: true
       - path: ${TENANT_MIGRATION_ENV_FILE:-./docker/production/tenant-migration.env}
         required: true
-    # A bare `run tenant-migrator` is deliberately non-mutating. Operators
-    # must provide the reviewed tenant ID(s) by overriding this help command.
-    command: ["php", "artisan", "tenants:migrate", "--help"]
+      - path: ${TENANT_LIFECYCLE_LOCK_ENV_FILE:-./docker/production/tenant-lifecycle-lock.env}
+        required: true
+    environment:
+      APP_KEY_FILE: /run/secrets/app_key
+      CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_deployer_password
+      TENANT_MIGRATION_DB_PASSWORD_FILE: /run/secrets/tenant_migrator_password
+      TENANT_LIFECYCLE_LOCK_DB_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD TENANT_MIGRATION_DB_PASSWORD TENANT_LIFECYCLE_LOCK_DB_PASSWORD
+      SAAS_VERIFY_GRANTS: "true"
+      SAAS_GRANT_PROFILE: tenant_migrator
+    secrets:
+      - app_key
+      - central_deployer_password
+      - tenant_migrator_password
+      - tenant_lifecycle_lock_password
+    command: ["php", "artisan", "tenancy:deploy-schema", "--help"]
     restart: "no"
-    init: true
-    pids_limit: 128
     volumes:
-      - type: tmpfs
+      - type: bind
+        source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}
         target: /var/www/html/storage
-        tmpfs:
-          size: 67108864
-          mode: 511
       - type: tmpfs
         target: /var/www/html/bootstrap/cache
         tmpfs:
@@ -92,107 +380,319 @@ services:
     healthcheck:
       disable: true
 
-  web:
-    image: ${NGINX_IMAGE:-saas-capstone-nginx:latest}
-    build:
-      context: .
-      dockerfile: Dockerfile.production
-      target: nginx
-    restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /var/cache/nginx:size=32m,uid=101,gid=101
-      - /var/run:size=1m,uid=101,gid=101
-    volumes:
-      - app-storage:/var/www/html/storage:ro
-    ports:
-      - "${HTTP_BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
-    depends_on:
-      php:
-        condition: service_healthy
-    networks:
-      - app
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
-      interval: 30s
-      timeout: 5s
-      start_period: 10s
-      retries: 3
-
-  tenant-worker:
+  legacy-cutover:
     <<: *app
-    command:
-      - php
-      - artisan
-      - queue:work
-      - redis
-      - --queue=tenant,default
-      - --sleep=3
-      - --tries=3
-      - --backoff=10
-      - --timeout=90
-      - --max-time=3600
-    healthcheck:
-      test: ["CMD-SHELL", "kill -0 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  central-provisioning-worker:
-    <<: *app
-    profiles: ["provisioning"]
+    profiles: ["legacy-cutover"]
     env_file:
       - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
         required: true
       - path: ${PROVISIONING_ENV_FILE:-./docker/production/provisioning.env}
         required: true
-    command:
-      - php
-      - artisan
-      - queue:work
-      - redis
-      - --queue=provisioning
-      - --sleep=3
-      - --tries=3
-      - --backoff=60
-      - --timeout=900
-      - --max-time=3600
-    # The shared runtime cache contains DML-only TENANT_DB_* values. Use an
-    # isolated cache so this service actually loads provisioning.env.
+      - path: ${LEGACY_COPY_ENV_FILE:-./docker/production/legacy-copy.env}
+        required: true
+      - path: ${TENANT_LIFECYCLE_LOCK_ENV_FILE:-./docker/production/tenant-lifecycle-lock.env}
+        required: true
+    environment:
+      APP_KEY_FILE: /run/secrets/app_key
+      CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_cutover_password
+      LEGACY_COPY_SOURCE_DB_PASSWORD_FILE: /run/secrets/legacy_copy_reader_password
+      TENANT_PROVISIONER_DB_PASSWORD_FILE: /run/secrets/tenant_provisioner_password
+      TENANT_SESSION_REAPER_DB_PASSWORD_FILE: /run/secrets/tenant_session_reaper_password
+      TENANT_MIGRATION_DB_PASSWORD_FILE: /run/secrets/tenant_migrator_password
+      TENANT_LIFECYCLE_LOCK_DB_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD LEGACY_COPY_SOURCE_DB_PASSWORD TENANT_PROVISIONER_DB_PASSWORD TENANT_SESSION_REAPER_DB_PASSWORD TENANT_MIGRATION_DB_PASSWORD TENANT_LIFECYCLE_LOCK_DB_PASSWORD
+      SAAS_VERIFY_GRANTS: "true"
+      SAAS_GRANT_PROFILE: cutover
+    secrets:
+      - app_key
+      - central_cutover_password
+      - legacy_copy_reader_password
+      - tenant_provisioner_password
+      - tenant_session_reaper_password
+      - tenant_migrator_password
+      - tenant_lifecycle_lock_password
+    command: ["php", "artisan", "tenancy:copy-central-data", "--help"]
+    restart: "no"
     volumes:
-      - app-storage:/var/www/html/storage
+      - type: bind
+        source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}
+        target: /var/www/html/storage
       - type: tmpfs
         target: /var/www/html/bootstrap/cache
         tmpfs:
           size: 16777216
           mode: 511
     healthcheck:
-      test: ["CMD-SHELL", "kill -0 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      disable: true
 
-  scheduler:
-    <<: *app
-    command: ["php", "artisan", "schedule:work"]
-    healthcheck:
-      test: ["CMD-SHELL", "kill -0 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+  mysql-grant-reconciler:
+    image: mysql:8.4
+    profiles: ["grant-reconciliation"]
+    restart: "no"
+    init: true
+    environment:
+      MYSQL_HOST: mysql
+      SAAS_BACKEND_NETWORK_PREFIX: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}
+      MYSQL_APP_ACCOUNT_HOST: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.0/255.255.255.0
+      GRANT_RECONCILER_PASSWORD_FILE: /run/secrets/grant_reconciler_password
+      CENTRAL_WEB_PASSWORD_FILE: /run/secrets/central_web_password
+      CENTRAL_PROVISIONING_PASSWORD_FILE: /run/secrets/central_provisioning_password
+      CENTRAL_CUTOVER_PASSWORD_FILE: /run/secrets/central_cutover_password
+      LEGACY_COPY_READER_PASSWORD_FILE: /run/secrets/legacy_copy_reader_password
+      CENTRAL_DEPLOYER_PASSWORD_FILE: /run/secrets/central_deployer_password
+      TENANT_PROVISIONER_PASSWORD_FILE: /run/secrets/tenant_provisioner_password
+      TENANT_SESSION_REAPER_PASSWORD_FILE: /run/secrets/tenant_session_reaper_password
+      TENANT_MIGRATOR_PASSWORD_FILE: /run/secrets/tenant_migrator_password
+      TENANT_LIFECYCLE_LOCK_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      BACKUP_READER_PASSWORD_FILE: /run/secrets/backup_reader_password
+      BINLOG_ARCHIVER_PASSWORD_FILE: /run/secrets/binlog_archiver_password
+      BACKUP_METADATA_PASSWORD_FILE: /run/secrets/backup_metadata_password
+    secrets:
+      - grant_reconciler_password
+      - central_web_password
+      - central_provisioning_password
+      - central_cutover_password
+      - legacy_copy_reader_password
+      - central_deployer_password
+      - tenant_provisioner_password
+      - tenant_session_reaper_password
+      - tenant_migrator_password
+      - tenant_lifecycle_lock_password
+      - backup_reader_password
+      - binlog_archiver_password
+      - backup_metadata_password
+    entrypoint: ["/opt/saas/reconcile-grants.sh"]
+    volumes:
+      - ./docker/production/mysql/reconcile-grants.sh:/opt/saas/reconcile-grants.sh:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+    logging: *default-logging
+
+  backup-full:
+    image: ${BACKUP_IMAGE:-saas-capstone-backup:production}
+    build:
+      context: .
+      dockerfile: Dockerfile.production
+      target: backup
+    profiles: ["backup"]
+    restart: "no"
+    init: true
+    read_only: true
+    env_file:
+      - path: ${BACKUP_ENV_FILE:-./docker/production/backup/backup.env}
+        required: true
+    environment:
+      BACKUP_READER_PASSWORD_FILE: /run/secrets/backup_reader_password
+      BINLOG_ARCHIVER_PASSWORD_FILE: /run/secrets/binlog_archiver_password
+      BACKUP_METADATA_PASSWORD_FILE: /run/secrets/backup_metadata_password
+      LIFECYCLE_LOCK_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      AWS_ACCESS_KEY_ID_FILE: /run/secrets/spaces_access_key_id
+      AWS_SECRET_ACCESS_KEY_FILE: /run/secrets/spaces_secret_access_key
+    command: ["full"]
+    secrets:
+      - backup_reader_password
+      - binlog_archiver_password
+      - backup_metadata_password
+      - tenant_lifecycle_lock_password
+      - restic_password
+      - spaces_access_key_id
+      - spaces_secret_access_key
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - type: bind
+        source: ${SAAS_BACKUP_PATH:-/srv/saas/backups}
+        target: /work
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+      - outbound
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  binlog-archive:
+    image: ${BACKUP_IMAGE:-saas-capstone-backup:production}
+    profiles: ["backup"]
+    restart: "no"
+    init: true
+    read_only: true
+    env_file:
+      - path: ${BACKUP_ENV_FILE:-./docker/production/backup/backup.env}
+        required: true
+    environment:
+      BACKUP_READER_PASSWORD_FILE: /run/secrets/backup_reader_password
+      BINLOG_ARCHIVER_PASSWORD_FILE: /run/secrets/binlog_archiver_password
+      BACKUP_METADATA_PASSWORD_FILE: /run/secrets/backup_metadata_password
+      LIFECYCLE_LOCK_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      AWS_ACCESS_KEY_ID_FILE: /run/secrets/spaces_access_key_id
+      AWS_SECRET_ACCESS_KEY_FILE: /run/secrets/spaces_secret_access_key
+    command: ["binlogs"]
+    secrets:
+      - backup_reader_password
+      - binlog_archiver_password
+      - backup_metadata_password
+      - tenant_lifecycle_lock_password
+      - restic_password
+      - spaces_access_key_id
+      - spaces_secret_access_key
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - type: bind
+        source: ${SAAS_BACKUP_PATH:-/srv/saas/backups}
+        target: /work
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+      - outbound
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  recovery-mysql:
+    image: mysql:8.4
+    profiles: ["recovery-drill"]
+    restart: "no"
+    init: true
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/recovery_mysql_root_password
+    secrets:
+      - recovery_mysql_root_password
+    volumes:
+      - recovery_mysql_data:/var/lib/mysql
+    networks:
+      - recovery
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  recovery-drill: &recovery-drill-service
+    image: ${BACKUP_IMAGE:-saas-capstone-backup:production}
+    profiles: ["recovery-drill"]
+    restart: "no"
+    init: true
+    read_only: true
+    env_file:
+      - path: ${BACKUP_ENV_FILE:-./docker/production/backup/backup.env}
+        required: true
+    environment:
+      MYSQL_HOST: recovery-mysql
+      MYSQL_METADATA_HOST: mysql
+      RECOVERY_MYSQL_ROOT_PASSWORD_FILE: /run/secrets/recovery_mysql_root_password
+      BACKUP_METADATA_PASSWORD_FILE: /run/secrets/backup_metadata_password
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      AWS_ACCESS_KEY_ID_FILE: /run/secrets/spaces_access_key_id
+      AWS_SECRET_ACCESS_KEY_FILE: /run/secrets/spaces_secret_access_key
+    command: ["restore-drill"]
+    secrets:
+      - recovery_mysql_root_password
+      - backup_metadata_password
+      - restic_password
+      - spaces_access_key_id
+      - spaces_secret_access_key
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    volumes:
+      - type: volume
+        source: recovery_drill_work
+        target: /work
+    depends_on:
+      recovery-mysql:
+        condition: service_started
+    networks:
+      - recovery
+      - backend
+      - outbound
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  recovery-tenant-drill:
+    <<: *recovery-drill-service
+    command: ["restore-tenant-drill"]
 
 networks:
-  app:
+  edge:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.27.0.0/24
+  backend:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.0/24
+  outbound:
+    driver: bridge
+  recovery:
+    driver: bridge
+    internal: true
 
 volumes:
-  app-storage:
-  app-cache:
+  recovery_mysql_data:
+    name: ${RECOVERY_MYSQL_VOLUME_NAME:-saas_recovery_mysql_data}
+  recovery_drill_work:
+    name: ${RECOVERY_DRILL_WORK_VOLUME_NAME:-saas_recovery_drill_work}
 
 secrets:
-  managed_mysql_ca:
-    file: ${DO_CA_CERT_PATH:-./docker/production/certs/ca-certificate.crt}
+  app_key:
+    file: ${APP_KEY_SECRET_FILE:-./docker/production/secrets/app_key}
+  mysql_root_password:
+    file: ${MYSQL_ROOT_PASSWORD_SECRET_FILE:-./docker/production/secrets/mysql_root_password}
+  redis_password:
+    file: ${REDIS_PASSWORD_SECRET_FILE:-./docker/production/secrets/redis_password}
+  central_web_password:
+    file: ${CENTRAL_WEB_PASSWORD_SECRET_FILE:-./docker/production/secrets/central_web_password}
+  central_provisioning_password:
+    file: ${CENTRAL_PROVISIONING_PASSWORD_SECRET_FILE:-./docker/production/secrets/central_provisioning_password}
+  central_cutover_password:
+    file: ${CENTRAL_CUTOVER_PASSWORD_SECRET_FILE:-./docker/production/secrets/central_cutover_password}
+  legacy_copy_reader_password:
+    file: ${LEGACY_COPY_READER_PASSWORD_SECRET_FILE:-./docker/production/secrets/legacy_copy_reader_password}
+  central_deployer_password:
+    file: ${CENTRAL_DEPLOYER_PASSWORD_SECRET_FILE:-./docker/production/secrets/central_deployer_password}
+  grant_reconciler_password:
+    file: ${GRANT_RECONCILER_PASSWORD_SECRET_FILE:-./docker/production/secrets/grant_reconciler_password}
+  tenant_provisioner_password:
+    file: ${TENANT_PROVISIONER_PASSWORD_SECRET_FILE:-./docker/production/secrets/tenant_provisioner_password}
+  tenant_session_reaper_password:
+    file: ${TENANT_SESSION_REAPER_PASSWORD_SECRET_FILE:-./docker/production/secrets/tenant_session_reaper_password}
+  tenant_migrator_password:
+    file: ${TENANT_MIGRATOR_PASSWORD_SECRET_FILE:-./docker/production/secrets/tenant_migrator_password}
+  tenant_lifecycle_lock_password:
+    file: ${TENANT_LIFECYCLE_LOCK_PASSWORD_SECRET_FILE:-./docker/production/secrets/tenant_lifecycle_lock_password}
+  backup_reader_password:
+    file: ${BACKUP_READER_PASSWORD_SECRET_FILE:-./docker/production/secrets/backup_reader_password}
+  binlog_archiver_password:
+    file: ${BINLOG_ARCHIVER_PASSWORD_SECRET_FILE:-./docker/production/secrets/binlog_archiver_password}
+  backup_metadata_password:
+    file: ${BACKUP_METADATA_PASSWORD_SECRET_FILE:-./docker/production/secrets/backup_metadata_password}
+  restic_password:
+    file: ${RESTIC_PASSWORD_SECRET_FILE:-./docker/production/secrets/restic_password}
+  spaces_access_key_id:
+    file: ${SPACES_ACCESS_KEY_ID_SECRET_FILE:-./docker/production/secrets/spaces_access_key_id}
+  spaces_secret_access_key:
+    file: ${SPACES_SECRET_ACCESS_KEY_SECRET_FILE:-./docker/production/secrets/spaces_secret_access_key}
+  recovery_mysql_root_password:
+    file: ${RECOVERY_MYSQL_ROOT_PASSWORD_SECRET_FILE:-./docker/production/secrets/recovery_mysql_root_password}
+  cloudflare_origin_cert:
+    file: ${CLOUDFLARE_ORIGIN_CERT_FILE:-./docker/production/secrets/cloudflare_origin.crt}
+  cloudflare_origin_key:
+    file: ${CLOUDFLARE_ORIGIN_KEY_FILE:-./docker/production/secrets/cloudflare_origin.key}

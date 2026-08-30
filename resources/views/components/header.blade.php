@@ -1,72 +1,78 @@
+@props([
+    'central' => false,
+    'compact' => false,
+    'drawerOnly' => false,
+])
+
 @php
-    $isAdmin = request()->routeIs('admin.*');
-    $user = auth()->user();
+    $isCentral = (bool) $central;
+    $guard = $isCentral ? 'central' : 'web';
+    $user = auth($guard)->user();
     $roleLabels = [
-        'super_admin' => 'Super Admin',
-        'shop_admin' => 'Shop Admin',
+        'super_admin' => 'Superadmin',
+        'shop_admin' => 'Shop admin',
         'cashier' => 'Cashier',
         'technician' => 'Technician',
     ];
     $roleLabel = $roleLabels[$user?->role] ?? 'User';
-    $workspaceLabel = $isAdmin ? 'Platform Console' : $roleLabel . ' Workspace';
+    $tenantName = ! $isCentral && function_exists('tenancy') && tenancy()->initialized
+        ? (string) tenant('shop_name')
+        : null;
+    $workspaceName = $isCentral ? 'Platform administration' : ($tenantName ?: 'Shop workspace');
+    $logoutRoute = $isCentral ? route('admin.logout') : route('logout');
+    $profileAvailable = ! $isCentral && \Illuminate\Support\Facades\Route::has('profile.edit');
 @endphp
-<header class="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 shadow-sm shadow-slate-200/50 text-slate-900 backdrop-blur">
-    <div class="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
-        <button type="button" @click="sidebarOpen = !sidebarOpen" aria-label="Toggle navigation" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-500/25 lg:hidden">
-            <i class="fas fa-bars text-sm"></i>
+
+<header class="sticky top-0 z-sticky border-b border-divider bg-surface">
+    <div class="flex min-h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <button
+            type="button"
+            x-ref="sidebarTrigger"
+            @click="openNavigation()"
+            :aria-expanded="sidebarOpen.toString()"
+            aria-controls="primary-navigation"
+            aria-label="Open navigation"
+            @class([
+                'btn-icon shrink-0',
+                'lg:hidden' => ! $drawerOnly,
+            ])
+        >
+            <x-lucide name="menu" class="h-6 w-6" />
         </button>
 
         <div class="min-w-0">
-            <div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                <span>{{ $workspaceLabel }}</span>
-                <span class="hidden h-1 w-1 rounded-full bg-slate-300 sm:block"></span>
-                <span class="hidden text-teal-700 sm:inline">{{ $roleLabel }}</span>
-            </div>
-            <h2 class="mt-0.5 truncate text-lg font-semibold tracking-tight text-slate-950">{{ $isAdmin ? 'CESSNET Administration' : 'Computer Parts Control' }}</h2>
+            <p class="truncate text-app-label text-ink">{{ $workspaceName }}</p>
+            <p class="truncate text-app-body-sm text-ink-muted">
+                {{ $isCentral ? 'MAGJP central workspace' : 'MAGJP · '.$roleLabel }}
+            </p>
         </div>
 
-        <div class="hidden flex-1 md:block">
-            <div class="relative mx-auto max-w-xl">
-                <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
-                    <i class="fas fa-search text-sm"></i>
-                </span>
-                <input type="search" placeholder="Search products, sales, repairs"
-                       class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/10" />
-            </div>
-        </div>
-
-        <div class="ml-auto flex items-center gap-2">
-            <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
-                <i class="fas fa-bell text-sm"></i>
-            </button>
-
-            <x-dropdown align="right" width="48">
-                <x-slot name="trigger">
-                    <button class="inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
-                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-950 text-cyan-300 ring-1 ring-slate-800">
-                            <i class="fas fa-user text-sm"></i>
-                        </span>
-                        <span class="hidden flex-col items-start leading-tight sm:flex">
-                            <span class="max-w-36 truncate font-semibold text-slate-950">{{ $user->name }}</span>
-                            <span class="text-xs font-medium text-slate-500">{{ $roleLabel }}</span>
-                        </span>
-                        <i class="fas fa-chevron-down text-xs text-slate-400"></i>
-                    </button>
-                </x-slot>
-
-                <x-slot name="content">
-                    <div class="border-b border-slate-100 px-4 py-3">
-                        <p class="text-sm font-semibold text-slate-900">{{ $user->name }}</p>
-                        <p class="mt-1 text-xs font-medium text-slate-500">Logged in as {{ $roleLabel }}</p>
+        @if ($user)
+            <div class="ml-auto flex items-center gap-1 sm:gap-2">
+                @unless ($compact)
+                    <div class="mr-2 hidden min-w-0 text-right md:block">
+                        <p class="max-w-48 truncate text-app-label text-ink">{{ $user->name }}</p>
+                        <p class="text-app-body-sm text-ink-muted">{{ $roleLabel }}</p>
                     </div>
-                    <x-dropdown-link href="#" class="text-slate-700">Profile</x-dropdown-link>
-                    <x-dropdown-link href="#" class="text-slate-700">Settings</x-dropdown-link>
-                    <form method="POST" action="{{ route('logout') }}">
-                        @csrf
-                        <button type="submit" class="w-full px-4 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50">Logout</button>
-                    </form>
-                </x-slot>
-            </x-dropdown>
-        </div>
+                @endunless
+
+                @if ($profileAvailable)
+                    <a href="{{ route('profile.edit') }}" class="btn-ghost px-3">
+                        <x-lucide name="user-round" class="h-5 w-5" />
+                        <span class="hidden sm:inline">Profile</span>
+                        <span class="sr-only sm:hidden">Profile</span>
+                    </a>
+                @endif
+
+                <form method="POST" action="{{ $logoutRoute }}" @unless($isCentral) data-offline-logout @endunless>
+                    @csrf
+                    <button type="submit" class="btn-ghost px-3">
+                        <x-lucide name="log-out" class="h-5 w-5" />
+                        <span class="hidden sm:inline">Log out</span>
+                        <span class="sr-only sm:hidden">Log out</span>
+                    </button>
+                </form>
+            </div>
+        @endif
     </div>
 </header>

@@ -12,6 +12,11 @@ class Sale extends TenantModel
         'cashier_id', 'customer_id', 'quotation_id',
         'subtotal', 'discount_amount', 'vat_amount', 'total_amount',
         'amount_paid', 'change_amount', 'payment_method',
+        'client_operation_id', 'client_payload_hash',
+    ];
+
+    protected $hidden = [
+        'client_payload_hash',
     ];
 
     public function cashier()

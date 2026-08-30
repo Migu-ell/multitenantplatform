@@ -1,288 +1,278 @@
-# Production runbook
+# Production runbook: one DigitalOcean Droplet
 
-This deployment targets one DigitalOcean Droplet running Docker Compose, with
-DigitalOcean Managed MySQL and Managed Valkey on the same VPC. Only Nginx is
-published. MySQL, Valkey, Mailpit, Vite, PHP-FPM, queues, and the scheduler have
-no host ports.
+This deployment runs Nginx, PHP-FPM, MySQL 8.4, Redis, one normal queue worker,
+one central-database provisioning worker, and one scheduler on one Droplet.
+Only Nginx publishes host ports. MySQL, Redis, and PHP-FPM stay on Docker's
+internal network.
 
-## Security boundary
+Start with a 2 vCPU / 4 GB Droplet. Upgrade to 4 vCPU / 8 GB before running the
+ML service locally. Use Ubuntu LTS, Docker Engine with the Compose plugin, and
+the `production-ready` worktree. Never deploy the discarded UI or old
+`db-migration` worktree.
 
-- `runtime.env` contains only the central application account and the tenant
-  runtime account. Those accounts may read/write their existing databases but
-  must not be able to alter schemas or create/drop databases or users.
-- `central-migration.env` contains the separate central schema-migrator
-  account. Compose loads it only into the one-off `central-migrator` service,
-  which is disabled unless the `central-migration` profile is enabled. The
-  service uses the same immutable app image, has no ports, never runs as a
-  daemon, and inherits the read-only/capability-dropped runtime hardening.
-  Its temporary `bootstrap/cache` prevents the runtime's cached DML credentials
-  from overriding the migration environment and is destroyed after the run.
-  Never add these credentials to `runtime.env` or a long-running service.
-- `tenant-migration.env` contains the separate tenant schema-migrator account.
-  Compose loads it only into the one-off `tenant-migrator` service, disabled
-  unless the `tenant-migration` profile is enabled. A bare service run only
-  prints command help; the operator must explicitly supply reviewed tenant IDs.
-  Its temporary cache prevents optimized DML credentials from masking the
-  migration override. It has no database/user provisioning or central DDL
-  privileges.
-- `provisioning.env` contains the separate, narrowly privileged database
-  provisioner account. Compose loads it only into
-  `central-provisioning-worker`, which is disabled unless the `provisioning`
-  profile is enabled. Its isolated `bootstrap/cache` ensures the provisioning
-  override cannot be masked by optimized runtime config. Never add these
-  variables to `runtime.env`.
-- Provisioning must be an explicitly queued, idempotent central operation on
-  the `provisioning` queue. Web requests must never create/drop a database
-  synchronously. A delete/deactivate request must not drop a tenant database.
-- Keep the Droplet, MySQL, and Valkey in the same region/VPC. Restrict Managed
-  Database trusted sources to the Droplet/VPC and restrict the Droplet firewall
-  to SSH from operator IPs plus HTTPS from the load balancer or public clients.
-- The containers use read-only root filesystems, drop Linux capabilities, and
-  run PHP as `www-data`. Only `storage` and `bootstrap/cache` are writable.
+## Filesystem and firewall
 
-## First-time setup
+Create persistent paths:
 
-1. Copy `docker/production/runtime.env.example` to a server-only
-   `docker/production/runtime.env`. Copy
-   `docker/production/central-migration.env.example` to the server-only
-   `docker/production/central-migration.env` only for a reviewed migration
-   window. Likewise, copy `docker/production/tenant-migration.env.example` to
-   `docker/production/tenant-migration.env` only for reviewed tenant migration
-   batches, and copy
-   `docker/production/provisioning.env.example` only if provisioning is ready.
-   Set file mode `0600` and ownership to the deploy user. Do not commit any of
-   these files.
-2. Generate `APP_KEY` once with an ephemeral local/Sail command and store it in
-   a password manager. Rotating it invalidates encrypted application data and
-   sessions, so use a documented rotation procedure rather than replacing it
-   during deploys.
-3. Use distinct, randomly generated MySQL and Valkey credentials. Set
-   `APP_DEBUG=false`, `APP_ENV=production`, HTTPS URLs, secure session cookies,
-   and a real SMTP provider. Do not place secrets in Compose, Docker build args,
-   image layers, Git, shell history, or CI logs.
-4. Download the Managed MySQL CA from DigitalOcean and set
-   `DO_CA_CERT_PATH` to its server path (the default is
-   `docker/production/certs/ca-certificate.crt`). Both central and tenant
-   connections use `/run/secrets/managed_mysql_ca`. Use the private Managed
-   MySQL hostname. Use the private TLS Valkey URL in `REDIS_URL`; never disable
-   certificate verification to make a connection work.
-5. Create DNS `A`/`AAAA` records for the central domain and `*.<domain>`.
-   Terminate TLS at a DigitalOcean Load Balancer or a maintained host reverse
-   proxy. Wildcard ACME certificates require DNS-01 validation. Redirect HTTP
-   to HTTPS, enable HSTS only after every tenant hostname is HTTPS, preserve the
-   original `Host`, and pass `X-Forwarded-Proto=https`. Configure Laravel's
-   trusted proxies to the actual proxy/LB addresses, not every source.
-6. By default Nginx binds to `127.0.0.1:8080` for a host reverse proxy. If a
-   DigitalOcean Load Balancer must reach the container directly, set
-   `HTTP_BIND_ADDRESS=0.0.0.0` and use the Cloud Firewall to permit that port
-   only from the load balancer. Use `/healthz` for Nginx liveness and `/up` for
-   Laravel readiness.
-
-## Mandatory single-to-multi-database cutover
-
-This is a global maintenance cutover, not a rolling deployment. The legacy
-central tenant-owned rows remain the source of record until every copy passes
-the guard and the new release has been verified. Do not delete those source
-columns/tables in this release.
-
-1. Record the current immutable application/Nginx image tags. Confirm a recent
-   Managed MySQL PITR point, then take and verify a logical backup of the
-   central database. Record the backup ID, timestamp, and operator.
-2. Build/pull the new immutable images while the old release still serves.
-3. Enter maintenance mode, then stop every source writer: Nginx/PHP, tenant and
-   central/provisioning workers, and the scheduler. Confirm the services are
-   stopped before copying. No console or integration process may write during
-   the freeze.
-4. Run the forward central migration. Run the all-tenant copy from a one-off
-   provisioning container so only that process receives `TENANT_DB_*` database
-   creation credentials.
-5. Run the mandatory copy-completion guard. It checks that every central tenant
-   has a `completed` checkpoint, both verification/completion timestamps, and
-   the expected destination database. Any non-zero result aborts cutover.
-6. Only after the guard succeeds, rebuild caches and start the new runtime.
-   Verify central and representative tenant hosts before ending maintenance.
-
-```sh
-docker compose -f compose.production.yaml exec php php artisan down --retry=60
-docker compose -f compose.production.yaml stop web php tenant-worker scheduler central-provisioning-worker
-docker compose -f compose.production.yaml ps
-
-docker compose --profile central-migration -f compose.production.yaml run --rm central-migrator
-docker compose --profile provisioning -f compose.production.yaml run --rm central-provisioning-worker \
-  php artisan tenancy:copy-central-data --all
-docker compose --profile provisioning -f compose.production.yaml run --rm central-provisioning-worker \
-  php artisan tenancy:assert-copy-complete
+```bash
+sudo install -d -m 0750 /srv/saas
+sudo install -d -o 999 -g 999 -m 0700 /srv/saas/mysql
+sudo groupadd --gid 2100 saas-secrets
+sudo groupadd --gid 2200 saas-storage
+sudo install -d -o 999 -g 999 -m 0700 /srv/saas/redis
+sudo install -d -o root -g saas-storage -m 2770 /srv/saas/storage
+sudo install -d -o root -g saas-storage -m 2770 /srv/saas/storage/app
+sudo install -d -o root -g saas-storage -m 2770 /srv/saas/storage/app/public
+sudo install -d -o root -g saas-storage -m 2770 /srv/saas/storage/logs
+sudo install -d -o root -g root -m 0700 /srv/saas/backups
 ```
 
-If the copy or guard fails, keep maintenance mode active and all writers
-stopped. Preserve the central source and copy checkpoints for investigation.
-Fix and resume/force only under the reviewed operator procedure. If the cutover
-cannot be completed, restore the previous immutable image tags; do not run
-migration `down` or delete copied/source data automatically. Start the old
-release only after confirming its central schema remains compatible. Restore
-the verified backup/PITR point only when the reviewed recovery plan requires
-it. Never run `artisan up` after an incomplete guard.
+Before the first `up`, choose an unused RFC1918 `/24` for the internal backend.
+The default is `10.248.0.0/24`; set only its three-octet prefix, which keeps
+the Compose subnet, fixed MySQL/Redis addresses, MySQL account host netmask,
+and tenant runtime account host in one contract. Do not reuse a subnet that
+overlaps any existing Docker network:
 
-After a successful guard:
+```bash
+docker network inspect $(docker network ls -q) \
+  --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+export SAAS_BACKEND_NETWORK_PREFIX=10.248.0
+```
 
-```sh
-docker compose -f compose.production.yaml run --rm php php artisan optimize:clear
-docker compose -f compose.production.yaml run --rm php php artisan optimize
-docker compose --profile provisioning -f compose.production.yaml up -d --remove-orphans
-docker compose -f compose.production.yaml exec php php artisan queue:restart
+If the selected `/24` is covered by an existing `/16` (or any other existing
+range), choose another private prefix before starting services. Never change
+this value while the MySQL volume exists: account hosts and runtime credentials
+must be rotated through the reviewed migration procedure instead.
+
+DigitalOcean Cloud Firewall is mandatory; UFW alone does not control Docker
+DNAT. Allow SSH only from operator IPs and port 443 only from Cloudflare's
+published IPv4 and IPv6 ranges. Apply the same restriction in `DOCKER-USER`
+using `docker/production/update-cloudflare-firewall.sh`.
+Do not publish or allow 3306, 6379, or 9000.
+
+```bash
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow from OPERATOR_IP to any port 22 proto tcp
+for range in $(curl --fail --silent https://www.cloudflare.com/ips-v4); do
+  sudo ufw allow from "$range" to any port 443 proto tcp
+done
+for range in $(curl --fail --silent https://www.cloudflare.com/ips-v6); do
+  sudo ufw allow from "$range" to any port 443 proto tcp
+done
+sudo ufw enable
+sudo docker/production/update-cloudflare-firewall.sh
+```
+
+Review Cloudflare's range list during every firewall maintenance. Keep an
+existing SSH session open while testing a firewall change.
+
+## DNS and TLS
+
+Create proxied Cloudflare DNS records:
+
+- Apex `A` record to the Droplet public IPv4.
+- Wildcard `A` record (`*`) to the same address.
+
+Set SSL/TLS mode to **Full (strict)**. Create one Cloudflare Origin Certificate
+covering both the apex and wildcard names. Save certificate and private key as
+`docker/production/secrets/cloudflare_origin.crt` and
+`docker/production/secrets/cloudflare_origin.key`.
+
+Quick Tunnels are testing tools only. Production must not depend on
+`trycloudflare.com` URLs or a `cloudflared` process.
+
+## Runtime configuration and secrets
+
+From repository root:
+
+```bash
+cp docker/production/runtime.env.example docker/production/runtime.env
+cp docker/production/central-migration.env.example docker/production/central-migration.env
+cp docker/production/provisioning.env.example docker/production/provisioning.env
+cp docker/production/tenant-migration.env.example docker/production/tenant-migration.env
+cp docker/production/legacy-copy.env.example docker/production/legacy-copy.env
+cp docker/production/tenant-lifecycle-lock.env.example docker/production/tenant-lifecycle-lock.env
+chmod 0600 docker/production/*.env
+```
+
+Replace every `.invalid` hostname and configure the signed cutover evidence
+keys. Keep `SESSION_DOMAIN=` empty. MySQL and Redis passwords do not belong in
+these env files.
+
+Create every file listed in
+`docker/production/secrets/README.md`. Generate each password independently:
+
+```bash
+umask 077
+openssl rand -base64 48 | tr -d '\n' > docker/production/secrets/mysql_root_password
+openssl rand -base64 48 | tr -d '\n' > docker/production/secrets/redis_password
+# Repeat for every account password listed in secrets/README.md.
+printf 'base64:%s' "$(openssl rand -base64 32 | tr -d '\n')" \
+  > docker/production/secrets/app_key
+sudo chown root:saas-secrets docker/production/secrets/*
+sudo chmod 0440 docker/production/secrets/*
+```
+
+Never paste secrets into Compose, shell history, Git, logs, or issue reports.
+Root is used only by MySQL initialization, grant reconciliation, and emergency
+recovery. Web, normal workers, and scheduler receive only the central runtime
+and Redis secrets.
+
+Record the numeric IDs of the two groups created above in the deployment
+environment. The Compose services join these groups without running as root
+(including Redis and the MySQL bootstrap hook). The application storage root
+must remain group-writable because Stancl creates each tenant beside `app` and
+`logs` as `/srv/saas/storage/tenant{tenant-id}`:
+
+```bash
+sudo install -d -o root -g saas-storage -m 2770 \
+  /srv/saas/storage /srv/saas/storage/app \
+  /srv/saas/storage/app/public /srv/saas/storage/logs
+export SAAS_SECRET_GID=2100
+export SAAS_STORAGE_GID=2200
+```
+
+`saas-secrets` is only for Compose service identities; do not add human login
+accounts to it. PHP-FPM, workers, and tenant lifecycle tools mount this storage
+root, while `storage/framework` remains an in-memory mount. Nginx mounts only
+the central `storage/app/public` directory read-only; tenant public files are
+resolved through the tenant-domain route, and tenant private files are never
+mounted into Nginx. Re-run the ownership setup after restoring data from
+another host.
+
+## First deployment
+
+Set an immutable image tag and apex domain for every Compose invocation:
+
+```bash
+export APP_IMAGE=registry.example.invalid/saas/app:GIT_SHA
+export NGINX_IMAGE=registry.example.invalid/saas/nginx:GIT_SHA
+export APP_DOMAIN=your-domain.example
+docker compose -f compose.production.yaml build php web
+```
+
+Start dependencies first. MySQL's first-boot hook creates accounts and grants
+the central deployer temporary schema access. Application services remain
+stopped until migrations and final grant reconciliation pass.
+
+```bash
+docker compose -f compose.production.yaml up -d mysql redis
+docker compose -f compose.production.yaml ps
+docker compose -f compose.production.yaml \
+  --profile central-migration run --rm central-migrator
+docker compose -f compose.production.yaml \
+  --profile grant-reconciliation run --rm mysql-grant-reconciler
+```
+
+Grant reconciliation revokes bootstrap privileges and applies final
+object-specific privileges. It is idempotent. Run it after central migrations
+that add or remove privileged objects.
+
+Start the complete default topology:
+
+```bash
+docker compose -f compose.production.yaml up -d
+docker compose -f compose.production.yaml ps
+```
+
+Default `up` must show exactly one scheduler and both queue workers. The
+provisioning worker is not profile-gated. It consumes the encrypted
+`central_database` queue with `retry_after=960`, job timeout `900`, and lease
+`930`.
+
+## Health and host checks
+
+`/up` is dependency-free Laravel liveness. `/ready` checks central MySQL, Redis,
+and the durable provisioning queue table. It returns generic component state,
+never DSNs, SQL, credentials, or exception messages.
+
+```bash
+curl --fail https://your-domain.example/up
+curl --fail https://your-domain.example/ready
+curl --resolve invalid.example:443:DROPLET_IP https://invalid.example/ --insecure
+```
+
+The invalid host request must be rejected. Stop Redis or MySQL only during an
+approved maintenance drill; `/up` stays healthy while `/ready` returns 503.
+
+Only Nginx may publish ports:
+
+```bash
+docker compose -f compose.production.yaml config --format json
+docker compose -f compose.production.yaml ps
+sudo ss -lntp
+```
+
+The only expected public listener is 443. There must be no host listener for
+80, 3306, 6379, or 9000.
+
+## Tenant schema deployment
+
+Run tenant DDL only during maintenance:
+
+```bash
+docker compose -f compose.production.yaml exec php php artisan down
+docker compose -f compose.production.yaml stop worker central-provisioning-worker scheduler
+docker compose -f compose.production.yaml \
+  --profile tenant-migration run --rm tenant-migrator \
+  php artisan tenancy:deploy-schema --all
+docker compose -f compose.production.yaml up -d worker central-provisioning-worker scheduler
 docker compose -f compose.production.yaml exec php php artisan up
+```
+
+The migrator and lifecycle-lock credentials exist only in this one-shot and the
+isolated provisioning/cutover services. Never add them to runtime env.
+
+## Legacy cutover
+
+Legacy cutover requires maintenance mode, frozen central source data, verified
+backup, and explicit tenant selection. A bare profile invocation displays help
+and performs no mutation:
+
+```bash
+docker compose -f compose.production.yaml \
+  --profile legacy-cutover run --rm legacy-cutover
+```
+
+The cutover account has object-specific source reads and control-table writes.
+On `tenant_cutover_evidences`, runtime has `SELECT`; cutover has
+`SELECT, INSERT`; neither account has `UPDATE` or `DELETE`. Provisioning has no
+read access to central legacy business tables.
+
+## Restart, deploy, and rollback
+
+All default long-running services use `restart: unless-stopped`. Validate one
+reboot before release:
+
+```bash
+sudo reboot
+# Reconnect:
 docker compose -f compose.production.yaml ps
+curl --fail https://your-domain.example/ready
 ```
 
-## Build and deploy
+For application deploys, build immutable images, run central migration and
+grant reconciliation, enter maintenance, run tenant schema deployment, then
+recreate default services. Never reuse `latest`.
 
-Use immutable tags (for example the Git SHA) rather than reusing `latest`:
+Rollback application images only after confirming database migrations are
+backward compatible. Never roll back by deleting MySQL files or tenant
+databases.
 
-```sh
-export APP_IMAGE="registry.example/saas-app:${GIT_SHA:?set GIT_SHA}"
-export NGINX_IMAGE="registry.example/saas-nginx:${GIT_SHA:?set GIT_SHA}"
-export DO_CA_CERT_PATH=/opt/saas/secrets/mysql-ca.crt
-docker compose -f compose.production.yaml build --pull
-```
+## Logs and monitoring
 
-Before changing schema, verify a recent Managed MySQL backup/PITR point and
-take any required per-tenant logical dumps. Review every migration for backward
-compatibility. The deployment intentionally does not run migrations on start.
+Compose rotates JSON logs at five 10 MB files per service. Alert on:
 
-For normal post-cutover releases, run central migrations first:
+- `/ready` failure while `/up` remains healthy.
+- MySQL/Redis container health.
+- disk, memory, CPU, and MySQL connections.
+- Redis/default queue delay and central provisioning queue depth.
+- failed jobs and scheduler heartbeat.
 
-```sh
-docker compose --profile central-migration -f compose.production.yaml run --rm central-migrator
-```
+Use `docker compose logs --since 15m SERVICE`; redact tenant credentials,
+connection strings, and exception data before sharing.
 
-This is the only supported production path for central schema changes. Do not
-run `migrate` through `php`, a worker, the scheduler, or an interactive runtime
-shell: those services retain DML-only credentials and should fail any DDL.
-
-Then migrate tenants in small operator-selected batches. Inspect the first
-tenant, observe errors and database load, then continue. Repeat the command for
-each reviewed tenant ID in the batch; do not use an unreviewed all-tenant loop:
-
-```sh
-docker compose --profile tenant-migration -f compose.production.yaml run --rm tenant-migrator \
-  php artisan tenants:migrate --tenants="${TENANT_UUID:?set TENANT_UUID}"
-```
-
-Build environment-specific caches once in the shared cache volume, start the
-runtime, and restart long-running workers so they load the release:
-
-```sh
-docker compose -f compose.production.yaml run --rm php php artisan optimize:clear
-docker compose -f compose.production.yaml run --rm php php artisan optimize
-docker compose -f compose.production.yaml up -d --remove-orphans
-docker compose -f compose.production.yaml exec php php artisan queue:restart
-docker compose -f compose.production.yaml ps
-docker compose -f compose.production.yaml logs --since=10m php web tenant-worker scheduler
-```
-
-Start the provisioning worker only after least-privilege grants, idempotency,
-audit logs, and recovery tests pass review:
-
-```sh
-docker compose --profile provisioning -f compose.production.yaml up -d central-provisioning-worker
-```
-
-## Database-account grants and credential lifecycle
-
-- Grant the central runtime account only the exact DML operations the
-  application needs on the central schema (normally `SELECT`, `INSERT`,
-  `UPDATE`, and `DELETE`; add narrower object-specific rights only when code
-  proves they are required). It must not have `ALTER`, `CREATE`, `DROP`,
-  `INDEX`, `REFERENCES`, `TRIGGER`, `CREATE USER`, `GRANT OPTION`, or tenant
-  database privileges.
-- Grant `central_schema_migrator` only the central-schema DDL/DML required by
-  reviewed forward migrations. Scope the grant to the central database, never
-  `*.*`; do not grant account administration, `CREATE DATABASE`, `DROP
-  DATABASE`, `FILE`, `PROCESS`, `SUPER`, replication, or `GRANT OPTION`.
-- Grant `tenant_schema_migrator` only the DDL/DML required by reviewed forward
-  tenant migrations and only on approved tenant schemas. It must not access the
-  central schema or receive `CREATE DATABASE`, `DROP DATABASE`, account
-  administration, replication, `FILE`, `PROCESS`, `SUPER`, or `GRANT OPTION`.
-  Keep the tenant runtime account DML-only.
-- Keep tenant database/user creation privileges only in the distinct
-  provisioning account loaded by the `provisioning` profile. Neither schema
-  migrator may receive database/user provisioning credentials.
-- Prefer issuing the central migrator credential immediately before a reviewed
-  migration window. After the migration and verification, first confirm
-  `docker compose --profile central-migration -f compose.production.yaml ps -a`
-  shows no migrator container left behind. Then remove the server-side
-  `central-migration.env` and revoke/disable or rotate that account credential.
-- Apply the same short-lived procedure to `tenant-migration.env`: inspect each
-  selected tenant after its batch, confirm no one-off container remains, remove
-  the server-side file, and revoke/disable or rotate the tenant migrator
-  credential. Do not leave a schema-capable account in runtime or worker envs.
-- Audit grants before every migration window and record the operator, image
-  digest, migration list, start/end time, outcome, and credential
-  revocation/rotation evidence. Never print credentials in logs or shell
-  history.
-
-Run exactly one scheduler replica. `schedule:work` replaces host cron here; do
-not also add `schedule:run` to cron or scheduled work can execute twice.
-
-## Queue separation and concurrency
-
-- Tenant-aware jobs go to `tenant`; normal low-risk jobs may go to `default`.
-  Jobs must carry the tenant identity and initialize tenancy before touching
-  tenant models. Make jobs idempotent and set timeouts below `retry_after`.
-- Database/user creation goes only to `provisioning`, handled only by the
-  profile-gated worker. Use one provisioning worker unless the provisioning
-  code has a database-backed per-tenant lock and safe retry semantics.
-- Use `after_commit` or dispatch after the transaction commits when a job reads
-  rows created by the request. Alert on failed jobs and queue age. Recycle
-  workers during every release with `queue:restart`.
-- A starting upper bound for MySQL connections is:
-
-  `PHP replicas × 12 FPM children + tenant worker processes + provisioning workers + deploy/scheduler headroom`.
-
-  Budget central and tenant connections together because Managed MySQL limits
-  the cluster, not an individual tenant database. Keep at least 20% emergency
-  headroom, measure real peak connections, and only then raise FPM or worker
-  concurrency. Avoid persistent PHP database connections; a request touching
-  both central and tenant contexts may temporarily use two connections.
-
-## Backups and per-tenant restore
-
-- Enable DigitalOcean automated backups/PITR and alert on backup failures.
-  Regularly restore into a separate recovery cluster; an untested backup is not
-  a recovery plan.
-- Managed cluster PITR restores the cluster, not just one tenant database. For a
-  single-tenant incident, restore/PITR to an isolated cluster, export only the
-  affected `tenant_<uuid>` database with a TLS-enabled MySQL client, verify the
-  dump, then restore during a tenant-specific maintenance window.
-- Before overwriting an existing tenant database, disable only that tenant,
-  stop its jobs, take a final logical backup, verify the target database name,
-  and require a second operator approval. Never automate tenant database drops
-  from an HTTP request or model deletion event.
-- After restore, run integrity checks, confirm migration state, test with a
-  non-owner account and the tenant's host name, re-enable jobs, then re-enable
-  the tenant. Record timestamps, source recovery point, checksums, and approvers.
-
-## Rollback
-
-Keep the previous app and Nginx image tags. For an application rollback, set
-`APP_IMAGE` and `NGINX_IMAGE` to the previous immutable tags, rebuild the
-environment cache, recreate services, and restart queues. Do not run migration
-`down` automatically: prefer expand/contract migrations so the previous and new
-application versions can both use the schema. If a schema/data rollback is
-unavoidable, enter maintenance mode, stop workers, take a backup, execute the
-reviewed recovery plan, and verify central plus representative tenant data
-before restoring traffic.
-
-Useful checks:
-
-```sh
-docker compose -f compose.production.yaml ps
-docker compose -f compose.production.yaml exec php php artisan about --only=environment
-docker compose --profile central-migration -f compose.production.yaml run --rm central-migrator \
-  php artisan migrate:status --database=central
-docker compose --profile tenant-migration -f compose.production.yaml run --rm tenant-migrator \
-  php artisan tenants:run migrate:status --tenants="${TENANT_UUID:?set TENANT_UUID}" \
-  --option=database=tenant
-curl --fail https://example.com/up
-curl --fail https://known-tenant.example.com/up
-```
+`/srv/saas/backups` is reserved for encrypted local staging. Database backup,
+off-Droplet upload, PITR, and restore-drill procedures are separate release
+gates; Droplet snapshots are supplemental only.

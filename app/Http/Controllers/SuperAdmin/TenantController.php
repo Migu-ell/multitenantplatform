@@ -2,18 +2,30 @@
 
 namespace App\Http\Controllers\SuperAdmin;
 
+use App\Actions\Tenancy\AssessTenantRuntimeReadiness;
+use App\Actions\Tenancy\ReadTenantStaff;
+use App\Actions\Tenancy\StartTenantProvisioning;
+use App\Enums\ProvisioningAttemptState;
 use App\Http\Controllers\Controller;
-use App\Jobs\ProvisionTenant as ProvisionTenantJob;
+use App\Http\Requests\SuperAdmin\StoreTenantRequest;
+use App\Http\Requests\SuperAdmin\UpdateTenantRequest;
 use App\Models\Tenant;
-use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class TenantController extends Controller
 {
+    public function __construct(
+        private readonly StartTenantProvisioning $startTenantProvisioning,
+        private readonly AssessTenantRuntimeReadiness $runtimeReadiness,
+        private readonly ReadTenantStaff $readTenantStaff,
+    ) {}
+
     public function index(Request $request)
     {
         $sort = $request->input('sort', 'newest');
@@ -37,18 +49,9 @@ class TenantController extends Controller
         return view('super-admin.tenants.create');
     }
 
-    public function store(Request $request)
+    public function store(StoreTenantRequest $request)
     {
-        $validated = $request->validate([
-            'shop_name' => 'required|string|max:100|unique:central.tenants,shop_name',
-            'business_address' => 'nullable|string|max:255',
-            'owner_name' => 'required|string|max:100',
-            'email' => 'required|email|max:255|unique:central.tenants,email',
-            'phone_number' => 'nullable|string|max:20',
-            'username' => 'nullable|string|max:50',
-            'password' => 'required|string|min:8',
-            'status' => 'required|in:active,inactive',
-        ]);
+        $validated = $request->validated();
 
         $slug = Str::limit(Str::slug($validated['shop_name']) ?: 'tenant', 40, '');
         $tenantId = $slug.'-'.Str::lower(Str::random(12));
@@ -70,12 +73,7 @@ class TenantController extends Controller
                 'requested_status' => $validated['status'],
             ]);
 
-            $tenant->domains()->create([
-                'domain' => $tenantId.'.'.config('app.central_domain', 'localhost'),
-            ]);
-
-            ProvisionTenantJob::dispatch((string) $tenant->getTenantKey(), $adminPasswordHash)
-                ->afterCommit();
+            $this->startTenantProvisioning->start($tenant, $validated['status'], $adminPasswordHash);
         });
 
         return redirect()->route('admin.tenants.index')
@@ -85,9 +83,30 @@ class TenantController extends Controller
     public function show(Tenant $tenant)
     {
         $tenant->load('domains');
-        $staff = $tenant->run(fn () => User::query()->orderBy('name')->get());
+        $staff = collect();
+        $tenantDatabaseAvailable = false;
 
-        return view('super-admin.tenants.show', compact('tenant', 'staff'));
+        if ($this->runtimeReadiness->assess($tenant)) {
+            try {
+                $staff = $this->readTenantStaff->read($tenant);
+                $tenantDatabaseAvailable = true;
+            } catch (Throwable $exception) {
+                try {
+                    Log::warning('Tenant staff data could not be loaded.', [
+                        'tenant_id' => (string) $tenant->getTenantKey(),
+                        'exception_type' => $exception::class,
+                    ]);
+                } catch (Throwable) {
+                    // Logging failure must not expose the database error.
+                }
+            }
+        }
+
+        return view('super-admin.tenants.show', compact(
+            'tenant',
+            'staff',
+            'tenantDatabaseAvailable',
+        ));
     }
 
     public function edit(Tenant $tenant)
@@ -95,16 +114,9 @@ class TenantController extends Controller
         return view('super-admin.tenants.edit', compact('tenant'));
     }
 
-    public function update(Request $request, Tenant $tenant)
+    public function update(UpdateTenantRequest $request, Tenant $tenant)
     {
-        $validated = $request->validate([
-            'shop_name' => 'required|string|max:100',
-            'business_address' => 'nullable|string|max:255',
-            'owner_name' => 'required|string|max:100',
-            'phone_number' => 'nullable|string|max:20',
-            'username' => 'nullable|string|max:50',
-            'status' => 'required|in:active,inactive',
-        ]);
+        $validated = $request->validated();
 
         if ($validated['status'] === 'active' && ! $tenant->isReadyForActivation()) {
             throw ValidationException::withMessages([
@@ -120,11 +132,25 @@ class TenantController extends Controller
             'username' => $validated['username'] ?? null,
         ])->save();
 
-        if ($validated['status'] === 'active') {
-            $tenant->activate();
-        } else {
-            $tenant->forceFill(['status' => 'inactive'])->save();
-        }
+        DB::connection('central')->transaction(function () use ($tenant, $validated): void {
+            $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->firstOrFail();
+            $lockedTenant->forceFill(['requested_status' => $validated['status']]);
+
+            $attempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();
+            if ($attempt !== null && in_array($attempt->state, [
+                ProvisioningAttemptState::Pending,
+                ProvisioningAttemptState::Running,
+            ], true)) {
+                $attempt->forceFill(['desired_status' => $validated['status']])->save();
+            }
+
+            if ($validated['status'] === 'active') {
+                $lockedTenant->save();
+                $lockedTenant->activate();
+            } else {
+                $lockedTenant->forceFill(['status' => 'inactive'])->save();
+            }
+        });
 
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant updated successfully.');
@@ -134,7 +160,21 @@ class TenantController extends Controller
     {
         // Database destruction is intentionally a separate, audited operation.
         // A resource DELETE only revokes access and retains tenant data.
-        $tenant->update(['status' => 'inactive']);
+        DB::connection('central')->transaction(function () use ($tenant): void {
+            $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->firstOrFail();
+            $lockedTenant->forceFill([
+                'status' => 'inactive',
+                'requested_status' => 'inactive',
+            ])->save();
+
+            $attempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();
+            if ($attempt !== null && in_array($attempt->state, [
+                ProvisioningAttemptState::Pending,
+                ProvisioningAttemptState::Running,
+            ], true)) {
+                $attempt->forceFill(['desired_status' => 'inactive'])->save();
+            }
+        });
 
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant deactivated. Its database was retained.');
@@ -150,16 +190,11 @@ class TenantController extends Controller
 
         DB::connection('central')->transaction(function () use ($tenant, $adminPasswordHash): void {
             $lockedTenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->getTenantKey());
+            $desiredStatus = in_array($lockedTenant->requested_status, ['active', 'inactive'], true)
+                ? $lockedTenant->requested_status
+                : 'inactive';
 
-            $lockedTenant->forceFill([
-                'status' => 'pending',
-                'requested_status' => 'active',
-                'provisioning_error' => null,
-                'provisioning_failed_at' => null,
-            ])->save();
-
-            ProvisionTenantJob::dispatch((string) $lockedTenant->getTenantKey(), $adminPasswordHash)
-                ->afterCommit();
+            $this->startTenantProvisioning->start($lockedTenant, $desiredStatus, $adminPasswordHash);
         });
 
         return redirect()->route('admin.tenants.index')

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Dashboard\BuildShopAdminDashboardSnapshot;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Product;
@@ -12,7 +13,7 @@ use Illuminate\Support\Str;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(BuildShopAdminDashboardSnapshot $buildShopAdminSnapshot)
     {
         $user = auth()->user();
         $role = $user->role;
@@ -63,26 +64,27 @@ class DashboardController extends Controller
         $assignedRepairJobs = collect();
         $newAssignmentsCount = 0;
         $activityLog = collect();
+        $shopAdminSnapshot = null;
 
         if (in_array($role, ['shop_admin', 'cashier'], true)) {
             $salesQuery = Sale::query();
 
             if ($role === 'cashier') {
                 $salesQuery->where('cashier_id', $user->id);
-            }
 
-            $todaySales = (clone $salesQuery)
-                ->whereDate('created_at', today())
-                ->sum('total_amount');
+                $todaySales = (clone $salesQuery)
+                    ->whereDate('created_at', today())
+                    ->sum('total_amount');
 
-            if ($todaySales == 0) {
-                $latestSaleAt = (clone $salesQuery)->max('created_at');
-                if ($latestSaleAt) {
-                    $latestDate = Carbon::parse($latestSaleAt);
-                    $todaySales = (clone $salesQuery)
-                        ->whereDate('created_at', $latestDate->toDateString())
-                        ->sum('total_amount');
-                    $todaySalesLabel = 'Latest Sales ('.$latestDate->format('M d').')';
+                if ($todaySales == 0) {
+                    $latestSaleAt = (clone $salesQuery)->max('created_at');
+                    if ($latestSaleAt) {
+                        $latestDate = Carbon::parse($latestSaleAt);
+                        $todaySales = (clone $salesQuery)
+                            ->whereDate('created_at', $latestDate->toDateString())
+                            ->sum('total_amount');
+                        $todaySalesLabel = 'Latest Sales ('.$latestDate->format('M d').')';
+                    }
                 }
             }
 
@@ -107,11 +109,11 @@ class DashboardController extends Controller
         }
 
         if ($role === 'shop_admin') {
+            $shopAdminSnapshot = $buildShopAdminSnapshot->execute();
+            $todaySales = $shopAdminSnapshot['data']['sales_today']['amount'];
             $totalProducts = Product::count();
-            $lowStockCount = Product::whereColumn('stock', '<=', 'low_stock_threshold')
-                ->count();
-            $ongoingRepairJobs = RepairJob::whereIn('status', ['pending', 'in_progress'])
-                ->count();
+            $lowStockCount = $shopAdminSnapshot['data']['queues']['low_stock_product_count'];
+            $ongoingRepairJobs = $shopAdminSnapshot['data']['queues']['ongoing_repair_count'];
             $totalCustomers = Customer::count();
         }
 
@@ -149,7 +151,7 @@ class DashboardController extends Controller
             $statusLabels = [
                 'pending' => 'Received',
                 'in_progress' => 'Under Repair',
-                'released' => 'Ready for Pickup',
+                'released' => 'Released',
                 'completed' => 'Completed',
             ];
 
@@ -202,18 +204,10 @@ class DashboardController extends Controller
             ]);
         }
 
-        $recentTransactions = Sale::with(['customer', 'items'])
-            ->latest()
-            ->limit(6)
-            ->get();
+        $recentTransactions = collect($shopAdminSnapshot['data']['recent_sales']);
 
         $lowStockProducts = Product::whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
-            ->limit(6)
-            ->get();
-
-        $recentRepairJobs = RepairJob::with(['customer', 'technician'])
-            ->latest()
             ->limit(6)
             ->get();
 
@@ -241,7 +235,7 @@ class DashboardController extends Controller
             'activityLog' => $activityLog,
             'recentTransactions' => $recentTransactions,
             'lowStockProducts' => $lowStockProducts,
-            'recentRepairJobs' => $recentRepairJobs,
+            'dashboardSnapshot' => $shopAdminSnapshot,
         ]);
     }
 }

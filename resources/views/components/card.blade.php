@@ -3,19 +3,19 @@
     'footer' => false,
 ])
 
-<div {{ $attributes->merge(['class' => 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm']) }}>
+<div {{ $attributes->class(['rounded-surface border border-divider bg-surface']) }}>
     @if ($title)
-        <div class="border-b border-slate-100 bg-white px-5 py-4">
-            <h3 class="text-base font-semibold text-slate-950">{{ $title }}</h3>
+        <div class="border-b border-divider px-4 py-4 sm:px-5">
+            <h3 class="text-app-title text-ink">{{ $title }}</h3>
         </div>
     @endif
 
-    <div class="p-5">
+    <div class="p-4 sm:p-5">
         {{ $slot }}
     </div>
 
     @if ($footer)
-        <div class="flex justify-end gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4">
+        <div class="flex flex-wrap items-center justify-end gap-3 border-t border-divider bg-surface-subtle px-4 py-4 sm:px-5">
             {{ $footer }}
         </div>
     @endif

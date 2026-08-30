@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#047857">
+    <title>Offline · MAGJP</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            color: #0f172a;
+            background: #f8fafc;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            min-height: 100dvh;
+            margin: 0;
+            display: grid;
+            place-items: center;
+            padding: 24px;
+        }
+
+        main {
+            width: min(100%, 560px);
+            padding: 32px;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            background: #ffffff;
+        }
+
+        img { width: 48px; height: 48px; }
+        h1 { margin: 24px 0 0; font-size: 24px; line-height: 1.25; }
+        p { margin: 12px 0 0; line-height: 1.5; color: #475569; }
+
+        a {
+            min-height: 44px;
+            margin-top: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 16px;
+            border-radius: 8px;
+            background: #047857;
+            color: #ffffff;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        a:hover { background: #065f46; }
+        a:focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
+    </style>
+</head>
+<body>
+    <main>
+        <img src="/icons/magjp.svg" alt="">
+        <h1>MAGJP is offline</h1>
+        <p>
+            Reconnect to open this page. Offline cash checkout works only in a POS tab that was already open before the connection was lost.
+        </p>
+        <p>
+            Full checkout still requires a screen at least 1024 pixels wide.
+        </p>
+        <a href="/sales/create">Try POS again</a>
+    </main>
+</body>
+</html>

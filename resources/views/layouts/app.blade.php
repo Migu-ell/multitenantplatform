@@ -1,28 +1,45 @@
+@php
+    $title = $title ?? null;
+    $header = $header ?? null;
+    $hideHeader = (bool) ($hideHeader ?? false);
+    $sidebarFooterProfile = (bool) ($sidebarFooterProfile ?? false);
+    $fixedViewport = (bool) ($fixedViewport ?? false);
+    $requestedMode = $mode ?? 'standard';
+    $mode = in_array($requestedMode, ['standard', 'focus'], true)
+        ? $requestedMode
+        : 'standard';
+    $tenantName = function_exists('tenancy') && tenancy()->initialized
+        ? (string) tenant('shop_name')
+        : null;
+    $pageTitle = trim(strip_tags((string) $title));
+    $documentTitle = $pageTitle !== ''
+        ? $pageTitle.' · MAGJP'
+        : 'MAGJP'.($tenantName ? ' · '.$tenantName : '');
+@endphp
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title ?? 'CESSNET' }}</title>
+    <meta name="theme-color" content="#047857">
+    <meta name="magjp-pwa" content="tenant">
+    <meta name="magjp-central-landing-url" content="{{ route('landing') }}">
+    <link rel="manifest" href="{{ url('/manifest.webmanifest') }}">
+    <link rel="icon" href="{{ url('/icons/magjp.svg') }}" type="image/svg+xml">
+    <title>{{ $documentTitle }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-    <div x-data="{ sidebarOpen: false }">
-        <x-sidebar />
-
-        <div class="lg:ml-72 flex min-h-screen flex-col">
-            <x-header />
-
-            <main class="flex-1 overflow-auto">
-                <div class="p-4 sm:p-6 lg:p-8">
-                    {{ $slot }}
-                </div>
-            </main>
-        </div>
-    </div>
+<body class="app-document bg-canvas text-ink antialiased">
+    <x-app-shell
+        :central="false"
+        :hide-header="$hideHeader"
+        :show-footer-profile="$sidebarFooterProfile"
+        :header="$header"
+        :mode="$mode"
+    >
+        {{ $slot }}
+    </x-app-shell>
 </body>
 </html>

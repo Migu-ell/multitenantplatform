@@ -2,11 +2,14 @@
 
 namespace App\Actions\Sales;
 
+use App\Exceptions\Sales\OfflineSaleConflict;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\ValueObjects\Sales\OfflineSaleContext;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -14,8 +17,11 @@ class RecordSaleAction
 {
     private const MAX_MONEY_CENTS = 9_999_999_999;
 
-    public function execute(array $validated, User $cashier): Sale
-    {
+    public function execute(
+        array $validated,
+        User $cashier,
+        ?OfflineSaleContext $offlineContext = null,
+    ): Sale {
         $quantities = collect($validated['cart_items'])
             ->groupBy('id')
             ->map(fn ($rows) => (int) $rows->sum('quantity'))
@@ -25,7 +31,12 @@ class RecordSaleAction
             throw ValidationException::withMessages(['cart_items' => 'A product quantity is invalid.']);
         }
 
-        return DB::connection('tenant')->transaction(function () use ($validated, $cashier, $quantities): Sale {
+        return DB::connection('tenant')->transaction(function () use (
+            $validated,
+            $cashier,
+            $quantities,
+            $offlineContext,
+        ): Sale {
             $products = Product::query()
                 ->whereIn('id', $quantities->keys())
                 ->orderBy('id')
@@ -33,7 +44,12 @@ class RecordSaleAction
                 ->get()
                 ->keyBy('id');
 
-            if ($products->count() !== $quantities->count()) {
+            if ($offlineContext !== null) {
+                $conflicts = $this->offlineConflicts($quantities, $products, $offlineContext);
+                if ($conflicts !== []) {
+                    throw OfflineSaleConflict::sale($conflicts);
+                }
+            } elseif ($products->count() !== $quantities->count()) {
                 throw ValidationException::withMessages(['cart_items' => 'One or more cart items are unavailable.']);
             }
 
@@ -94,6 +110,8 @@ class RecordSaleAction
                 'amount_paid' => $this->centsToMoney($amountPaidCents),
                 'change_amount' => $this->centsToMoney($changeCents),
                 'payment_method' => $validated['payment_method'],
+                'client_operation_id' => $offlineContext?->clientOperationId,
+                'client_payload_hash' => $offlineContext?->payloadHash,
             ]);
 
             foreach ($items as $item) {
@@ -128,7 +146,65 @@ class RecordSaleAction
         }, 3);
     }
 
-    private function moneyToCents(string|int $amount, string $field): int
+    /**
+     * @param  Collection<int, int>  $quantities
+     * @param  Collection<int, Product>  $products
+     * @return list<array<string, mixed>>
+     */
+    private function offlineConflicts(
+        Collection $quantities,
+        Collection $products,
+        OfflineSaleContext $context,
+    ): array {
+        $conflicts = [];
+
+        foreach ($quantities as $productId => $quantity) {
+            /** @var Product|null $product */
+            $product = $products->get($productId);
+            if ($product === null) {
+                $conflicts[] = [
+                    'type' => 'product_unavailable',
+                    'product_id' => (int) $productId,
+                    'requested_quantity' => $quantity,
+                ];
+
+                continue;
+            }
+
+            $expectedUnitPriceCents = $context->expectedUnitPriceCents((int) $productId);
+            $currentUnitPriceCents = $this->moneyToCents($product->price, 'cart_items');
+
+            if ($expectedUnitPriceCents !== $currentUnitPriceCents) {
+                $conflicts[] = [
+                    'type' => 'price_changed',
+                    'product_id' => (int) $productId,
+                    'expected_unit_price' => $this->centsToMoney($expectedUnitPriceCents),
+                    'current_unit_price' => $this->centsToMoney($currentUnitPriceCents),
+                ];
+            }
+
+            if (! $product->is_active) {
+                $conflicts[] = [
+                    'type' => 'product_inactive',
+                    'product_id' => (int) $productId,
+                    'requested_quantity' => $quantity,
+                ];
+            }
+
+            if ($product->stock < $quantity) {
+                $conflicts[] = [
+                    'type' => 'insufficient_stock',
+                    'product_id' => (int) $productId,
+                    'requested_quantity' => $quantity,
+                    'available_stock' => (int) $product->stock,
+                ];
+            }
+        }
+
+        return $conflicts;
+    }
+
+    private function moneyToCents(string|int|float $amount, string $field): int
     {
         $value = (string) $amount;
         if (preg_match('/\A(0|[1-9][0-9]*)(?:\.([0-9]{1,2}))?\z/', $value, $matches) !== 1) {

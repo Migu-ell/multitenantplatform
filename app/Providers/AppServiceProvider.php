@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Customer;
+use App\Models\InventoryImportBatch;
 use App\Models\Product;
 use App\Models\RepairJob;
 use App\Models\Sale;
@@ -10,12 +11,18 @@ use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
 use App\Policies\CustomerPolicy;
+use App\Policies\InventoryImportBatchPolicy;
 use App\Policies\ProductPolicy;
 use App\Policies\RepairJobPolicy;
 use App\Policies\SaleItemPolicy;
 use App\Policies\SalePolicy;
 use App\Policies\StockLogPolicy;
 use App\Policies\UserPolicy;
+use App\Services\Tenancy\CutoverEvidenceAuthenticator;
+use App\Support\Tenancy\HostOnlySessionConfiguration;
+use App\Support\Tenancy\ProvisioningQueueConfiguration;
+use App\Tenancy\LegacyCopySourceBarrier;
+use App\Tenancy\MySqlTenantProvisioningLock;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -30,7 +37,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(LegacyCopySourceBarrier::class);
+        $this->app->singleton(MySqlTenantProvisioningLock::class);
     }
 
     /**
@@ -38,7 +46,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        ProvisioningQueueConfiguration::assertValid();
+        HostOnlySessionConfiguration::assertValid();
+        if (! $this->app->environment(['local', 'testing'])) {
+            $this->app->make(CutoverEvidenceAuthenticator::class)->assertConfigured();
+        }
+
         Gate::policy(Product::class, ProductPolicy::class);
+        Gate::policy(InventoryImportBatch::class, InventoryImportBatchPolicy::class);
         Gate::policy(Customer::class, CustomerPolicy::class);
         Gate::policy(Sale::class, SalePolicy::class);
         Gate::policy(SaleItem::class, SaleItemPolicy::class);
@@ -52,10 +67,19 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('sales', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
         );
 
-        RateLimiter::for('imports', fn (Request $request) => [
+        RateLimiter::for('dashboard-snapshots', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
+        );
+
+        RateLimiter::for('import-uploads', fn (Request $request) => [
             Limit::perHour(2)->by($this->tenantUserKey($request)),
             Limit::perDay(5)->by($this->tenantUserKey($request)),
         ]);
+
+        RateLimiter::for('imports', fn (Request $request) => Limit::perMinute(10)->by($this->tenantUserKey($request))
+        );
+
+        RateLimiter::for('import-reads', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
+        );
 
         RateLimiter::for('central-admin-writes', fn (Request $request) => Limit::perMinute(20)->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip()))
         );

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Contracts\Tenancy\TenantRuntimeConnectionResolver;
+use App\Http\Middleware\EnsureTenantDomainIsEligible;
+use App\Tenancy\StoredTenantRuntimeConnectionResolver;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Stancl\JobPipeline\JobPipeline;
+use Stancl\Tenancy\Controllers\TenantAssetsController;
 use Stancl\Tenancy\Events;
 use Stancl\Tenancy\Jobs;
 use Stancl\Tenancy\Listeners;
@@ -110,7 +114,7 @@ class TenancyServiceProvider extends ServiceProvider
 
     public function register()
     {
-        //
+        $this->app->bind(TenantRuntimeConnectionResolver::class, StoredTenantRuntimeConnectionResolver::class);
     }
 
     public function boot()
@@ -138,11 +142,20 @@ class TenancyServiceProvider extends ServiceProvider
     {
         $this->app->booted(function () {
             if (file_exists(base_path('routes/tenant.php'))) {
-                Route::middleware([
+                $tenantMiddleware = [
                     'web',
-                    InitializeTenancyByDomain::class,
                     PreventAccessFromCentralDomains::class,
-                ])->group(base_path('routes/tenant.php'));
+                    EnsureTenantDomainIsEligible::class,
+                    InitializeTenancyByDomain::class,
+                ];
+
+                Route::middleware($tenantMiddleware)->group(function (): void {
+                    Route::get('/tenancy/assets/{path?}', [TenantAssetsController::class, 'asset'])
+                        ->where('path', '(.*)')
+                        ->name('stancl.tenancy.asset');
+
+                    Route::group([], base_path('routes/tenant.php'));
+                });
             }
         });
     }
@@ -152,6 +165,7 @@ class TenancyServiceProvider extends ServiceProvider
         $tenancyMiddleware = [
             // Even higher priority than the initialization middleware
             PreventAccessFromCentralDomains::class,
+            EnsureTenantDomainIsEligible::class,
 
             InitializeTenancyByDomain::class,
             Middleware\InitializeTenancyBySubdomain::class,

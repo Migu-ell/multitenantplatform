@@ -1,6 +1,7 @@
 *.log
 .DS_Store
 .env
+.env.browser
 .env.testing
 .env.backup
 .env.production
@@ -8,8 +9,11 @@
 /docker/production/central-migration.env
 /docker/production/tenant-migration.env
 /docker/production/provisioning.env
-/docker/production/certs/*.crt
-/docker/production/certs/*.pem
+/docker/production/legacy-copy.env
+/docker/production/tenant-lifecycle-lock.env
+/docker/production/secrets/*
+!/docker/production/secrets/README.md
+!/docker/production/secrets/.gitignore
 .phpactor.json
 .phpunit.result.cache
 /.codex
@@ -24,8 +28,11 @@
 /public/build
 /public/hot
 /public/storage
+/playwright-report
+/test-results
 /storage/*.key
 /storage/pail
+/storage/tenant*/
 /vendor
 _ide_helper.php
 Homestead.json

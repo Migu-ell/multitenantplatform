@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CentralUser;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 
 uses(DatabaseMigrations::class);
@@ -46,5 +47,46 @@ test('users can logout', function () {
         ->post('http://auth-logout.test/logout');
 
     $this->assertGuest('web');
-    $response->assertRedirect('http://localhost');
+    $response
+        ->assertRedirect('http://localhost')
+        ->assertHeader('Clear-Site-Data', '"cache", "storage"');
+});
+
+test('tenant PWA logout returns a same-origin JSON contract before central navigation', function () {
+    [$tenant, $user] = provisionTestTenant('auth_pwa_logout', 'auth-pwa-logout.test');
+
+    $response = $this
+        ->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->withHeaders([
+            'Accept' => 'application/json',
+            'X-MAGJP-PWA-Logout' => '1',
+        ])
+        ->post('http://auth-pwa-logout.test/logout');
+
+    $this->assertGuest('web');
+    $response
+        ->assertOk()
+        ->assertJson(['redirect_to' => 'http://localhost'])
+        ->assertHeader('Clear-Site-Data', '"cache", "storage"')
+        ->assertHeaderMissing('Location');
+});
+
+test('central logout does not clear tenant browser storage', function () {
+    $admin = CentralUser::query()->create([
+        'name' => 'Central Logout Admin',
+        'email' => 'central-logout@example.test',
+        'password' => 'password',
+        'role' => 'super_admin',
+        'is_active' => true,
+    ]);
+
+    $response = $this
+        ->actingAs($admin, 'central')
+        ->post('http://localhost/logout');
+
+    $this->assertGuest('central');
+    $response
+        ->assertRedirect('http://localhost')
+        ->assertHeaderMissing('Clear-Site-Data');
 });

@@ -1,5 +1,11 @@
-@props(['value'])
+@props([
+    'value' => null,
+    'required' => false,
+])
 
-<label {{ $attributes->merge(['class' => 'block text-sm font-semibold text-slate-800']) }}>
+<label {{ $attributes->class(['form-label']) }}>
     {{ $value ?? $slot }}
+    @if ($required)
+        <span class="font-normal text-ink-muted">(required)</span>
+    @endif
 </label>

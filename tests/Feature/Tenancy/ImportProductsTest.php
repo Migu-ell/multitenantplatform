@@ -7,10 +7,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\StockLog;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Str;
-
-uses(DatabaseMigrations::class);
 
 test('legacy v1 imports exact product inventory fields and ignores unrelated tables', function (): void {
     [$tenant, $admin] = provisionTestTenant(importTenantId(), importDomain());
@@ -49,8 +46,8 @@ test('import screen truthfully describes supported and ignored records', functio
         ->withSession(['tenant_context_id' => $tenant->id])
         ->get('http://'.$tenant->domains->first()->domain.'/import')
         ->assertOk()
-        ->assertSeeText('Only category and product records are imported.')
-        ->assertSeeText('Users, customers, sales, quotations, repairs');
+        ->assertSeeText('Only category and product records are copied.')
+        ->assertSeeText('Users, customers, sales, repairs, quotations, packages, returns, activity logs');
 });
 
 function legacyImportFixture(): string

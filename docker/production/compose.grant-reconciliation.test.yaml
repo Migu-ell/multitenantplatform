@@ -1,0 +1,31 @@
+services:
+  mysql:
+    volumes:
+      - type: volume
+        source: mysql-grant-reconciliation-test-data
+        target: /var/lib/mysql
+
+  redis:
+    volumes:
+      - type: volume
+        source: redis-grant-reconciliation-test-data
+        target: /data
+
+  mysql-auth-probe:
+    image: mysql:8.4
+    profiles: ["grant-reconciliation-test"]
+    environment:
+      MYSQL_HOST: mysql
+      GRANT_RECONCILER_PASSWORD_FILE: /run/secrets/grant_reconciler_password
+    secrets:
+      - grant_reconciler_password
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - 'mysql --host="$$MYSQL_HOST" --user=grant_reconciler --password="$$(cat "$$GRANT_RECONCILER_PASSWORD_FILE")" --batch --skip-column-names --execute="SELECT USER();"'
+    networks:
+      - backend
+
+volumes:
+  mysql-grant-reconciliation-test-data:
+  redis-grant-reconciliation-test-data:

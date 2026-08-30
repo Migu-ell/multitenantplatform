@@ -5,12 +5,11 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use App\Models\Tenant;
+use App\Support\Tenancy\MySqlTenantIdentifier;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Process\Process;
-
-uses(DatabaseMigrations::class);
 
 test('sale request rejects malformed nested input and unsupported payment methods', function (): void {
     [$tenant, $admin] = provisionTestTenant(saleTenantId('validation'), saleDomain('validation'));
@@ -181,7 +180,7 @@ test('sale monetary values are parsed exactly and decimal overflow is rejected b
 test('two independent mysql processes cannot oversell the last unit', function (): void {
     $tenantId = saleTenantId('race');
     $centralDatabase = (string) config('database.connections.central.database');
-    $tenantDatabase = config('tenancy.database.prefix').$tenantId.config('tenancy.database.suffix');
+    $tenantDatabase = MySqlTenantIdentifier::databaseNameFor(new Tenant(['id' => $tenantId]));
 
     expect(config('database.connections.tenant_template.driver'))->toBe('mysql')
         ->and(app()->environment('testing'))->toBeTrue()
@@ -190,6 +189,13 @@ test('two independent mysql processes cannot oversell the last unit', function (
         ->and($tenantDatabase)->not->toBe($centralDatabase);
 
     [$tenant, $admin] = provisionTestTenant($tenantId, saleDomain('race'));
+
+    // Independent worker processes cannot observe the enclosing test
+    // transaction. Global tenant cleanup removes these committed fixtures.
+    if (DB::connection('central')->getPdo()->inTransaction()) {
+        DB::connection('central')->commit();
+    }
+
     initializeTestTenant($tenant);
 
     $product = Product::query()->create(saleProductAttributes('Last unit', [
@@ -218,13 +224,32 @@ test('two independent mysql processes cannot oversell the last unit', function (
                 $ready,
                 $gate,
                 $result,
-            ], base_path(), null, null, 30);
+            ], base_path(), [
+                'APP_ENV' => 'testing',
+                'APP_KEY' => (string) config('app.key'),
+                'DB_DATABASE' => 'testing',
+                'DB_URL' => '',
+                'CENTRAL_DB_DATABASE' => 'testing',
+                'CENTRAL_DB_URL' => '',
+                'TENANCY_DATABASE_PREFIX' => 'testing_',
+                'DESTRUCTIVE_TENANCY_TESTS_ALLOWED' => 'true',
+                'TENANT_RUNTIME_ACCOUNT_HOST' => '%',
+            ], null, 30);
             $process->start();
             $processes[] = compact('process', 'ready', 'result');
         }
 
         $deadline = microtime(true) + 15;
         while (! collect($processes)->every(fn (array $worker): bool => is_file($worker['ready']))) {
+            foreach ($processes as $workerProcess) {
+                if (! is_file($workerProcess['ready']) && ! $workerProcess['process']->isRunning()) {
+                    $diagnostic = is_file($workerProcess['result'])
+                        ? file_get_contents($workerProcess['result'])
+                        : $workerProcess['process']->getErrorOutput();
+                    $this->fail('Concurrent sale worker exited before start gate: '.$diagnostic);
+                }
+            }
+
             if (microtime(true) >= $deadline) {
                 $this->fail('Concurrent sale workers did not reach the start gate.');
             }
