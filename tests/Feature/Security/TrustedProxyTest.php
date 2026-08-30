@@ -7,13 +7,18 @@ use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 
 beforeEach(function (): void {
-    Route::get('/_security/proxy-verify', fn () => 'signature-valid')
-        ->middleware('signed')
-        ->name('security.proxy.verify');
+    Route::get('/_security/proxy-verify', [
+        'as' => 'security.proxy.verify',
+        'middleware' => 'signed',
+        'uses' => fn () => 'signature-valid',
+    ]);
 
-    Route::get('/_security/proxy-link', fn () => response()->json([
-        'url' => URL::temporarySignedRoute('security.proxy.verify', now()->addMinute()),
-    ]))->name('security.proxy.link');
+    Route::get('/_security/proxy-link', [
+        'as' => 'security.proxy.link',
+        'uses' => fn () => response()->json([
+            'url' => URL::temporarySignedRoute('security.proxy.verify', now()->addMinute()),
+        ]),
+    ]);
 
     app('router')->getRoutes()->refreshNameLookups();
 });

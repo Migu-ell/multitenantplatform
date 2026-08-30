@@ -1,111 +1,116 @@
-<x-layouts.super-admin :fixed-viewport="true">
-    <div class="mx-auto flex h-full min-h-0 max-w-5xl flex-col gap-4">
-        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
-            <div class="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
-                <div>
-                    <a href="{{ route('admin.tenants.show', $tenant->id) }}" class="inline-flex items-center gap-2 text-sm font-semibold text-cyan-200 transition hover:text-white">
-                        <i class="fas fa-arrow-left text-xs"></i>
-                        Back to Tenant Profile
-                    </a>
-                    <p class="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
-                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Edit {{ $tenant->shop_name }}</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update tenant information, ownership details, and account status.</p>
-                </div>
-                <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Current Status</p>
-                    <div class="mt-3"><x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge></div>
-                </div>
-            </div>
-        </section>
+@php
+    $requestedStatus = in_array($tenant->requested_status, ['active', 'inactive'], true)
+        ? $tenant->requested_status
+        : (in_array($tenant->status, ['active', 'inactive'], true) ? $tenant->status : 'inactive');
+    $statusLabel = \Illuminate\Support\Str::headline((string) $tenant->status);
+@endphp
 
-        <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="shrink-0 border-b border-slate-100 px-5 py-4">
-                <h2 class="text-base font-semibold text-slate-950">Tenant Information</h2>
-                <p class="mt-1 text-sm text-slate-500">Keep shop ownership and access details accurate.</p>
+<x-layouts.super-admin :title="'Edit '.$tenant->shop_name">
+    <div class="page-shell">
+        <header class="border-b border-divider pb-5">
+            <a href="{{ route('admin.tenants.show', $tenant) }}" class="btn-ghost -ml-3">
+                <x-lucide name="arrow-right" class="h-5 w-5 rotate-180" />
+                Back to tenant
+            </a>
+
+            <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div class="min-w-0">
+                    <h1 class="page-heading break-words">Edit {{ $tenant->shop_name }}</h1>
+                    <p class="page-subheading">Update supported tenant details and requested workspace availability.</p>
+                </div>
+                <x-badge :status="$tenant->status">{{ $statusLabel }}</x-badge>
+            </div>
+        </header>
+
+        <div class="alert alert-info">
+            <p class="font-semibold">Login email is not changed here</p>
+            <p class="mt-1 break-words">
+                The shop administrator email remains <strong>{{ $tenant->email }}</strong>. This form does not reset credentials.
+            </p>
+        </div>
+
+        <section class="surface-panel overflow-hidden" aria-labelledby="edit-tenant-details-heading">
+            <div class="border-b border-divider px-4 py-4 sm:px-6">
+                <h2 id="edit-tenant-details-heading" class="section-heading">Tenant details</h2>
+                <p class="section-description">Changes are validated before MAGJP updates the central tenant record.</p>
             </div>
 
-            <div class="min-h-0 flex-1 overflow-y-auto p-5">
+            <form action="{{ route('admin.tenants.update', $tenant) }}" method="POST" class="p-4 sm:p-6">
+                @csrf
+                @method('PUT')
+
                 <x-form-errors />
 
-                <form action="{{ route('admin.tenants.update', $tenant->id) }}" method="POST" class="space-y-5">
-                    @csrf
-                    @method('PUT')
-
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                        <div class="mb-4 flex items-center gap-3">
-                            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100"><i class="fas fa-building"></i></span>
-                            <div>
-                                <h3 class="text-sm font-semibold text-slate-950">Business Details</h3>
-                                <p class="text-sm text-slate-500">Shop name and location.</p>
-                            </div>
-                        </div>
-                        <div class="grid gap-4">
-                            <div>
-                                <x-input-label for="shop_name" value="Business name" />
-                                <x-text-input id="shop_name" name="shop_name" value="{{ old('shop_name', $tenant->shop_name) }}" class="mt-2 block w-full" required />
-                                <x-input-error :messages="$errors->get('shop_name')" class="mt-2" />
-                            </div>
-                            <div>
-                                <x-input-label for="business_address" value="Business address" />
-                                <x-text-input id="business_address" name="business_address" value="{{ old('business_address', $tenant->business_address ?? '') }}" class="mt-2 block w-full" />
-                                <x-input-error :messages="$errors->get('business_address')" class="mt-2" />
-                            </div>
-                        </div>
+                <div class="mt-5 grid gap-x-5 md:grid-cols-2">
+                    <div class="md:col-span-2">
+                        <x-input
+                            label="Business name"
+                            name="shop_name"
+                            :value="$tenant->shop_name"
+                            autocomplete="organization"
+                            maxlength="100"
+                            required
+                        />
                     </div>
 
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                        <div class="mb-4 flex items-center gap-3">
-                            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"><i class="fas fa-user-tie"></i></span>
-                            <div>
-                                <h3 class="text-sm font-semibold text-slate-950">Owner Details</h3>
-                                <p class="text-sm text-slate-500">Primary contact for this tenant.</p>
-                            </div>
-                        </div>
-                        <div class="grid gap-4 md:grid-cols-2">
-                            <div>
-                                <x-input-label for="owner_name" value="Owner name" />
-                                <x-text-input id="owner_name" name="owner_name" value="{{ old('owner_name', $tenant->owner_name) }}" class="mt-2 block w-full" required />
-                                <x-input-error :messages="$errors->get('owner_name')" class="mt-2" />
-                            </div>
-                            <div>
-                                <x-input-label for="phone_number" value="Contact number" />
-                                <x-text-input id="phone_number" name="phone_number" type="tel" value="{{ old('phone_number', $tenant->phone_number) }}" class="mt-2 block w-full" />
-                                <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
-                            </div>
-                        </div>
+                    <div class="md:col-span-2">
+                        <x-input
+                            label="Business address"
+                            name="business_address"
+                            :value="$tenant->business_address"
+                            autocomplete="street-address"
+                            maxlength="255"
+                            helper="Optional. Use the shop's operating address."
+                        />
                     </div>
 
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                        <div class="mb-4 flex items-center gap-3">
-                            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100"><i class="fas fa-shield-alt"></i></span>
-                            <div>
-                                <h3 class="text-sm font-semibold text-slate-950">Account Access</h3>
-                                <p class="text-sm text-slate-500">Username and workspace availability.</p>
-                            </div>
-                        </div>
-                        <div class="grid gap-4 md:grid-cols-2">
-                            <div>
-                                <x-input-label for="username" value="Username" />
-                                <x-text-input id="username" name="username" value="{{ old('username', $tenant->username ?? '') }}" class="mt-2 block w-full" />
-                                <x-input-error :messages="$errors->get('username')" class="mt-2" />
-                            </div>
-                            <div>
-                                <x-input-label for="status" value="Status" />
-                                <select id="status" name="status" required class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
-                                    <option value="active" {{ old('status', $tenant->status) === 'active' ? 'selected' : '' }}>Active</option>
-                                    <option value="inactive" {{ old('status', $tenant->status) === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                </select>
-                                <x-input-error :messages="$errors->get('status')" class="mt-2" />
-                            </div>
-                        </div>
-                    </div>
+                    <x-input
+                        label="Owner name"
+                        name="owner_name"
+                        :value="$tenant->owner_name"
+                        autocomplete="name"
+                        maxlength="100"
+                        required
+                    />
 
-                    <div class="sticky bottom-0 -mx-5 flex flex-col gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:flex-row sm:justify-end">
-                        <x-button href="{{ route('admin.tenants.show', $tenant->id) }}" variant="secondary">Cancel</x-button>
-                        <x-button type="submit" variant="primary"><i class="fas fa-save"></i> Save Changes</x-button>
-                    </div>
-                </form>
-            </div>
+                    <x-input
+                        label="Contact number"
+                        name="phone_number"
+                        type="tel"
+                        :value="$tenant->phone_number"
+                        autocomplete="tel"
+                        inputmode="tel"
+                        minlength="11"
+                        maxlength="32"
+                        pattern="[0-9+() -]+"
+                        placeholder="0917 123 4567 or +63 917 123 4567"
+                        helper="Optional. Use 09 or +63. Spaces, hyphens, and parentheses are accepted."
+                    />
+
+                    <x-input
+                        label="Username"
+                        name="username"
+                        :value="$tenant->username"
+                        autocomplete="off"
+                        maxlength="50"
+                        helper="Optional account reference. Tenant authentication currently uses the email address."
+                    />
+
+                    <x-select
+                        label="Requested status"
+                        name="status"
+                        :options="['active' => 'Active', 'inactive' => 'Inactive']"
+                        :value="$requestedStatus"
+                        helper="Active is accepted only after provisioning or a verified legacy copy is ready."
+                        required
+                    />
+                </div>
+
+                <div class="mt-2 flex flex-col-reverse gap-2 border-t border-divider pt-5 sm:flex-row sm:justify-end">
+                    <x-button href="{{ route('admin.tenants.show', $tenant) }}" variant="secondary">Cancel</x-button>
+                    <x-button type="submit">Save changes</x-button>
+                </div>
+            </form>
         </section>
     </div>
 </x-layouts.super-admin>

@@ -9,6 +9,14 @@ use Illuminate\Validation\Rule;
 
 class StoreProductRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $sku = $this->input('sku');
+        if (is_string($sku)) {
+            $this->merge(['sku' => trim($sku) === '' ? null : trim($sku)]);
+        }
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->can('create', Product::class) ?? false;
@@ -19,7 +27,19 @@ class StoreProductRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists(Category::class, 'id')],
-            'sku' => ['nullable', 'string', 'max:100', Rule::unique(Product::class, 'sku')],
+            'sku' => [
+                'nullable',
+                'string',
+                'max:100',
+                Rule::unique(Product::class, 'sku'),
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && Product::query()
+                        ->whereRaw('LOWER(TRIM(sku)) = ?', [mb_strtolower(trim($value))])
+                        ->exists()) {
+                        $fail('The SKU has already been taken.');
+                    }
+                },
+            ],
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'cost' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'stock' => ['required', 'integer', 'min:0', 'max:2147483647'],

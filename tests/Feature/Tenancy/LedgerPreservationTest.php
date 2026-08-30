@@ -6,10 +6,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Str;
-
-uses(DatabaseMigrations::class);
 
 test('archiving a product and deactivating staff preserve the complete sale ledger', function (): void {
     $tenantId = 'ledger_'.Str::lower(Str::random(8));

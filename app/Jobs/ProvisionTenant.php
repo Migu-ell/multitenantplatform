@@ -1,41 +1,44 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Jobs;
 
 use App\Actions\Tenancy\ProvisionTenant as ProvisionTenantAction;
-use App\Models\Tenant;
+use App\Enums\ProvisioningErrorCode;
+use App\Exceptions\TenantProvisioningException;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Throwable;
 
-class ProvisionTenant implements ShouldBeUnique, ShouldQueue
+final class ProvisionTenant implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    public const TIMEOUT = 900;
+
     public int $tries = 3;
 
-    public int $timeout = 900;
+    public int $timeout = self::TIMEOUT;
 
-    public int $uniqueFor = 3600;
-
-    public bool $failOnTimeout = true;
+    public bool $failOnTimeout = false;
 
     public function __construct(
-        public readonly string $tenantId,
-        public readonly string $adminPasswordHash,
+        public readonly string $attemptId,
+        public readonly int $runGeneration,
     ) {
-        $this->onQueue('provisioning');
-    }
+        if (! Str::isUuid($attemptId) || $runGeneration < 1) {
+            throw new InvalidArgumentException('Provisioning job identity is invalid.');
+        }
 
-    public function uniqueId(): string
-    {
-        return 'tenant:'.$this->tenantId;
+        $this->onConnection('central_database');
+        $this->onQueue('provisioning');
     }
 
     /** @return array<int, int> */
@@ -44,55 +47,25 @@ class ProvisionTenant implements ShouldBeUnique, ShouldQueue
         return [60, 300, 900];
     }
 
-    /** @return array<int, object> */
-    public function middleware(): array
-    {
-        return [
-            (new WithoutOverlapping($this->uniqueId()))
-                ->releaseAfter(60)
-                ->expireAfter($this->timeout + 60),
-        ];
-    }
-
     public function handle(ProvisionTenantAction $provisionTenant): void
     {
-        $tenant = Tenant::query()->find($this->tenantId);
-
-        if ($tenant === null) {
-            return;
-        }
-
-        if (in_array($tenant->status, ['active', 'inactive'], true) && $tenant->provisioned_at !== null) {
-            return;
-        }
-
-        $tenant->forceFill([
-            'status' => 'provisioning',
-            'provisioning_error' => null,
-            'provisioning_failed_at' => null,
-        ])->save();
-
-        $provisionTenant->provision($tenant, $this->adminPasswordHash);
+        $provisionTenant->provision($this->attemptId, $this->runGeneration);
     }
 
     public function failed(?Throwable $exception): void
     {
-        $tenant = Tenant::query()->find($this->tenantId);
+        $errorCode = $exception instanceof TenantProvisioningException
+            ? $exception->errorCode
+            : ProvisioningErrorCode::UnexpectedFailure;
 
-        if ($tenant === null) {
-            return;
+        try {
+            app(ProvisionTenantAction::class)->recordFailure(
+                $this->attemptId,
+                $this->runGeneration,
+                $errorCode,
+            );
+        } catch (Throwable) {
+            // Queue failure callbacks must never replace the original job error.
         }
-
-        // A stale terminal callback must not downgrade a tenant completed by a
-        // later operator repair attempt.
-        if (in_array($tenant->status, ['active', 'inactive'], true) && $tenant->provisioned_at !== null) {
-            return;
-        }
-
-        $tenant->forceFill([
-            'status' => 'failed',
-            'provisioning_error' => Str::limit($exception?->getMessage() ?? 'Provisioning failed.', 500),
-            'provisioning_failed_at' => now()->toISOString(),
-        ])->save();
     }
 }

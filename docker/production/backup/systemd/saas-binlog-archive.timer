@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly SAAS closed-binlog archive
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

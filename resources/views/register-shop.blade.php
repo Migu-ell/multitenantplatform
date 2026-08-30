@@ -1,86 +1,121 @@
-@php
-    $centralUrl = rtrim(config('app.url'), '/');
-    $loginUrl = $centralUrl . '/admin/login';
-@endphp
-
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Register Your Shop | CESSNET Cloud Operations</title>
+    <title>Workspace access | MAGJP</title>
+    <meta name="description" content="Learn how MAGJP tenant workspaces are provisioned and where platform and shop users sign in.">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-slate-50 text-slate-950 antialiased">
-    <div class="min-h-screen">
-        <header class="border-b border-slate-200 bg-white/90 backdrop-blur">
-            <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-                <a href="{{ url('/') }}" class="flex items-center gap-3 rounded-xl focus:outline-none focus:ring-4 focus:ring-teal-500/10">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-teal-300"><x-lucide name="store" class="h-5 w-5" /></span>
+<body class="bg-canvas text-ink antialiased">
+    <a href="#main-content" class="skip-link min-h-control">Skip to main content</a>
+
+    <div class="min-h-[100dvh]">
+        <header class="border-b border-divider bg-surface">
+            <div class="mx-auto flex max-w-7xl flex-col items-stretch gap-3 px-4 py-3 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-0 lg:px-8">
+                <a href="{{ route('landing') }}" class="flex min-h-control w-fit items-center gap-3 rounded-control">
+                    <span class="flex h-10 w-10 items-center justify-center rounded-control bg-sidebar text-primary-soft" aria-hidden="true">
+                        <x-lucide name="store" class="h-5 w-5" />
+                    </span>
                     <span>
-                        <span class="block text-sm font-semibold leading-none tracking-tight">CESSNET</span>
-                        <span class="mt-1 block text-xs font-medium text-slate-500">Cloud Operations</span>
+                        <span class="block text-base font-bold leading-tight tracking-tight text-ink">MAGJP</span>
+                        <span class="block text-xs leading-tight text-ink-muted">Retail service operations</span>
                     </span>
                 </a>
-                <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-teal-500/10">
-                    <x-lucide name="log-in" class="h-4 w-4" />
-                    Login
-                </a>
+                <a href="{{ route('admin.login') }}" class="btn-secondary whitespace-nowrap">Platform admin sign in</a>
             </div>
         </header>
 
-        <main class="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[0.85fr_1.15fr] lg:px-8 lg:py-14">
-            <section class="rounded-xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-200 lg:p-8">
-                <p class="text-sm font-semibold uppercase text-teal-300">Tenant registration</p>
-                <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Isolated workspaces are admin-provisioned.</h1>
-                <p class="mt-4 text-sm leading-6 text-slate-300">A platform administrator creates each tenant database and owner account through the secured administration area.</p>
+        <main id="main-content" tabindex="-1">
+            <div class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,0.9fr)_minmax(22rem,1.1fr)] lg:px-8 lg:py-20">
+                <section aria-labelledby="access-heading">
+                    <p class="text-sm font-semibold text-primary">Workspace access</p>
+                    <h1 id="access-heading" class="mt-3 max-w-xl text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl">
+                        New shop workspaces are created by a platform administrator.
+                    </h1>
+                    <p class="mt-5 max-w-xl text-base leading-7 text-ink-muted">
+                        MAGJP uses a separate domain and database for every tenant. Provisioning is controlled so a workspace can be checked before shop staff receive access.
+                    </p>
 
-                <div class="mt-8 space-y-4">
-                    @foreach ([
-                        ['shield-check', 'Secure tenant workspace', 'Your shop data is prepared in an isolated tenant environment.'],
-                        ['users', 'Owner account included', 'The primary owner is created as the shop admin for activation.'],
-                        ['package', 'Inventory-ready setup', 'Add products, staff, ROP alerts, and sales workflows after approval.'],
-                    ] as $item)
-                        <div class="flex gap-4 rounded-xl border border-white/10 bg-white/[0.06] p-4">
-                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-300/15 text-teal-200"><x-lucide :name="$item[0]" class="h-5 w-5" /></span>
+                    <div class="mt-8 border-y border-divider">
+                        <div class="grid gap-3 border-b border-divider py-5 sm:grid-cols-[2.75rem_1fr]">
+                            <span class="flex h-10 w-10 items-center justify-center rounded-control bg-primary-soft font-semibold text-primary" aria-hidden="true">1</span>
                             <div>
-                                <h2 class="text-sm font-semibold text-white">{{ $item[1] }}</h2>
-                                <p class="mt-1 text-sm leading-6 text-slate-300">{{ $item[2] }}</p>
+                                <h2 class="font-semibold text-ink">Request a workspace through your organization</h2>
+                                <p class="mt-1 text-sm leading-6 text-ink-muted">Contact the MAGJP platform administrator through your organization's agreed channel.</p>
                             </div>
                         </div>
-                    @endforeach
-                </div>
-            </section>
-
-            <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
-                <div class="max-w-2xl">
-                    <h2 class="text-2xl font-semibold tracking-tight text-slate-950">Workspace registration</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-600">Contact the platform administrator to request a new tenant workspace.</p>
-                </div>
-
-                @if (session('status'))
-                    <div class="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                        {{ session('status') }}
+                        <div class="grid gap-3 border-b border-divider py-5 sm:grid-cols-[2.75rem_1fr]">
+                            <span class="flex h-10 w-10 items-center justify-center rounded-control bg-primary-soft font-semibold text-primary" aria-hidden="true">2</span>
+                            <div>
+                                <h2 class="font-semibold text-ink">Administrator provisions the tenant</h2>
+                                <p class="mt-1 text-sm leading-6 text-ink-muted">The platform administrator creates and verifies the isolated shop workspace.</p>
+                            </div>
+                        </div>
+                        <div class="grid gap-3 py-5 sm:grid-cols-[2.75rem_1fr]">
+                            <span class="flex h-10 w-10 items-center justify-center rounded-control bg-primary-soft font-semibold text-primary" aria-hidden="true">3</span>
+                            <div>
+                                <h2 class="font-semibold text-ink">Shop staff use the tenant domain</h2>
+                                <p class="mt-1 text-sm leading-6 text-ink-muted">The shop admin receives the shop-specific web address and manages assigned staff access.</p>
+                            </div>
+                        </div>
                     </div>
-                @endif
+                </section>
 
-                @if ($errors->any())
-                    <div class="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                        <p class="font-semibold">Please review the highlighted fields.</p>
-                        <ul class="mt-2 list-disc space-y-1 pl-5">
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
+                <section class="self-start rounded-surface border border-divider bg-surface p-6 sm:p-8" aria-labelledby="signin-heading">
+                    <span class="flex h-11 w-11 items-center justify-center rounded-control bg-primary-soft text-primary" aria-hidden="true">
+                        <x-lucide name="lock-keyhole" class="h-6 w-6" />
+                    </span>
+                    <h2 id="signin-heading" class="mt-5 text-2xl font-semibold tracking-tight text-ink">Where should I sign in?</h2>
+
+                    <div class="mt-6 divide-y divide-divider border-y border-divider">
+                        <div class="py-5">
+                            <h3 class="font-semibold text-ink">Shop admin, cashier, or technician</h3>
+                            <p class="mt-2 text-sm leading-6 text-ink-muted">
+                                Open the shop-specific web address supplied by your shop admin. The central MAGJP site cannot choose a tenant for you.
+                            </p>
+                        </div>
+                        <div class="py-5">
+                            <h3 class="font-semibold text-ink">Platform administrator</h3>
+                            <p class="mt-2 text-sm leading-6 text-ink-muted">
+                                Use the central administration sign-in for tenant provisioning and platform oversight.
+                            </p>
+                            <a href="{{ route('admin.login') }}" class="btn-primary mt-4">
+                                Platform admin sign in
+                                <x-lucide name="arrow-right" class="h-4 w-4" />
+                            </a>
+                        </div>
                     </div>
-                @endif
 
-                <div class="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
-                    <p class="font-semibold">Self-service registration is temporarily unavailable.</p>
-                    <p class="mt-2 leading-6">Tenant databases are provisioned only by a platform administrator while the isolated-database rollout is in progress. No registration details or passwords are being collected here.</p>
-                </div>
-            </section>
+                    @if (session('status'))
+                        <div class="alert alert-warning mt-6" role="status">
+                            {{ session('status') }}
+                        </div>
+                    @endif
+
+                    @if ($errors->any())
+                        <div class="alert alert-danger mt-6" role="alert">
+                            <p class="font-semibold">The request could not be completed.</p>
+                            <ul class="mt-2 list-disc space-y-1 pl-5">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="alert alert-info mt-6">
+                        <p class="font-semibold">Self-service registration is unavailable.</p>
+                        <p class="mt-1 leading-6">This page does not collect shop details, account credentials, or passwords.</p>
+                    </div>
+
+                    <a href="{{ route('landing') }}" class="btn-ghost mt-4">
+                        <x-lucide name="arrow-right" class="h-4 w-4 rotate-180" />
+                        Back to MAGJP
+                    </a>
+                </section>
+            </div>
         </main>
     </div>
 </body>

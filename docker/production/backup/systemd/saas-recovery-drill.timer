@@ -1,0 +1,11 @@
+[Unit]
+Description=Run SAAS point-in-time recovery drill monthly
+
+[Timer]
+OnCalendar=monthly
+Persistent=true
+RandomizedDelaySec=6h
+Unit=saas-recovery-drill.service
+
+[Install]
+WantedBy=timers.target

@@ -1,228 +1,607 @@
-<x-layouts.app>
-    <div class="h-[calc(100vh-8rem)] flex" x-data="posSystem()">
-        <!-- Product Search Panel -->
-        <div class="mr-4 flex w-2/3 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <!-- Search Bar -->
-            <div class="p-4 border-b border-slate-200">
-                <div class="relative">
-                    <input type="text" 
-                           x-model="searchQuery"
-                           placeholder="Search products by name or SKU..."
-                           class="form-control w-full px-4">
-                    <i class="fas fa-search absolute right-3 top-3 text-slate-400"></i>
-                </div>
-            </div>
-            
-            <!-- Products Grid -->
-            <div class="flex-1 overflow-auto p-4">
-                <div class="grid grid-cols-2 gap-4">
-                    <template x-for="product in filteredProducts" :key="product.id">
-                        <div class="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-green-400 hover:shadow-sm"
-                             @click="addToCart(product)">
-                            <div class="mb-2 flex h-20 items-center justify-center rounded-xl bg-slate-100">
-                                <i class="fas fa-box text-2xl text-slate-400"></i>
-                            </div>
-                            <h4 class="font-semibold text-slate-950 text-sm truncate" x-text="product.name"></h4>
-                            <p class="text-xs text-slate-500 mb-2" x-text="'SKU: ' + product.sku"></p>
-                            <div class="flex justify-between items-center">
-                                <p class="font-bold text-green-600" x-text="'₱' + product.price.toFixed(2)"></p>
-                                <p class="text-xs text-slate-500" x-text="product.stock + ' in stock'"></p>
-                            </div>
+<x-layouts.app title="New sale" mode="focus">
+    <div
+        x-data="posSystem({
+            products: {{ Illuminate\Support\Js::from($products ?? []) }},
+            initialCart: {{ Illuminate\Support\Js::from(old('cart_items', [])) }},
+            discount: {{ Illuminate\Support\Js::from(old('discount', '')) }},
+            paymentMethod: {{ Illuminate\Support\Js::from(old('payment_method', 'cash')) }},
+            amountPaid: {{ Illuminate\Support\Js::from(old('amount_paid', '')) }},
+            ownerKey: {{ Illuminate\Support\Js::from($offlineOwnerKey) }},
+            catalogUrl: {{ Illuminate\Support\Js::from(route('app.sales.offline-catalog')) }},
+            syncUrl: {{ Illuminate\Support\Js::from(route('app.sales.offline-sync')) }},
+        })"
+        data-offline-owner-key="{{ $offlineOwnerKey }}"
+    >
+        <section
+            class="surface-panel px-4 py-8 text-center lg:hidden"
+            aria-labelledby="pos-viewport-requirement"
+            :inert="queueOpen"
+        >
+            <h1 id="pos-viewport-requirement" class="text-app-headline text-ink">
+                POS requires desktop or tablet landscape
+            </h1>
+            <a href="{{ route('app.sales.index') }}" class="btn-secondary mt-6">
+                View sales history
+            </a>
+        </section>
+
+        <form
+            x-ref="checkoutForm"
+            method="POST"
+            action="{{ route('app.sales.store') }}"
+            class="hidden min-h-[32rem] gap-4 lg:grid lg:h-[calc(100dvh-6rem)] lg:grid-cols-[minmax(0,3fr)_minmax(22rem,2fr)]"
+            @submit="beforeSubmit($event)"
+            @invalid.capture="submitting = false"
+            :inert="queueOpen"
+        >
+            @csrf
+
+            <section
+                class="surface-panel flex min-h-0 flex-col overflow-hidden"
+                aria-labelledby="product-catalog-heading"
+            >
+                <header class="border-b border-divider px-5 py-4">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <h1 id="product-catalog-heading" class="text-app-headline text-ink">
+                                New sale
+                            </h1>
+                            <p class="mt-1 text-app-body-sm text-ink-muted">
+                                Search the catalog, then add products to the cart.
+                            </p>
                         </div>
-                    </template>
-                </div>
-                
-                <div x-show="filteredProducts.length === 0" class="text-center py-12 text-slate-500">
-                    <i class="fas fa-search text-3xl mb-2 block"></i>
-                    <p>No products found</p>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Cart Panel -->
-        <div class="flex w-1/3 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <!-- Cart Header -->
-            <div class="border-b border-green-100 bg-green-50 p-4">
-                <h2 class="font-bold text-slate-950">Shopping Cart</h2>
-                <p class="text-sm text-slate-500" x-text="cart.length + ' item(s)'"></p>
-            </div>
-            
-            <!-- Cart Items -->
-            <div class="flex-1 overflow-auto p-4 space-y-2">
-                <template x-for="(item, index) in cart" :key="index">
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                        <div class="flex justify-between mb-2">
-                            <p class="font-medium text-sm text-slate-950" x-text="item.name"></p>
-                            <button @click="removeFromCart(index)" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50 hover:text-red-800">
-                                <i class="fas fa-trash text-xs"></i>
+
+                        <a href="{{ route('app.sales.index') }}" class="btn-secondary shrink-0">
+                            Sales history
+                        </a>
+                    </div>
+
+                    <div class="offline-status-rail" aria-label="Offline POS status">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="status-badge" :class="connectivityClass">
+                                    <span x-show="syncing" x-cloak aria-hidden="true">
+                                        <x-lucide name="refresh-cw" class="h-4 w-4 animate-spin" />
+                                    </span>
+                                    <span x-show="! syncing && ! online" x-cloak aria-hidden="true">
+                                        <x-lucide name="wifi-off" class="h-4 w-4" />
+                                    </span>
+                                    <span x-show="! syncing && online" x-cloak aria-hidden="true">
+                                        <x-lucide name="wifi" class="h-4 w-4" />
+                                    </span>
+                                    <span x-text="connectivityLabel"></span>
+                                </span>
+
+                                <p class="text-app-body-sm text-ink-muted" x-text="formatCatalogSync()"></p>
+                            </div>
+
+                            <p
+                                x-show="syncMessage"
+                                x-cloak
+                                class="mt-2 text-app-body-sm text-ink"
+                                aria-live="polite"
+                                x-text="syncMessage"
+                            ></p>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2">
+                            <button
+                                x-show="online && canSyncHead"
+                                x-cloak
+                                type="button"
+                                class="btn-secondary px-3"
+                                :disabled="syncing"
+                                @click="syncQueue()"
+                            >
+                                <x-lucide name="refresh-cw" class="h-4 w-4" />
+                                <span x-text="syncing ? 'Syncing…' : 'Sync now'"></span>
+                            </button>
+
+                            <button
+                                x-ref="queueButton"
+                                type="button"
+                                class="btn-secondary px-3"
+                                @click="openQueue()"
+                                :aria-label="`Offline queue: ${pendingCount} pending, ${reviewCount} need review`"
+                            >
+                                <x-lucide name="database" class="h-4 w-4" />
+                                <span>
+                                    Queue
+                                    <span class="tabular-data" x-text="queueCount"></span>
+                                </span>
                             </button>
                         </div>
-                        <div class="flex items-center justify-between text-sm">
-                            <div class="flex items-center gap-2">
-                                <button @click="decrementQty(index)" class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">-</button>
-                                <input type="number" x-model.number="item.quantity" @change="updateCartTotals()"
-                                       class="form-control w-10 py-1 text-center">
-                                <button @click="incrementQty(index)" class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">+</button>
-                            </div>
-                            <p class="font-semibold text-slate-950" x-text="'₱' + (item.price * item.quantity).toFixed(2)"></p>
+                    </div>
+
+                    <div class="mt-4">
+                        <label for="product-search" class="form-label">Search products</label>
+                        <input
+                            id="product-search"
+                            x-ref="productSearch"
+                            x-model="searchQuery"
+                            type="search"
+                            class="form-control mt-2 w-full"
+                            placeholder="Product name or SKU"
+                            autocomplete="off"
+                        >
+                    </div>
+                </header>
+
+                <div class="min-h-0 flex-1 overflow-y-auto p-4">
+                    <x-form-errors
+                        title="The sale was not completed. Review these details:"
+                        :link-fields="false"
+                    />
+
+                    <div
+                        x-show="clientError"
+                        x-cloak
+                        x-ref="clientError"
+                        role="alert"
+                        tabindex="-1"
+                        class="alert alert-danger mb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                        x-text="clientError"
+                    ></div>
+
+                    <div
+                        x-show="queuedReference"
+                        x-cloak
+                        role="status"
+                        class="alert alert-success mb-4"
+                    >
+                        <p class="font-semibold">Cash sale saved on this device</p>
+                        <p class="mt-1">
+                            Keep this provisional reference until sync completes:
+                            <span class="font-semibold tabular-data" x-text="queuedReference"></span>
+                        </p>
+                    </div>
+
+                    <div
+                        x-show="catalogCartNotice"
+                        x-cloak
+                        role="alert"
+                        tabindex="-1"
+                        class="alert alert-warning mb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                        x-text="catalogCartNotice"
+                    ></div>
+
+                    <div
+                        x-show="filteredProducts.length > 0"
+                        class="grid grid-cols-2 gap-3 xl:grid-cols-3"
+                    >
+                        <template x-for="product in filteredProducts" :key="product.id">
+                            <button
+                                type="button"
+                                class="flex min-h-32 flex-col items-start rounded-surface border border-divider bg-surface p-4 text-left transition duration-state hover:border-control-boundary hover:bg-surface-subtle disabled:border-divider disabled:bg-surface-subtle disabled:text-disabled-ink"
+                                :disabled="!canAddProduct(product)"
+                                @click="addToCart(product)"
+                            >
+                                <span class="line-clamp-2 text-app-label text-ink" x-text="product.name"></span>
+                                <span
+                                    class="mt-1 max-w-full truncate text-app-body-sm text-ink-muted"
+                                    x-text="product.sku || 'No SKU'"
+                                ></span>
+                                <span class="mt-auto pt-4 text-app-title tabular-data text-ink" x-text="formatMoney(product.priceCents)"></span>
+                                <span
+                                    class="mt-1 text-app-body-sm"
+                                    :class="product.stock < 1 ? 'text-danger' : 'text-ink-muted'"
+                                    x-text="productAvailability(product)"
+                                ></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <div
+                        x-show="filteredProducts.length === 0"
+                        x-cloak
+                        class="empty-state"
+                    >
+                        <p class="empty-state-title">No matching products</p>
+                        <p class="empty-state-copy">Try a different product name or SKU.</p>
+                    </div>
+                </div>
+
+                <footer class="border-t border-divider px-5 py-3 text-app-body-sm text-ink-muted">
+                    Prices and stock are verified by the server when the sale completes or syncs.
+                </footer>
+            </section>
+
+            <section
+                class="surface-panel flex min-h-0 flex-col overflow-hidden"
+                aria-labelledby="checkout-heading"
+            >
+                <header class="border-b border-divider px-5 py-4">
+                    <div class="flex items-baseline justify-between gap-3">
+                        <h2 id="checkout-heading" class="section-heading">Cart and payment</h2>
+                        <p class="text-app-body-sm text-ink-muted" aria-live="polite">
+                            <span x-text="cart.length"></span>
+                            <span x-text="cart.length === 1 ? 'product' : 'products'"></span>
+                        </p>
+                    </div>
+                </header>
+
+                <div class="min-h-0 flex-1 overflow-y-auto">
+                    <div x-show="cart.length === 0" class="empty-state m-4">
+                        <p class="empty-state-title">Cart is empty</p>
+                        <p class="empty-state-copy">Choose a product to begin the sale.</p>
+                    </div>
+
+                    <div x-show="cart.length > 0" class="divide-y divide-divider">
+                        <template x-for="(item, index) in cart" :key="item.id">
+                            <article class="px-4 py-3">
+                                <input
+                                    type="hidden"
+                                    :name="`cart_items[${index}][id]`"
+                                    :value="item.id"
+                                >
+                                <input
+                                    type="hidden"
+                                    :name="`cart_items[${index}][quantity]`"
+                                    :value="item.quantity"
+                                >
+
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <h3 class="truncate text-app-label text-ink" x-text="item.name"></h3>
+                                        <p class="mt-1 text-app-body-sm text-ink-muted">
+                                            <span x-text="formatMoney(item.priceCents)"></span>
+                                            <span aria-hidden="true"> × </span>
+                                            <span x-text="item.quantity"></span>
+                                        </p>
+                                    </div>
+
+                                    <p
+                                        class="shrink-0 text-app-data tabular-data text-ink"
+                                        x-text="formatMoney(item.priceCents * item.quantity)"
+                                    ></p>
+                                </div>
+
+                                <div class="mt-3 flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            class="btn-icon border border-control-boundary"
+                                            :disabled="item.quantity <= 1"
+                                            :aria-label="`Decrease quantity of ${item.name}`"
+                                            @click="decrementQuantity(item.id)"
+                                        >
+                                            <span aria-hidden="true">−</span>
+                                        </button>
+
+                                        <label class="sr-only" :for="`cart-quantity-${item.id}`">
+                                            Quantity
+                                        </label>
+                                        <input
+                                            :id="`cart-quantity-${item.id}`"
+                                            type="number"
+                                            inputmode="numeric"
+                                            min="1"
+                                            :max="availableStock(item)"
+                                            :value="item.quantity"
+                                            class="form-control w-16 px-2 text-center tabular-data"
+                                            :aria-label="`Quantity of ${item.name}`"
+                                            @change="setQuantity(item.id, $event.target.value); $event.target.value = item.quantity"
+                                        >
+
+                                        <button
+                                            type="button"
+                                            class="btn-icon border border-control-boundary"
+                                            :disabled="item.quantity >= availableStock(item)"
+                                            :aria-label="`Increase quantity of ${item.name}`"
+                                            @click="incrementQuantity(item.id)"
+                                        >
+                                            <span aria-hidden="true">+</span>
+                                        </button>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        class="btn-ghost px-3 text-danger hover:bg-danger-soft"
+                                        :aria-label="`Remove ${item.name} from cart`"
+                                        @click="removeFromCart(item.id)"
+                                    >
+                                        Remove
+                                    </button>
+                                </div>
+                            </article>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="border-t border-divider bg-surface-subtle px-5 py-4">
+                    <dl class="space-y-2 text-app-body-sm">
+                        <div class="flex items-center justify-between gap-4">
+                            <dt class="text-ink-muted">Subtotal</dt>
+                            <dd class="text-app-data tabular-data text-ink" x-text="formatMoney(subtotalCents)"></dd>
                         </div>
+                        <div class="flex items-center justify-between gap-4">
+                            <dt class="text-ink-muted">VAT (12%)</dt>
+                            <dd class="text-app-data tabular-data text-ink" x-text="formatMoney(taxCents)"></dd>
+                        </div>
+                        <div class="flex items-center justify-between gap-4 border-t border-divider pt-2">
+                            <dt class="text-app-title text-ink">Total</dt>
+                            <dd class="text-app-headline tabular-data text-ink" x-text="formatMoney(totalCents)"></dd>
+                        </div>
+                    </dl>
+
+                    <div class="mt-4">
+                        <label for="discount" class="form-label">Discount</label>
+                        <input
+                            id="discount"
+                            x-ref="discount"
+                            x-model="discount"
+                            name="discount"
+                            type="number"
+                            inputmode="decimal"
+                            min="0"
+                            step="0.01"
+                            max="99999999.99"
+                            class="form-control mt-2 w-full tabular-data"
+                            placeholder="0.00"
+                            :aria-invalid="(discountInvalid || {{ $errors->has('discount') ? 'true' : 'false' }}).toString()"
+                            aria-describedby="discount-guidance discount-error"
+                            @input="clearClientError()"
+                        >
+                        <p id="discount-guidance" class="form-help">
+                            Enter 0 or leave blank when no discount applies. The discount cannot exceed the subtotal.
+                        </p>
+                        <p
+                            x-show="discount !== '' && discountInvalid"
+                            x-cloak
+                            id="discount-error"
+                            class="form-error"
+                        >
+                            Enter a valid discount that does not exceed the subtotal.
+                        </p>
+                        @error('discount')
+                            <p class="form-error">{{ $message }}</p>
+                        @enderror
                     </div>
-                </template>
-                
-                <div x-show="cart.length === 0" class="text-center py-12 text-slate-500">
-                    <i class="fas fa-shopping-cart text-3xl mb-2 block"></i>
-                    <p>Cart is empty</p>
+
+                    <fieldset class="mt-4">
+                        <legend class="form-label">Payment method</legend>
+                        <div class="mt-2 grid grid-cols-3 gap-2">
+                            @foreach (['cash' => 'Cash', 'gcash' => 'GCash', 'card' => 'Card'] as $value => $label)
+                                <div>
+                                    <input
+                                        id="payment-{{ $value }}"
+                                        x-model="paymentMethod"
+                                        name="payment_method"
+                                        type="radio"
+                                        value="{{ $value }}"
+                                        :disabled="! online && {{ $value !== 'cash' ? 'true' : 'false' }}"
+                                        class="peer sr-only"
+                                        @change="clearClientError()"
+                                    >
+                                    <label
+                                        for="payment-{{ $value }}"
+                                        class="flex min-h-control items-center justify-center rounded-control border border-control-boundary bg-surface px-2 text-app-label text-ink transition duration-state peer-checked:border-primary peer-checked:bg-primary-soft peer-disabled:cursor-not-allowed peer-disabled:border-divider peer-disabled:bg-disabled peer-disabled:text-disabled-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+                                    >
+                                        {{ $label }}
+                                    </label>
+                                </div>
+                            @endforeach
+                        </div>
+                        <p x-show="! online" x-cloak class="form-help">
+                            Offline checkout accepts Cash only. GCash and Card require a connection.
+                        </p>
+                        @error('payment_method')
+                            <p class="form-error">{{ $message }}</p>
+                        @enderror
+                    </fieldset>
+
+                    <div class="mt-4">
+                        <div x-show="paymentMethod === 'cash'">
+                            <label for="amount-paid" class="form-label">Amount paid</label>
+                            <input
+                                id="amount-paid"
+                                x-ref="amountPaid"
+                                x-model="amountPaid"
+                                :name="paymentMethod === 'cash' ? 'amount_paid' : null"
+                                :disabled="paymentMethod !== 'cash'"
+                                :required="paymentMethod === 'cash'"
+                                type="number"
+                                inputmode="decimal"
+                                min="0"
+                                max="99999999.99"
+                                step="0.01"
+                                class="form-control mt-2 w-full tabular-data"
+                                placeholder="0.00"
+                                :aria-invalid="({{ $errors->has('amount_paid') ? 'true' : 'false' }} || (amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents))).toString()"
+                                aria-describedby="amount-paid-guidance amount-paid-error"
+                                @input="clearClientError()"
+                            >
+                            <p id="amount-paid-guidance" class="form-help">
+                                Cash payment must cover the total.
+                            </p>
+                            <p
+                                x-show="amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents)"
+                                x-cloak
+                                id="amount-paid-error"
+                                class="form-error"
+                            >
+                                Enter a valid amount that covers the total.
+                            </p>
+                            <div
+                                x-show="parsedAmountPaidCents !== null && parsedAmountPaidCents >= totalCents"
+                                class="mt-2 flex items-center justify-between rounded-control bg-success-soft px-3 py-2 text-app-body-sm text-success"
+                            >
+                                <span>Change</span>
+                                <strong class="tabular-data" x-text="formatMoney(changeCents)"></strong>
+                            </div>
+                        </div>
+
+                        <input
+                            type="hidden"
+                            :name="paymentMethod === 'cash' ? null : 'amount_paid'"
+                            :disabled="paymentMethod === 'cash'"
+                            :value="amountPaidForSubmission"
+                        >
+
+                        <p x-show="paymentMethod !== 'cash'" class="alert alert-info">
+                            The verified sale total will be recorded as paid.
+                        </p>
+
+                        @error('amount_paid')
+                            <p class="form-error">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    @error('cart_items')
+                        <p class="form-error mt-4">{{ $message }}</p>
+                    @enderror
+
+                    <div class="mt-4 grid grid-cols-2 gap-3">
+                        <button
+                            type="button"
+                            class="btn-secondary"
+                            :disabled="cart.length === 0 || submitting"
+                            @click="clearCart()"
+                        >
+                            Clear cart
+                        </button>
+                        <button
+                            type="button"
+                            class="btn-primary"
+                            :disabled="cart.length === 0 || submitting"
+                            @click="$refs.checkoutForm.requestSubmit()"
+                            x-text="submitting ? (online ? 'Completing…' : 'Saving…') : (online ? 'Complete sale' : 'Save offline sale')"
+                        ></button>
+                    </div>
                 </div>
-            </div>
-            
-            <!-- Cart Totals & Payment -->
-            <div class="p-4 border-t border-slate-200 space-y-3 bg-slate-50">
-                <!-- Totals -->
-                <div class="space-y-2 text-sm">
-                    <div class="flex justify-between">
-                        <span class="text-slate-500">Subtotal:</span>
-                        <span class="font-semibold text-slate-950" x-text="'₱' + subtotal.toFixed(2)"></span>
+            </section>
+        </form>
+
+        <div
+            x-show="queueOpen"
+            x-cloak
+            class="fixed inset-0 z-modal flex items-center justify-center p-4"
+            @keydown.escape.window="if (queueOpen) { $event.preventDefault(); closeQueue(); }"
+        >
+            <button
+                type="button"
+                class="absolute inset-0 bg-slate-950/60"
+                aria-label="Close offline queue"
+                @click="closeQueue()"
+            ></button>
+
+            <section
+                x-trap.noscroll="queueOpen"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="offline-queue-title"
+                aria-describedby="offline-queue-description"
+                class="relative z-modal flex max-h-[min(44rem,calc(100dvh-2rem))] w-full max-w-2xl flex-col overflow-hidden rounded-overlay bg-surface shadow-overlay"
+            >
+                <header class="flex items-start justify-between gap-4 border-b border-divider px-5 py-4">
+                    <div>
+                        <h2 id="offline-queue-title" class="text-app-title text-ink">Offline sale queue</h2>
+                        <p id="offline-queue-description" class="mt-1 text-app-body-sm text-ink-muted">
+                            Sales sync in order. Log out stays blocked until every entry is synced or removed.
+                        </p>
                     </div>
-                    
-                    <div class="flex items-center gap-2">
-                        <span class="text-slate-500">Discount:</span>
-                        <input type="number" x-model.number="discount" @change="updateCartTotals()"
-                               class="form-control w-24 py-1">
-                        <span class="text-sm text-slate-500">₱</span>
-                    </div>
-                    
-                    <div class="flex justify-between">
-                        <span class="text-slate-500">Tax (12%):</span>
-                        <span class="font-semibold text-slate-950" x-text="'₱' + tax.toFixed(2)"></span>
-                    </div>
-                    
-                    <div class="flex justify-between text-base pt-2 border-t border-slate-300">
-                        <span class="font-bold text-slate-950">Total:</span>
-                        <span class="font-bold text-green-600 text-lg" x-text="'₱' + total.toFixed(2)"></span>
-                    </div>
-                </div>
-                
-                <!-- Payment Method -->
-                <x-select name="payment_method" x-model="paymentMethod" @change="updateCartTotals()"
-                          :options="['cash' => 'Cash', 'gcash' => 'GCash', 'card' => 'Card']" 
-                />
-                
-                <!-- Change Calculation (for cash only) -->
-                <div x-show="paymentMethod === 'cash'" class="space-y-2">
-                    <input type="number" x-model.number="amountPaid" @change="updateCartTotals()"
-                           placeholder="Amount paid" class="form-control w-full">
-                    <div x-show="amountPaid > 0" class="rounded-xl bg-green-50 p-2 text-sm text-green-800">
-                        <p class="text-slate-500">Change:</p>
-                        <p class="font-bold text-green-600 text-lg" x-text="'₱' + change.toFixed(2)"></p>
-                    </div>
-                </div>
-                
-                <!-- Action Buttons -->
-                <div class="flex gap-2 pt-2">
-                    <button @click="clearCart()" class="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
-                        Clear
+
+                    <button
+                        x-ref="queueClose"
+                        type="button"
+                        class="btn-icon shrink-0"
+                        aria-label="Close offline queue"
+                        @click="closeQueue()"
+                    >
+                        <x-lucide name="x" class="h-5 w-5" />
                     </button>
-                    <button @click="completeSale()" :disabled="cart.length === 0" 
-                            class="flex-1 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">
-                        Complete Sale
-                    </button>
+                </header>
+
+                <div class="min-h-0 flex-1 overflow-y-auto">
+                    <div x-show="queueCount === 0" class="empty-state m-5">
+                        <x-lucide name="circle-check" class="mx-auto h-8 w-8 text-success" />
+                        <p class="empty-state-title mt-3">Queue is clear</p>
+                        <p class="empty-state-copy">No offline sales are waiting for sync or review.</p>
+                    </div>
+
+                    <div x-show="queueCount > 0" class="divide-y divide-divider">
+                        <template x-for="operation in outbox" :key="operation.client_operation_id">
+                            <article class="px-5 py-4">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-app-label text-ink">
+                                            Sale <span class="tabular-data" x-text="shortReference(operation)"></span>
+                                        </h3>
+                                        <p class="mt-1 text-app-body-sm text-ink-muted" x-text="formatQueuedAt(operation.created_at_local)"></p>
+                                    </div>
+
+                                    <span
+                                        class="status-badge"
+                                        :class="['pending', 'synced-awaiting-catalog'].includes(operation.state) ? 'status-warning' : 'status-danger'"
+                                        x-text="operation.state === 'pending' ? 'Pending sync' : (operation.state === 'synced-awaiting-catalog' ? 'Refreshing catalog' : (operation.state === 'blocked' ? 'Blocked' : 'Needs review'))"
+                                    ></span>
+                                </div>
+
+                                <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-app-body-sm">
+                                    <div class="flex gap-2">
+                                        <dt class="text-ink-muted">Items</dt>
+                                        <dd class="tabular-data text-ink" x-text="queuedItemCount(operation)"></dd>
+                                    </div>
+                                    <div class="flex gap-2">
+                                        <dt class="text-ink-muted">Cash received</dt>
+                                        <dd class="tabular-data text-ink" x-text="queuedAmount(operation)"></dd>
+                                    </div>
+                                </dl>
+
+                                <div
+                                    x-show="operation.last_error"
+                                    class="alert mt-3"
+                                    :class="operation.state === 'pending' ? 'alert-warning' : 'alert-danger'"
+                                >
+                                    <p x-text="operation.last_error"></p>
+                                    <ul x-show="operation.conflicts?.length" class="mt-2 list-disc space-y-1 pl-5">
+                                        <template x-for="conflict in operation.conflicts" :key="`${conflict.type}-${conflict.product_id}`">
+                                            <li x-text="conflictMessage(conflict)"></li>
+                                        </template>
+                                    </ul>
+                                </div>
+
+                                <div class="mt-4 flex flex-wrap justify-end gap-2">
+                                    <button
+                                        x-show="online && canRetryOperation(operation)"
+                                        x-cloak
+                                        type="button"
+                                        class="btn-secondary px-3"
+                                        :disabled="syncing"
+                                        @click="retryQueuedSale(operation)"
+                                    >
+                                        <span x-text="operation.state === 'synced-awaiting-catalog' ? 'Refresh catalog' : 'Retry sync'"></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="btn-ghost px-3 text-danger hover:bg-danger-soft"
+                                        :disabled="syncing"
+                                        @click="discardQueuedSale(operation)"
+                                    >
+                                        Remove from queue
+                                    </button>
+                                </div>
+                            </article>
+                        </template>
+                    </div>
                 </div>
-            </div>
+
+                <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-divider bg-surface-subtle px-5 py-4">
+                    <p class="text-app-body-sm text-ink-muted">
+                        <span class="tabular-data" x-text="pendingCount"></span> pending ·
+                        <span class="tabular-data" x-text="reviewCount"></span> need review
+                    </p>
+                    <button
+                        x-show="online && canSyncHead"
+                        x-cloak
+                        type="button"
+                        class="btn-primary"
+                        :disabled="syncing"
+                        @click="syncQueue()"
+                        x-text="syncing ? 'Syncing…' : 'Sync pending sales'"
+                    ></button>
+                </footer>
+            </section>
         </div>
     </div>
-    
-    <script>
-        function posSystem() {
-            return {
-                products: @json($products ?? []),
-                searchQuery: '',
-                cart: [],
-                subtotal: 0,
-                tax: 0,
-                discount: 0,
-                total: 0,
-                paymentMethod: 'cash',
-                amountPaid: 0,
-                change: 0,
-                
-                get filteredProducts() {
-                    if (!this.searchQuery) return this.products;
-                    return this.products.filter(p => 
-                        p.name.toLowerCase().includes(this.searchQuery.toLowerCase()) ||
-                        p.sku.toLowerCase().includes(this.searchQuery.toLowerCase())
-                    );
-                },
-                
-                addToCart(product) {
-                    if (product.stock <= 0) {
-                        alert('Out of stock');
-                        return;
-                    }
-                    
-                    const existing = this.cart.find(item => item.id === product.id);
-                    if (existing) {
-                        existing.quantity++;
-                    } else {
-                        this.cart.push({...product, quantity: 1});
-                    }
-                    this.updateCartTotals();
-                },
-                
-                removeFromCart(index) {
-                    this.cart.splice(index, 1);
-                    this.updateCartTotals();
-                },
-                
-                incrementQty(index) {
-                    this.cart[index].quantity++;
-                    this.updateCartTotals();
-                },
-                
-                decrementQty(index) {
-                    if (this.cart[index].quantity > 1) {
-                        this.cart[index].quantity--;
-                        this.updateCartTotals();
-                    }
-                },
-                
-                updateCartTotals() {
-                    this.subtotal = this.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-                    this.tax = (this.subtotal - this.discount) * 0.12;
-                    this.total = this.subtotal - this.discount + this.tax;
-                    this.change = Math.max(0, this.amountPaid - this.total);
-                },
-                
-                clearCart() {
-                    if (confirm('Clear cart?')) {
-                        this.cart = [];
-                        this.updateCartTotals();
-                        this.amountPaid = 0;
-                    }
-                },
-                
-                completeSale() {
-                    if (this.paymentMethod === 'cash' && this.amountPaid < this.total) {
-                        alert('Insufficient payment');
-                        return;
-                    }
-                    
-                    // Create sale form and submit
-                    const form = document.createElement('form');
-                    form.method = 'POST';
-                    form.action = '{{ route("app.sales.store") }}';
-                    
-                    form.innerHTML = `
-                        @csrf
-                        <input type="hidden" name="discount" value="${this.discount}">
-                        <input type="hidden" name="payment_method" value="${this.paymentMethod}">
-                        <input type="hidden" name="amount_paid" value="${this.amountPaid}">
-                        <input type="hidden" name="cart_items" value="${JSON.stringify(this.cart)}">
-                    `;
-                    
-                    document.body.appendChild(form);
-                    form.submit();
-                }
-            }
-        }
-    </script>
 </x-layouts.app>

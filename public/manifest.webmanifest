@@ -1,0 +1,21 @@
+{
+    "id": "/sales/create",
+    "name": "MAGJP Offline POS",
+    "short_name": "MAGJP POS",
+    "description": "Cashier continuity for MAGJP tenant workspaces.",
+    "start_url": "/sales/create",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "landscape",
+    "background_color": "#F8FAFC",
+    "theme_color": "#047857",
+    "categories": ["business", "productivity"],
+    "icons": [
+        {
+            "src": "/icons/magjp.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ]
+}

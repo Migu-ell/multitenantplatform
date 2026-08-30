@@ -1,0 +1,11 @@
+[Unit]
+Description=SAAS MySQL closed-binlog archive
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/srv/saas/app
+EnvironmentFile=/etc/saas/backup.env
+ExecStart=/usr/bin/flock -n /run/lock/saas-binlog-archive.lock /usr/bin/docker compose -f compose.production.yaml --profile backup run --rm binlog-archive

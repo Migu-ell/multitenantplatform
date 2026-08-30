@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Tenancy\SafeMySqlDatabaseManager;
+use Database\Seeders\TenantDatabaseSeeder;
 use Stancl\Tenancy\Bootstrappers\CacheTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\FilesystemTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 use Stancl\Tenancy\Database\Models\Domain;
 use Stancl\Tenancy\Database\Models\Tenant;
-use Stancl\Tenancy\TenantDatabaseManagers\MySQLDatabaseManager;
+use Stancl\Tenancy\Features\ViteBundler;
 use Stancl\Tenancy\TenantDatabaseManagers\PostgreSQLDatabaseManager;
 use Stancl\Tenancy\TenantDatabaseManagers\SQLiteDatabaseManager;
 use Stancl\Tenancy\UUIDGenerator;
@@ -18,6 +20,29 @@ return [
     'id_generator' => UUIDGenerator::class,
 
     'domain_model' => Domain::class,
+
+    'destructive_tests_allowed' => env('DESTRUCTIVE_TENANCY_TESTS_ALLOWED', false),
+
+    // MySQL account host for generated tenant runtime users. Production must
+    // use an exact address or fixed Docker bridge netmask; '%' is testing-only.
+    'runtime_account_host' => env('TENANT_RUNTIME_ACCOUNT_HOST'),
+    'runtime_account_min_prefix_length' => (int) env('TENANT_RUNTIME_ACCOUNT_MIN_PREFIX_LENGTH', 16),
+    'runtime_account_require_ssl' => env('TENANT_RUNTIME_ACCOUNT_REQUIRE_SSL', true),
+
+    'provisioning_lock_timeout' => (int) env('TENANT_PROVISIONING_LOCK_TIMEOUT', 10),
+    'provisioning_lease_seconds' => (int) env('TENANT_PROVISIONING_LEASE_SECONDS', 930),
+    'legacy_copy_source_connection' => 'legacy_copy_source',
+    'legacy_copy_barrier_timeout' => (int) env('LEGACY_COPY_BARRIER_TIMEOUT', 10),
+    'cutover_evidence' => [
+        'current_key_id' => env('TENANT_CUTOVER_EVIDENCE_CURRENT_KEY_ID'),
+        'current_key' => env('TENANT_CUTOVER_EVIDENCE_CURRENT_KEY'),
+        'previous_key_id' => env('TENANT_CUTOVER_EVIDENCE_PREVIOUS_KEY_ID'),
+        'previous_key' => env('TENANT_CUTOVER_EVIDENCE_PREVIOUS_KEY'),
+        'retained_keys' => json_decode(
+            (string) env('TENANT_CUTOVER_EVIDENCE_RETAINED_KEYS', '{}'),
+            true,
+        ),
+    ],
 
     /**
      * The list of domains hosting your central app.
@@ -67,8 +92,8 @@ return [
          */
         'managers' => [
             'sqlite' => SQLiteDatabaseManager::class,
-            'mysql' => MySQLDatabaseManager::class,
-            'mariadb' => MySQLDatabaseManager::class,
+            'mysql' => SafeMySqlDatabaseManager::class,
+            'mariadb' => SafeMySqlDatabaseManager::class,
             'pgsql' => PostgreSQLDatabaseManager::class,
 
         /**
@@ -177,7 +202,7 @@ return [
         // Stancl\Tenancy\Features\UniversalRoutes::class,
         // Stancl\Tenancy\Features\TenantConfig::class, // https://tenancyforlaravel.com/docs/v3/features/tenant-config
         // Stancl\Tenancy\Features\CrossDomainRedirect::class, // https://tenancyforlaravel.com/docs/v3/features/cross-domain-redirect
-        // Stancl\Tenancy\Features\ViteBundler::class,
+        ViteBundler::class,
     ],
 
     /**
@@ -187,7 +212,9 @@ return [
      * enabled. But it may be useful to disable them if you use external
      * storage (e.g. S3 / Dropbox) or have a custom asset controller.
      */
-    'routes' => true,
+    // Register tenant assets in App\Providers\TenancyServiceProvider so the
+    // central eligibility gate always runs before tenant initialization.
+    'routes' => false,
 
     /**
      * Parameters used by the tenants:migrate command.
@@ -202,7 +229,7 @@ return [
      * Parameters used by the tenants:seed command.
      */
     'seeder_parameters' => [
-        '--class' => 'DatabaseSeeder', // root seeder class
+        '--class' => TenantDatabaseSeeder::class,
         // '--force' => true, // This needs to be true to seed tenant databases in production
     ],
 ];

@@ -7,7 +7,6 @@ use App\Models\Sale;
 use App\Models\User;
 use Database\Seeders\DemoSalesSeeder;
 use Database\Seeders\InitialDataSeeder;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -15,12 +14,13 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 
-uses(DatabaseMigrations::class);
-
 test('provisioning creates and migrates an isolated database with one shop admin', function (): void {
     [$tenant, $admin] = provisionTestTenant('provisioning', 'provisioning.test');
 
-    expect($tenant->database()->manager()->databaseExists($tenant->database()->getName()))->toBeTrue();
+    $manager = $tenant->database()->manager();
+    $manager->setConnection('tenant_provisioner');
+
+    expect($manager->databaseExists($tenant->database()->getName()))->toBeTrue();
 
     initializeTestTenant($tenant);
 

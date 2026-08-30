@@ -1,0 +1,406 @@
+<?php
+
+use App\Enums\InventoryImportBatchStatus;
+use App\Jobs\CommitInventoryImport;
+use App\Models\InventoryImportBatch;
+use App\Models\Product;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+
+test('inventory import routes require authentication and a shop administrator', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('access'), importWizardDomain('access'));
+    initializeTestTenant($tenant);
+    $cashier = User::query()->create([
+        'name' => 'Test Cashier',
+        'email' => 'cashier@access.test',
+        'password' => 'password',
+        'role' => 'cashier',
+        'is_active' => true,
+    ]);
+    tenancy()->end();
+
+    $this->get(importWizardUrl($tenant, '/import'))->assertRedirect('/login');
+
+    $this->actingAs($cashier, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, '/import'))
+        ->assertForbidden();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, '/import'))
+        ->assertOk()
+        ->assertSeeText('Import inventory')
+        ->assertSeeText('Download CSV template');
+});
+
+test('inventory import source routes retain their read and write throttles', function (): void {
+    foreach ([
+        'app.products.import.mapping',
+        'app.products.import.show',
+        'app.products.import.status',
+        'app.products.import.report',
+    ] as $name) {
+        expect(Route::getRoutes()->getByName($name)?->gatherMiddleware())
+            ->toContain('throttle:import-reads');
+    }
+
+    foreach (['app.products.import.prepare', 'app.products.import.confirm'] as $name) {
+        expect(Route::getRoutes()->getByName($name)?->gatherMiddleware())
+            ->toContain('throttle:imports');
+    }
+});
+
+test('csv upload and mapping create a private ready preview without product writes', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('preview'), importWizardDomain('preview'));
+    tenancy()->end();
+
+    $upload = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, '/import'), [
+            'upload_token' => (string) Str::uuid(),
+            'inventory_file' => UploadedFile::fake()->createWithContent(
+                'shop-items.csv',
+                importWizardCsv(),
+            ),
+        ]);
+
+    initializeTestTenant($tenant);
+    $batch = InventoryImportBatch::query()->sole();
+    expect($batch->status)->toBe(InventoryImportBatchStatus::Uploaded)
+        ->and(Product::query()->count())->toBe(0)
+        ->and($batch->source_path)->toStartWith('inventory-imports/')
+        ->and($batch->source_path)->not->toContain('shop-items');
+    tenancy()->end();
+
+    $upload->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}/mapping"));
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, "/import/{$batch->id}/mapping"))
+        ->assertOk()
+        ->assertSeeText('Source column mapping')
+        ->assertSeeText('Item Code')
+        ->assertDontSee('Widget alpha');
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/prepare"), [
+            'batch_version' => $batch->version,
+            'mapping' => importWizardMapping(),
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenant);
+    $prepared = $batch->fresh();
+    expect($prepared->status)->toBe(InventoryImportBatchStatus::Ready)
+        ->and($prepared->valid_rows)->toBe(2)
+        ->and(Product::query()->count())->toBe(0);
+    $stagedHash = $prepared->staged_sha256;
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/prepare"), [
+            'batch_version' => 0,
+            'mapping' => importWizardMapping(),
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenant);
+    expect($batch->fresh()->status)->toBe(InventoryImportBatchStatus::Ready)
+        ->and($batch->fresh()->staged_sha256)->toBe($stagedHash)
+        ->and(Product::query()->count())->toBe(0);
+});
+
+test('mapping validation requires unique required source columns', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('mapping'), importWizardDomain('mapping'));
+    $batch = importWizardUploadedCsv($tenant, $admin);
+
+    $response = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->from(importWizardUrl($tenant, "/import/{$batch->id}/mapping"))
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/prepare"), [
+            'batch_version' => $batch->version,
+            'mapping' => [
+                'sku' => 'Item Code',
+                'name' => 'Item Code',
+                'price' => 'Retail Price',
+            ],
+        ]);
+
+    $response->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}/mapping"))
+        ->assertSessionHasErrors('mapping');
+
+    initializeTestTenant($tenant);
+    expect($batch->fresh()->status)->toBe(InventoryImportBatchStatus::Uploaded)
+        ->and(Product::query()->count())->toBe(0);
+});
+
+test('confirmation supports explicit duplicate behavior and replay without changing existing stock', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('confirm'), importWizardDomain('confirm'));
+    initializeTestTenant($tenant);
+    Product::query()->create([
+        'sku' => 'ITEM-001',
+        'name' => 'Existing item',
+        'price' => '25.00',
+        'cost' => '10.00',
+        'stock' => 44,
+        'low_stock_threshold' => 3,
+        'alt_factor' => '1.00',
+        'is_active' => true,
+    ]);
+    tenancy()->end();
+    $batch = importWizardPreparedCsv($tenant, $admin);
+    $confirmationToken = (string) Str::uuid();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, "/import/{$batch->id}"))
+        ->assertOk()
+        ->assertSeeText('Existing SKUs')
+        ->assertSeeText('existing stock is never overwritten');
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/confirm"), [
+            'batch_version' => $batch->version,
+            'confirmation_token' => $confirmationToken,
+            'duplicate_strategy' => 'update',
+            'confirm_import' => '1',
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenant);
+    $batch->refresh();
+    expect($batch->fresh()->status)->toBe(InventoryImportBatchStatus::Completed)
+        ->and(Product::query()->where('sku', 'ITEM-001')->sole()->stock)->toBe(44)
+        ->and(Product::query()->where('sku', 'ITEM-001')->sole()->name)->toBe('Widget alpha')
+        ->and(Product::query()->count())->toBe(2);
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/confirm"), [
+            'batch_version' => $batch->version,
+            'confirmation_token' => $confirmationToken,
+            'duplicate_strategy' => 'update',
+            'confirm_import' => '1',
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenant);
+    expect(Product::query()->count())->toBe(2);
+});
+
+test('large confirmations queue an encrypted batch and expose only safe status fields', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('queue'), importWizardDomain('queue'));
+    $batch = importWizardPreparedCsv($tenant, $admin);
+    Queue::fake();
+    config()->set('imports.inventory.queue.threshold_rows', 1);
+    $confirmationToken = (string) Str::uuid();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/confirm"), [
+            'batch_version' => $batch->version,
+            'confirmation_token' => $confirmationToken,
+            'duplicate_strategy' => 'fail',
+            'confirm_import' => '1',
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"))
+        ->assertSessionHas('success');
+
+    Queue::assertPushed(CommitInventoryImport::class, 1);
+    initializeTestTenant($tenant);
+    expect($batch->fresh()->queued_at)->not->toBeNull()
+        ->and(Product::query()->count())->toBe(0);
+    tenancy()->end();
+
+    $response = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->getJson(importWizardUrl($tenant, "/import/{$batch->id}/status"))
+        ->assertOk()
+        ->assertJsonPath('data.queued', true)
+        ->assertJsonMissingPath('data.source_path')
+        ->assertJsonMissingPath('data.source_sha256')
+        ->assertJsonMissingPath('data.original_filename')
+        ->assertJsonMissingPath('data.mapping');
+
+    expect($response->getContent())->not->toContain('Widget alpha');
+});
+
+test('a batch route cannot bind through another tenant database', function (): void {
+    [$tenantA, $adminA] = provisionTestTenant(importWizardTenantId('tenant-a'), importWizardDomain('tenant-a'));
+    [$tenantB, $adminB] = provisionTestTenant(importWizardTenantId('tenant-b'), importWizardDomain('tenant-b'));
+    $batch = importWizardUploadedCsv($tenantA, $adminA);
+
+    $this->actingAs($adminB, 'web')
+        ->withSession(['tenant_context_id' => $tenantB->id])
+        ->get(importWizardUrl($tenantB, "/import/{$batch->id}"))
+        ->assertNotFound();
+});
+
+test('invalid upload content is rejected and the template is downloadable', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('file'), importWizardDomain('file'));
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, '/import'), [
+            'upload_token' => (string) Str::uuid(),
+            'inventory_file' => UploadedFile::fake()->create('inventory.csv', 10, 'image/png'),
+        ])
+        ->assertSessionHasErrors('inventory_file');
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, '/import/template'))
+        ->assertOk()
+        ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+        ->assertDownload('magjp-inventory-template.csv');
+});
+
+test('strict CESSNET uploads use read-only mapping and ignore unrelated records', function (): void {
+    [$tenant, $admin] = provisionTestTenant(importWizardTenantId('cessnet'), importWizardDomain('cessnet'));
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, '/import'), [
+            'upload_token' => (string) Str::uuid(),
+            'inventory_file' => UploadedFile::fake()->createWithContent('cessnet.sql', importWizardCessnetFixture()),
+        ])
+        ->assertRedirect();
+
+    initializeTestTenant($tenant);
+    $batch = InventoryImportBatch::query()->sole();
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get(importWizardUrl($tenant, "/import/{$batch->id}/mapping"))
+        ->assertOk()
+        ->assertSeeText('Verified CESSNET mapping')
+        ->assertSeeText('Users, customers, sales, repairs');
+
+    $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/prepare"), [
+            'batch_version' => $batch->version,
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenant);
+    expect($batch->fresh()->status)->toBe(InventoryImportBatchStatus::Ready)
+        ->and(Product::query()->count())->toBe(0);
+});
+
+function importWizardUploadedCsv($tenant, User $admin): InventoryImportBatch
+{
+    tenancy()->end();
+    test()->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, '/import'), [
+            'upload_token' => (string) Str::uuid(),
+            'inventory_file' => UploadedFile::fake()->createWithContent('inventory.csv', importWizardCsv()),
+        ])
+        ->assertRedirect();
+
+    initializeTestTenant($tenant);
+    $batch = InventoryImportBatch::query()->sole();
+    tenancy()->end();
+
+    return $batch;
+}
+
+function importWizardPreparedCsv($tenant, User $admin): InventoryImportBatch
+{
+    $batch = importWizardUploadedCsv($tenant, $admin);
+    test()->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->post(importWizardUrl($tenant, "/import/{$batch->id}/prepare"), [
+            'batch_version' => $batch->version,
+            'mapping' => importWizardMapping(),
+        ])
+        ->assertRedirect(importWizardUrl($tenant, "/import/{$batch->id}"));
+    initializeTestTenant($tenant);
+    $batch->refresh();
+    tenancy()->end();
+
+    return $batch;
+}
+
+function importWizardCsv(): string
+{
+    return <<<'CSV'
+Item Code,Description,Retail Price,Group,Cost,QOH
+ITEM-001,Widget alpha,49.50,General,30.00,5
+ITEM-002,Widget beta,79.00,General,50.00,3
+CSV;
+}
+
+function importWizardCessnetFixture(): string
+{
+    return <<<'SQL'
+BEGIN TRANSACTION;
+CREATE TABLE IF NOT EXISTS "categories" (
+    "id" INTEGER,
+    "name" TEXT NOT NULL UNIQUE,
+    PRIMARY KEY("id" AUTOINCREMENT)
+);
+CREATE TABLE IF NOT EXISTS "products" (
+    "id" INTEGER,
+    "sku" TEXT UNIQUE,
+    "name" TEXT,
+    "price" REAL,
+    "stock" INTEGER,
+    "created_at" TEXT DEFAULT CURRENT_TIMESTAMP,
+    "category" TEXT,
+    "uom" TEXT,
+    "alt_uom" TEXT DEFAULT NULL,
+    "alt_factor" REAL DEFAULT 1,
+    "alt_price" REAL DEFAULT NULL,
+    "cost" REAL DEFAULT 0,
+    "critical_stock" REAL DEFAULT 10,
+    PRIMARY KEY("id" AUTOINCREMENT)
+);
+INSERT INTO "categories" VALUES (1,'General');
+INSERT INTO "products" VALUES (1,'LEGACY-1','Legacy item',99.00,4,'2026-08-01 08:00:00','General','piece',NULL,1.0,NULL,70.00,2.0);
+INSERT INTO "users" VALUES (99,'Ignored user');
+INSERT INTO "sales" VALUES (99,999.00);
+COMMIT;
+SQL;
+}
+
+/** @return array<string, string> */
+function importWizardMapping(): array
+{
+    return [
+        'sku' => 'Item Code',
+        'name' => 'Description',
+        'price' => 'Retail Price',
+        'category' => 'Group',
+        'cost' => 'Cost',
+        'opening_stock' => 'QOH',
+    ];
+}
+
+function importWizardTenantId(string $suffix): string
+{
+    return 'iw_'.Str::slug($suffix, '_').'_'.Str::lower(Str::random(5));
+}
+
+function importWizardDomain(string $suffix): string
+{
+    return 'iw-'.Str::slug($suffix).'-'.Str::lower(Str::random(5)).'.test';
+}
+
+function importWizardUrl($tenant, string $path): string
+{
+    return 'http://'.$tenant->domains->first()->domain.$path;
+}

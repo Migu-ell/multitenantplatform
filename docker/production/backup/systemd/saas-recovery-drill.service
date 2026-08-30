@@ -1,0 +1,14 @@
+[Unit]
+Description=SAAS isolated point-in-time recovery drill
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/srv/saas/app
+EnvironmentFile=/etc/saas/backup.env
+ExecStart=/usr/bin/flock -n /run/lock/saas-recovery-drill.lock /srv/saas/app/docker/production/backup/run-recovery-drill.sh
+TimeoutStartSec=6h
+StandardOutput=journal
+StandardError=journal

@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use App\Actions\Tenancy\AssessTenantRuntimeReadiness;
+use App\Tenancy\CanonicalTenantDatabaseConfig;
 use DomainException;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDomains;
 use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
+use Stancl\Tenancy\DatabaseConfig;
 
 class Tenant extends BaseTenant implements TenantWithDatabase
 {
@@ -36,6 +41,20 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         'provisioning_failed_at' => 'datetime',
     ];
 
+    protected $hidden = [
+        'data',
+        'tenancy_db_connection',
+        'tenancy_db_name',
+        'tenancy_db_host',
+        'tenancy_db_port',
+        'tenancy_db_username',
+        'tenancy_db_password',
+        'tenancy_db_socket',
+        'tenancy_db_charset',
+        'tenancy_db_collation',
+        'tenancy_db_url',
+    ];
+
     protected static function booted(): void
     {
         static::updating(function (Tenant $tenant): void {
@@ -57,10 +76,16 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'business_address',
             'username',
             'requested_status',
+            'current_provisioning_attempt_id',
             'provisioning_error',
             'provisioning_failed_at',
             'provisioned_at',
         ];
+    }
+
+    public function database(): DatabaseConfig
+    {
+        return app(CanonicalTenantDatabaseConfig::class, ['tenant' => $this]);
     }
 
     public function dataCopy(): HasOne
@@ -68,21 +93,29 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         return $this->hasOne(TenantDataCopy::class);
     }
 
+    public function provisioningAttempts(): HasMany
+    {
+        return $this->hasMany(TenantProvisioningAttempt::class);
+    }
+
+    public function currentProvisioningAttempt(): BelongsTo
+    {
+        return $this->belongsTo(TenantProvisioningAttempt::class, 'current_provisioning_attempt_id');
+    }
+
+    public function runtimeDatabaseCredential(): HasOne
+    {
+        return $this->hasOne(TenantDatabaseCredential::class);
+    }
+
+    public function schemaDeployment(): HasOne
+    {
+        return $this->hasOne(TenantSchemaDeployment::class);
+    }
+
     public function isReadyForActivation(): bool
     {
-        if ($this->provisioned_at !== null) {
-            return true;
-        }
-
-        $copy = $this->dataCopy()->first();
-
-        return $copy !== null
-            && $copy->status === 'completed'
-            && $copy->verified_at !== null
-            && $copy->completed_at !== null
-            && $copy->source_counts === $copy->target_counts
-            && $copy->source_checksums === $copy->target_checksums
-            && hash_equals($this->database()->getName(), (string) $copy->target_database);
+        return app(AssessTenantRuntimeReadiness::class)->canActivate($this);
     }
 
     public function activate(): void

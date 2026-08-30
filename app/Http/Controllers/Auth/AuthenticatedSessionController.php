@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -43,17 +44,34 @@ class AuthenticatedSessionController extends Controller
     /**
      * Destroy an authenticated session.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request): JsonResponse|RedirectResponse
     {
         $redirectTo = route('landing');
+        $guard = $this->guardName($request);
 
-        Auth::guard($this->guardName($request))->logout();
+        Auth::guard($guard)->logout();
 
         $request->session()->invalidate();
 
         $request->session()->regenerateToken();
 
-        return redirect()->to($redirectTo);
+        if ($guard === 'web' && (
+            $request->expectsJson()
+            || $request->header('X-MAGJP-PWA-Logout') === '1'
+        )) {
+            return response()
+                ->json(['redirect_to' => $redirectTo])
+                ->header('Cache-Control', 'no-store')
+                ->header('Clear-Site-Data', '"cache", "storage"');
+        }
+
+        $response = redirect()->to($redirectTo);
+
+        if ($guard === 'web') {
+            $response->headers->set('Clear-Site-Data', '"cache", "storage"');
+        }
+
+        return $response;
     }
 
     private function guardName(Request $request): string

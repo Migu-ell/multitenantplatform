@@ -1,43 +1,116 @@
-<x-layouts.app>
-    <div class="max-w-3xl mx-auto">
-        <div class="mb-8">
-            <a href="{{ route('app.products.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
-                <i class="fas fa-arrow-left"></i> Back to Products
+<x-layouts.app title="Import inventory">
+    <div class="page-shell import-workspace">
+        <header class="import-page-header">
+            <div>
+                <a href="{{ route('app.products.index') }}" class="btn-ghost -ml-3 mb-3">
+                    <x-lucide name="arrow-right" class="h-4 w-4 rotate-180" />
+                    Back to inventory
+                </a>
+                <h1 class="page-heading">Import inventory</h1>
+                <p class="page-subheading">
+                    Bring products and opening stock into this shop using a spreadsheet or a verified CESSNET export.
+                </p>
+            </div>
+            <a href="{{ route('app.products.import.template') }}" class="btn-secondary">
+                <x-lucide name="download" class="h-4 w-4" />
+                Download CSV template
             </a>
-            <h1 class="text-3xl font-bold text-gray-900">Import Data</h1>
-            <p class="text-gray-600 mt-2">Import categories and products from a CessNet legacy SQLite export (v1).</p>
-        </div>
+        </header>
 
-        <x-card>
-            @if(session('error'))
-                <div class="mb-4 px-4 py-3 bg-red-100 border border-red-400 text-red-800 rounded text-sm">
-                    {{ session('error') }}
+        <x-import-stepper :current="1" />
+
+        @if (session('error'))
+            <div class="alert alert-danger" role="alert">
+                <p class="font-semibold">Upload stopped</p>
+                <p class="mt-1">{{ session('error') }}</p>
+            </div>
+        @endif
+
+        <section class="surface-panel import-primary-panel" aria-labelledby="upload-heading">
+            <div class="import-panel-intro">
+                <div class="import-icon-tile" aria-hidden="true">
+                    <x-lucide name="file-up" class="h-6 w-6" />
                 </div>
-            @endif
-
-            <div class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Only category and product records are imported. Users, customers, sales, quotations, repairs,
-                packages, returns, activity logs, and every other table in the SQL file are ignored.
+                <div>
+                    <h2 id="upload-heading" class="section-heading">Choose the source file</h2>
+                    <p class="section-description">
+                        MAGJP validates and previews the file before it writes any inventory records.
+                    </p>
+                </div>
             </div>
 
-            <form method="POST" action="{{ route('app.products.import') }}" enctype="multipart/form-data" class="space-y-6">
+            <x-form-errors />
+
+            <form
+                method="POST"
+                action="{{ route('app.products.import') }}"
+                enctype="multipart/form-data"
+                class="import-form-section"
+            >
                 @csrf
-                <div>
-                    <label class="block text-sm font-medium text-gray-700">SQL File</label>
-                    <input type="file" name="sql_file" accept=".sql,.txt"
-                        class="mt-1 block w-full text-sm text-gray-500 border border-gray-300 rounded-md p-2">
-                    @error('sql_file')<p class="text-red-500 text-xs mt-1">{{ $message }}</p>@enderror
+                <input type="hidden" name="upload_token" value="{{ $uploadToken }}">
+
+                <div class="field-group">
+                    <label for="inventory_file" class="form-label">
+                        Inventory file <span class="font-normal text-ink-muted">(required)</span>
+                    </label>
+                    <p id="inventory-file-help" class="form-help">
+                        CSV and XLSX files can use your own column headings. SQL and TXT files must match the supported
+                        CESSNET legacy export. Maximum size: {{ $maximumMegabytes }} MB.
+                    </p>
+                    <input
+                        id="inventory_file"
+                        type="file"
+                        name="inventory_file"
+                        accept=".csv,.xlsx,.sql,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        required
+                        @error('inventory_file') aria-invalid="true" @enderror
+                        aria-describedby="inventory-file-help @error('inventory_file') inventory-file-error @enderror"
+                        class="form-control import-file-control"
+                    >
+                    @error('inventory_file')
+                        <p id="inventory-file-error" class="form-error" aria-live="polite">{{ $message }}</p>
+                    @enderror
                 </div>
 
-                <div class="flex gap-3">
-                    <x-button type="submit" variant="primary">
-                        Import Data
-                    </x-button>
-                    <x-button href="{{ route('app.products.index') }}" variant="secondary">
-                        Cancel
-                    </x-button>
+                <div class="import-format-notes" aria-label="Supported import paths">
+                    <p><strong>Spreadsheet:</strong> choose the worksheet, then map your columns to MAGJP fields.</p>
+                    <p><strong>CESSNET export:</strong> categories, products, and opening stock use a fixed verified mapping.</p>
+                    <p>Only category and product records are copied. Users, customers, sales, repairs, quotations, packages, returns, activity logs, and other legacy tables are ignored.</p>
+                </div>
+
+                <div class="import-actions">
+                    <a href="{{ route('app.products.index') }}" class="btn-secondary">Cancel</a>
+                    <button type="submit" class="btn-primary">
+                        Upload and continue
+                        <x-lucide name="arrow-right" class="h-4 w-4" />
+                    </button>
                 </div>
             </form>
-        </x-card>
+        </section>
+
+        @if ($recentBatches->isNotEmpty())
+            <section class="import-history" aria-labelledby="recent-imports-heading">
+                <div>
+                    <h2 id="recent-imports-heading" class="section-heading">Recent imports</h2>
+                    <p class="section-description">Open a previous attempt to review its safe result summary.</p>
+                </div>
+                <div class="import-history-list">
+                    @foreach ($recentBatches as $recentBatch)
+                        <a href="{{ route('app.products.import.show', $recentBatch) }}" class="import-history-row">
+                            <span>
+                                <span class="font-semibold text-ink">Import {{ $recentBatch->created_at->format('M j, Y g:i A') }}</span>
+                                <span class="mt-1 block text-app-body-sm text-ink-muted">
+                                    {{ number_format($recentBatch->total_rows) }} rows
+                                </span>
+                            </span>
+                            <span class="status-badge status-{{ $recentBatch->status->value }}">
+                                {{ str($recentBatch->status->value)->headline() }}
+                            </span>
+                        </a>
+                    @endforeach
+                </div>
+            </section>
+        @endif
     </div>
 </x-layouts.app>

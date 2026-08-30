@@ -1,0 +1,75 @@
+name: '${BROWSER_COMPOSE_PROJECT:-magjp-browser}'
+
+services:
+    laravel.test:
+        build:
+            context: ../../vendor/laravel/sail/runtimes/8.5
+            dockerfile: Dockerfile
+            args:
+                WWWGROUP: '${WWWGROUP:-1000}'
+        image: '${BROWSER_APP_IMAGE:-magjp-browser-app}'
+        env_file:
+            - path: ../../.env.browser.example
+            - path: ../../.env.browser
+              required: false
+        environment:
+            WWWUSER: '${WWWUSER:-1000}'
+            LARAVEL_SAIL: 1
+            XDEBUG_MODE: off
+            SUPERVISOR_PHP_COMMAND: '${BROWSER_SUPERVISOR_PHP_COMMAND:-/usr/bin/php -d variables_order=EGPCS /var/www/html/artisan serve --host=0.0.0.0 --port=80}'
+        ports:
+            - '${BROWSER_APP_PORT:-18080}:80'
+        volumes:
+            - '../..:/var/www/html'
+        depends_on:
+            mysql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD', 'curl', '--fail', '--silent', 'http://localhost/up']
+            interval: 5s
+            timeout: 3s
+            retries: 20
+        networks:
+            browser:
+                ipv4_address: '${BROWSER_APP_IP:-172.30.30.10}'
+
+    mysql:
+        image: mysql:8.4
+        environment:
+            MYSQL_ROOT_PASSWORD: password
+            MYSQL_ROOT_HOST: '%'
+            MYSQL_DATABASE: magjp_browser
+        volumes:
+            - browser-mysql:/var/lib/mysql
+        healthcheck:
+            test: ['CMD', 'mysqladmin', 'ping', '-ppassword']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        networks:
+            browser:
+                ipv4_address: '${BROWSER_MYSQL_IP:-172.30.30.20}'
+
+    redis:
+        image: redis:alpine
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 3s
+            retries: 20
+        networks:
+            browser:
+                ipv4_address: '${BROWSER_REDIS_IP:-172.30.30.30}'
+
+networks:
+    browser:
+        driver: bridge
+        ipam:
+            config:
+                - subnet: '${BROWSER_SUBNET:-172.30.30.0/24}'
+
+volumes:
+    browser-mysql:
+        name: '${BROWSER_MYSQL_VOLUME:-magjp-browser-mysql}'

@@ -7,22 +7,30 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\User;
+use App\Support\Tenancy\SeederConnectionGuard;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class DemoSalesSeeder extends Seeder
 {
     public function run(): void
     {
+        if (! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('Demo sales seeding is restricted to local and testing environments.');
+        }
+
         if (! tenancy()->initialized) {
             $this->command?->error('Demo sales must be seeded from an initialized tenant context.');
 
             return;
         }
+
+        SeederConnectionGuard::assertTenant();
 
         $cashierIds = User::query()->whereIn('role', ['cashier', 'shop_admin'])
             ->pluck('id');

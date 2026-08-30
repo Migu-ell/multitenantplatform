@@ -1,3 +1,25 @@
-<button {{ $attributes->merge(['type' => 'submit', 'class' => 'inline-flex items-center px-4 py-2 bg-red-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-red-500 active:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 transition ease-in-out duration-150']) }}>
-    {{ $slot }}
+@props([
+    'disabled' => false,
+    'loading' => false,
+    'loadingText' => null,
+])
+
+@php
+$isUnavailable = (bool) $disabled || (bool) $loading;
+$resolvedLoadingText = $loadingText ?: 'Working…';
+@endphp
+
+<button
+    {{ $attributes->class(['btn-danger'])->merge(['type' => 'submit']) }}
+    @disabled($isUnavailable)
+    @if ($loading) aria-busy="true" @endif
+>
+    <span class="grid items-center">
+        <span class="inline-flex items-center justify-center gap-2 [grid-area:1/1]" @if ($loading) aria-hidden="true" style="visibility: hidden;" @endif>
+            {{ $slot }}
+        </span>
+        @if ($loading)
+            <span class="[grid-area:1/1]">{{ $resolvedLoadingText }}</span>
+        @endif
+    </span>
 </button>

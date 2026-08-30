@@ -3,6 +3,8 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$legacyCopyTestingFallback = env('APP_ENV') === 'testing';
+
 return [
 
     /*
@@ -49,20 +51,150 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+                PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 5),
             ]) : [],
         ],
 
-        // Stancl clones this connection and replaces only the database name.
-        // Application code must use the runtime `tenant` connection, not this template.
+        // Stable advisory-lock session shared by provisioning and schema deploys.
+        // This account needs connect/USAGE only and no table privileges.
+        'tenant_lifecycle_lock' => [
+            'driver' => env('TENANT_LIFECYCLE_LOCK_DB_DRIVER', 'mysql'),
+            'host' => env('TENANT_LIFECYCLE_LOCK_DB_HOST'),
+            'port' => env('TENANT_LIFECYCLE_LOCK_DB_PORT', '3306'),
+            'database' => env('TENANT_LIFECYCLE_LOCK_DB_DATABASE'),
+            'username' => env('TENANT_LIFECYCLE_LOCK_DB_USERNAME'),
+            'password' => env('TENANT_LIFECYCLE_LOCK_DB_PASSWORD'),
+            'unix_socket' => env('TENANT_LIFECYCLE_LOCK_DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
+        // Cutover reads use a separate session and a SELECT-only production
+        // account. A URL is intentionally unsupported.
+        'legacy_copy_source' => [
+            'driver' => env('LEGACY_COPY_SOURCE_DB_DRIVER', 'mysql'),
+            'host' => env(
+                'LEGACY_COPY_SOURCE_DB_HOST',
+                $legacyCopyTestingFallback ? env('CENTRAL_DB_HOST', env('DB_HOST')) : null,
+            ),
+            'port' => env(
+                'LEGACY_COPY_SOURCE_DB_PORT',
+                $legacyCopyTestingFallback ? env('CENTRAL_DB_PORT', env('DB_PORT', '3306')) : '3306',
+            ),
+            'database' => env(
+                'LEGACY_COPY_SOURCE_DB_DATABASE',
+                $legacyCopyTestingFallback ? env('CENTRAL_DB_DATABASE', env('DB_DATABASE')) : null,
+            ),
+            'username' => env(
+                'LEGACY_COPY_SOURCE_DB_USERNAME',
+                $legacyCopyTestingFallback ? env('CENTRAL_DB_USERNAME', env('DB_USERNAME')) : null,
+            ),
+            'password' => env(
+                'LEGACY_COPY_SOURCE_DB_PASSWORD',
+                $legacyCopyTestingFallback ? env('CENTRAL_DB_PASSWORD', env('DB_PASSWORD')) : null,
+            ),
+            'unix_socket' => env('LEGACY_COPY_SOURCE_DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
+        // Stancl clones this transport-only connection and replaces the database,
+        // username, and password from the fail-closed tenant credential resolver.
+        // Never add a URL or shared runtime account to this template.
         'tenant_template' => [
-            'driver' => env('TENANT_DB_DRIVER', env('CENTRAL_DB_DRIVER', 'mysql')),
-            'url' => env('TENANT_DB_URL'),
-            'host' => env('TENANT_DB_HOST', env('CENTRAL_DB_HOST', env('DB_HOST', '127.0.0.1'))),
-            'port' => env('TENANT_DB_PORT', env('CENTRAL_DB_PORT', env('DB_PORT', '3306'))),
-            'database' => env('TENANT_DB_TEMPLATE_DATABASE', env('CENTRAL_DB_DATABASE', env('DB_DATABASE', 'laravel'))),
-            'username' => env('TENANT_DB_USERNAME', env('CENTRAL_DB_USERNAME', env('DB_USERNAME', 'root'))),
-            'password' => env('TENANT_DB_PASSWORD', env('CENTRAL_DB_PASSWORD', env('DB_PASSWORD', ''))),
-            'unix_socket' => env('TENANT_DB_SOCKET', env('CENTRAL_DB_SOCKET', env('DB_SOCKET', ''))),
+            'driver' => env('TENANT_RUNTIME_DB_DRIVER', 'mysql'),
+            'host' => env('TENANT_RUNTIME_DB_HOST'),
+            'port' => env('TENANT_RUNTIME_DB_PORT', '3306'),
+            'database' => null,
+            'username' => null,
+            'password' => null,
+            'unix_socket' => env('TENANT_RUNTIME_DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
+        // Present in every image but intentionally unusable without the
+        // profile-gated provisioning environment file.
+        'tenant_provisioner' => [
+            'driver' => env('TENANT_PROVISIONER_DB_DRIVER', 'mysql'),
+            'host' => env('TENANT_PROVISIONER_DB_HOST'),
+            'port' => env('TENANT_PROVISIONER_DB_PORT', '3306'),
+            'database' => env('TENANT_PROVISIONER_DB_DATABASE', 'mysql'),
+            'username' => env('TENANT_PROVISIONER_DB_USERNAME'),
+            'password' => env('TENANT_PROVISIONER_DB_PASSWORD'),
+            'unix_socket' => env('TENANT_PROVISIONER_DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
+        // Session fencing is isolated from account and schema management.
+        // This account has PROCESS and CONNECTION_ADMIN only.
+        'tenant_session_reaper' => [
+            'driver' => env('TENANT_SESSION_REAPER_DB_DRIVER', 'mysql'),
+            'host' => env(
+                'TENANT_SESSION_REAPER_DB_HOST',
+                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_HOST') : null,
+            ),
+            'port' => env('TENANT_SESSION_REAPER_DB_PORT', '3306'),
+            'database' => null,
+            'username' => env(
+                'TENANT_SESSION_REAPER_DB_USERNAME',
+                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_USERNAME') : null,
+            ),
+            'password' => env(
+                'TENANT_SESSION_REAPER_DB_PASSWORD',
+                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_PASSWORD') : null,
+            ),
+            'unix_socket' => env('TENANT_SESSION_REAPER_DB_SOCKET', ''),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? [
+                PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 5),
+            ] : [],
+        ],
+
+        // Schema-only account. TenantMigrationRunner replaces the database
+        // dynamically after validating a canonical tenant identifier.
+        'tenant_migration' => [
+            'driver' => env('TENANT_MIGRATION_DB_DRIVER', 'mysql'),
+            'host' => env('TENANT_MIGRATION_DB_HOST'),
+            'port' => env('TENANT_MIGRATION_DB_PORT', '3306'),
+            'database' => null,
+            'username' => env('TENANT_MIGRATION_DB_USERNAME'),
+            'password' => env('TENANT_MIGRATION_DB_PASSWORD'),
+            'unix_socket' => env('TENANT_MIGRATION_DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
             'prefix' => '',
@@ -202,6 +334,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_DB', '0'),
+            'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 2.0),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -215,6 +349,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_CACHE_DB', '1'),
+            'timeout' => (float) env('REDIS_CONNECT_TIMEOUT', 2.0),
+            'read_timeout' => (float) env('REDIS_READ_TIMEOUT', 2.0),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

@@ -1,103 +1,73 @@
-# Local Sail guide
+# Local restart guide
 
-Run every command from `/home/miguel/saas_capstone-db-migration`. The older
-`/home/miguel/saas_capstone` worktree is a different, single-database branch.
+This is the normal local Sail workflow, not the production deployment or CI/CD
+runbook.
 
-## Start
+## After restarting the PC
 
-```sh
-cd /home/miguel/saas_capstone-db-migration
-cp .env.example .env # only when .env does not already exist
-./vendor/bin/sail up -d
-./vendor/bin/sail artisan key:generate # only once for a new .env
-./vendor/bin/sail artisan migrate --database=central
-./vendor/bin/sail npm run dev
-```
+1. Start Docker Desktop and wait until it reports that the engine is running.
+2. Open Ubuntu/WSL, then run:
 
-Open `http://localhost`. Super-admin uses central domain. Tenant workspace uses
-exact hostname on tenant detail page, for example `http://shop-id.localhost`.
+   ```sh
+   cd /home/miguel/saas_capstone-offline-pos-pwa
+   ./vendor/bin/sail up -d
+   ```
 
-Local multi-database provisioning needs a MySQL account that may create
-`tenant_*` databases. Sail's normal `sail` account has access only to the
-central `laravel` database, so local `.env` uses Docker's local MySQL `root`
-account for `TENANT_DB_USERNAME`. This is safe only for disposable local Sail
-MySQL. Production uses a separate, narrowly scoped provisioner account from
-the production runbook; never use root there.
-
-`DB_USERNAME` and `CENTRAL_DB_USERNAME` must remain the normal `sail` account.
-Only `TENANT_DB_USERNAME` may be privileged locally. This keeps web requests,
-central migrations, and tests from receiving tenant database-creation rights.
-
-Do not run `migrate:fresh` against data you need. It removes central data and
-tenant records.
-
-## Queue workers
-
-Tenant creation is asynchronous. Web request creates central tenant with status
-`pending`; provisioning worker creates/migrates tenant DB, creates first user,
-then changes status to requested `active` or `inactive` state.
-
-Run this in second terminal; keep it running while creating or repairing
-tenants:
-
-```sh
-cd /home/miguel/saas_capstone-db-migration
-./vendor/bin/sail artisan queue:work redis --queue=provisioning,default --tries=3 --timeout=900
-```
-
-`npm run dev` serves frontend assets only. It is not queue worker.
-
-After code changes:
-
-```sh
-./vendor/bin/sail artisan queue:restart
-```
-
-## Tenant lifecycle and recovery
-
-- `pending`: job queued; no worker claimed it.
-- `provisioning`: worker is creating DB/migrating/creating owner.
-- `active` or `inactive`: completed. `inactive` blocks access by operator choice.
-- `failed`: worker exhausted retries. Read saved error, fix, then retry.
-
-Inspect state without credentials:
-
-```sh
-./vendor/bin/sail artisan tenants:list
-./vendor/bin/sail artisan queue:failed
-./vendor/bin/sail artisan pail
-./vendor/bin/sail artisan tinker --execute="dump(App\\Models\\Tenant::query()->select('id', 'status', 'provisioned_at', 'provisioning_error')->get()->toArray());"
-```
-
-If worker stopped during provisioning, repair/requeue tenant with a new owner
-password through super-admin repair action. Do not manually create a tenant DB
-or set status `active`.
-
-For a failed job after correcting cause:
-
-```sh
-./vendor/bin/sail artisan queue:retry all
-```
-
-## Fast diagnosis
+`sail up -d` is the one normal start command. It starts the app, MySQL, Redis,
+and Mailpit using `compose.yaml`. Confirm status with:
 
 ```sh
 ./vendor/bin/sail ps
-./vendor/bin/sail artisan migrate:status --database=central
-./vendor/bin/sail artisan queue:failed
-./vendor/bin/sail artisan optimize:clear
+curl -f http://localhost/up
 ```
 
-If `sail` says not running, confirm current directory is db-migration worktree,
-then run `./vendor/bin/sail up -d`. If tenant remains `pending`, worker missing
-or listens to wrong queue; run worker command above. If `failed`, inspect
-`queue:failed` and `pail`, fix cause, then retry.
+Open the central/super-admin site at `http://localhost`. Use the exact tenant
+hostname shown on its tenant detail page, for example
+`http://shop-id.localhost`, for a tenant login. Mailpit is at
+`http://localhost:8025` when the default port is unchanged.
 
-## Stop
+## Background work and assets
+
+The local compose file has no worker or scheduler service. Tenant creation and
+repair are asynchronous, so keep this in a second terminal while provisioning:
+
+```sh
+cd /home/miguel/saas_capstone-offline-pos-pwa
+./vendor/bin/sail artisan queue:work central_database --queue=provisioning --tries=3 --timeout=900
+```
+
+`routes/console.php` does not register scheduled work, so local Sail needs no
+`schedule:work` process. The production compose has its own worker and
+scheduler services; do not use `compose.production.yaml` for this local start.
+
+For live frontend changes, run `./vendor/bin/sail npm run dev` in another
+terminal. It serves Vite assets only; it is not a queue worker. Use
+`./vendor/bin/sail npm run build` when you want a production-style compiled
+asset build instead of the Vite dev server.
+
+## Stop, logs, and common fixes
+
+Stop without deleting data:
 
 ```sh
 ./vendor/bin/sail down
 ```
 
-Use `./vendor/bin/sail down -v` only when intentionally deleting local MySQL,
-Redis, and Mailpit volumes.
+`./vendor/bin/sail down -v` deletes the local MySQL, Redis, and Mailpit volumes;
+use it only when intentionally discarding local data.
+
+Useful checks:
+
+```sh
+./vendor/bin/sail logs -f
+./vendor/bin/sail artisan queue:failed
+./vendor/bin/sail artisan pail
+./vendor/bin/sail artisan optimize:clear
+```
+
+If Sail cannot connect, recheck Docker Desktop and run `sail up -d` from this
+directory. If a tenant stays pending, start the provisioning worker above; if a
+job failed, inspect it with `queue:failed`, fix the cause, then use
+`./vendor/bin/sail artisan queue:retry all`. For a new clone only, create `.env`
+from `.env.example`, generate its key, and run the central migration; do not
+copy secrets into documentation or run destructive migrations on data you need.

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\SuperAdmin\DashboardController as SuperAdminDashboard;
+use App\Http\Controllers\SuperAdmin\ProvisioningSnapshotController;
 use App\Http\Controllers\SuperAdmin\ReportController;
 use App\Http\Controllers\SuperAdmin\SettingsController;
 use App\Http\Controllers\SuperAdmin\TenantController;
@@ -39,6 +40,8 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
             Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
             Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
             Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+            Route::get('/tenants/provisioning-snapshot', ProvisioningSnapshotController::class)
+                ->name('tenants.provisioning-snapshot');
             Route::post('tenants/{tenant}/repair', [TenantController::class, 'repair'])
                 ->middleware('throttle:central-admin-writes')
                 ->name('tenants.repair');

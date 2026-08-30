@@ -44,6 +44,15 @@ return [
             'after_commit' => false,
         ],
 
+        'central_database' => [
+            'driver' => 'database',
+            'connection' => 'central',
+            'table' => env('PROVISIONING_QUEUE_TABLE', 'jobs'),
+            'queue' => env('PROVISIONING_QUEUE', 'provisioning'),
+            'retry_after' => (int) env('PROVISIONING_QUEUE_RETRY_AFTER', 960),
+            'after_commit' => true,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

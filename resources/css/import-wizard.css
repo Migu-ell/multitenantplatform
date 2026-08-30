@@ -1,0 +1,224 @@
+@layer components {
+    .import-workspace {
+        max-width: 64rem;
+    }
+
+    .import-page-header {
+        @apply flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between;
+    }
+
+    .import-page-header > :first-child {
+        min-width: 0;
+    }
+
+    .import-stepper {
+        @apply border-y border-divider py-3;
+    }
+
+    .import-stepper ol {
+        @apply grid grid-cols-4 gap-1;
+    }
+
+    .import-stepper li {
+        @apply flex min-w-0 items-center justify-center gap-2 text-app-body-sm text-ink-muted;
+    }
+
+    .import-stepper li[data-state="current"] {
+        @apply font-semibold text-ink;
+    }
+
+    .import-stepper li[data-state="complete"] {
+        @apply text-primary;
+    }
+
+    .import-step-number {
+        @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-control-boundary bg-surface text-xs font-semibold;
+    }
+
+    .import-stepper li[data-state="current"] .import-step-number {
+        @apply border-primary bg-primary text-surface;
+    }
+
+    .import-stepper li[data-state="complete"] .import-step-number {
+        @apply border-primary bg-primary-soft text-primary;
+    }
+
+    .import-primary-panel {
+        @apply p-4 sm:p-6;
+    }
+
+    .import-panel-intro {
+        @apply flex items-start gap-3 border-b border-divider pb-5;
+    }
+
+    .import-icon-tile {
+        @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-primary-soft text-primary;
+    }
+
+    .import-form-section {
+        @apply mt-6 space-y-6;
+    }
+
+    .import-file-control {
+        @apply block w-full p-2 file:mr-3 file:min-h-9 file:rounded-control file:border-0 file:bg-surface-strong file:px-3 file:py-2 file:text-app-label file:text-ink hover:file:bg-primary-soft;
+    }
+
+    .import-format-notes {
+        @apply space-y-2 border-y border-divider py-4 text-app-body-sm text-ink-muted;
+    }
+
+    .import-actions {
+        @apply flex flex-col-reverse gap-3 border-t border-divider pt-5 sm:flex-row sm:items-center sm:justify-end;
+    }
+
+    .import-actions > * {
+        @apply w-full sm:w-auto;
+    }
+
+    .import-history {
+        @apply space-y-4;
+    }
+
+    .import-history-list {
+        @apply divide-y divide-divider border-y border-divider;
+    }
+
+    .import-history-row {
+        @apply flex min-h-control items-center justify-between gap-4 px-1 py-3 transition duration-state hover:bg-surface-subtle;
+    }
+
+    .import-worksheet-picker {
+        @apply mt-6 flex flex-col gap-3 border-b border-divider pb-6 sm:flex-row sm:items-end;
+    }
+
+    .import-worksheet-picker .field-group {
+        @apply flex-1;
+    }
+
+    .import-fixed-mapping {
+        @apply mt-6 divide-y divide-divider border-y border-divider;
+    }
+
+    .import-fixed-mapping > div {
+        @apply grid gap-1 py-3 sm:grid-cols-[12rem_1fr] sm:gap-6;
+    }
+
+    .import-fixed-mapping dt {
+        @apply text-app-label text-ink;
+    }
+
+    .import-fixed-mapping dd {
+        @apply text-app-body-sm text-ink-muted;
+    }
+
+    .import-required-note {
+        @apply mt-6 text-app-body-sm text-ink-muted;
+    }
+
+    .import-mapping-list {
+        @apply divide-y divide-divider border-y border-divider;
+    }
+
+    .import-mapping-row {
+        @apply grid gap-3 py-4 md:grid-cols-[minmax(12rem,0.8fr)_minmax(16rem,1.2fr)] md:items-start md:gap-8;
+    }
+
+    .import-processing {
+        @apply mt-6 flex flex-col gap-3 bg-info-soft p-4 text-info sm:flex-row sm:items-center;
+    }
+
+    .import-summary-rail,
+    .import-result-breakdown {
+        @apply mt-6 grid grid-cols-2 border-y border-divider sm:grid-cols-4;
+    }
+
+    .import-summary-rail > div,
+    .import-result-breakdown > div {
+        @apply min-w-0 border-b border-divider px-3 py-4 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0;
+    }
+
+    .import-summary-rail dt,
+    .import-result-breakdown dt {
+        @apply text-app-body-sm text-ink-muted;
+    }
+
+    .import-summary-rail dd,
+    .import-result-breakdown dd {
+        @apply mt-1 text-app-title tabular-nums text-ink;
+    }
+
+    .import-error-report {
+        @apply mt-6 border-t border-divider pt-6;
+    }
+
+    .import-error-report th {
+        @apply border-b border-divider bg-surface-subtle px-3 py-3 text-app-label text-ink;
+    }
+
+    .import-error-report td {
+        @apply border-b border-divider px-3 py-3 align-top text-ink-muted;
+    }
+
+    .import-strategy-list {
+        @apply mt-4 divide-y divide-divider border-y border-divider;
+    }
+
+    .import-strategy-option {
+        @apply flex min-h-control cursor-pointer items-start gap-3 px-1 py-4;
+    }
+
+    .import-strategy-option input {
+        @apply mt-1 h-5 w-5 shrink-0;
+    }
+
+    .import-strategy-option span {
+        @apply block min-w-0;
+    }
+
+    .import-strategy-option strong {
+        @apply block text-app-label text-ink;
+    }
+
+    .import-strategy-option small {
+        @apply mt-1 block text-app-body-sm text-ink-muted;
+    }
+
+    .import-confirmation {
+        @apply flex min-h-control cursor-pointer items-start gap-3 bg-warning-soft p-4 text-app-body-sm text-ink;
+    }
+
+    .import-confirmation input {
+        @apply mt-0.5 h-5 w-5 shrink-0;
+    }
+
+    .status-uploaded,
+    .status-validating,
+    .status-ready,
+    .status-importing {
+        @apply bg-info-soft text-info;
+    }
+
+    .status-completed {
+        @apply bg-success-soft text-success;
+    }
+
+    .status-failed,
+    .status-expired {
+        @apply bg-danger-soft text-danger;
+    }
+
+    @media (max-width: 639px) {
+        .import-stepper li {
+            @apply flex-col gap-1 text-center text-xs;
+        }
+
+        .import-step-label {
+            max-width: 4.5rem;
+        }
+
+        .import-summary-rail > div:nth-child(odd),
+        .import-result-breakdown > div:nth-child(odd) {
+            @apply border-r border-divider;
+        }
+    }
+}

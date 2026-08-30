@@ -4,54 +4,72 @@
         $isCentral = in_array(request()->getHost(), $centralDomains, true);
         $loginRoute = $isCentral ? 'admin.login' : 'login';
     @endphp
+
+    <header class="mb-6">
+        <p class="text-app-label text-primary">MAGJP account</p>
+        <h1 class="mt-2 text-app-headline text-ink">Create your account</h1>
+        <p class="mt-2 max-w-copy text-app-body-sm text-ink-muted">
+            Set up your sign-in details for this workspace.
+        </p>
+    </header>
+
+    <x-form-errors title="We could not create your account." />
+
     <form method="POST" action="{{ route('register') }}">
         @csrf
 
-        <!-- Name -->
-        <div>
-            <x-input-label for="name" :value="__('Name')" />
-            <x-text-input id="name" class="block mt-1 w-full" type="text" name="name" :value="old('name')" required autofocus autocomplete="name" />
-            <x-input-error :messages="$errors->get('name')" class="mt-2" />
-        </div>
+        <x-input
+            id="name"
+            type="text"
+            name="name"
+            label="Name"
+            :value="old('name')"
+            autocomplete="name"
+            required
+            autofocus
+        />
 
-        <!-- Email Address -->
-        <div class="mt-4">
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
-        </div>
+        <x-input
+            id="email"
+            type="email"
+            name="email"
+            label="Email address"
+            :value="old('email')"
+            placeholder="you@example.com"
+            autocomplete="email"
+            required
+        />
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
+        <x-input
+            id="password"
+            type="password"
+            name="password"
+            label="Password"
+            helper="Use at least 8 characters."
+            autocomplete="new-password"
+            required
+        />
 
-            <x-text-input id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="new-password" />
+        <x-input
+            id="password_confirmation"
+            type="password"
+            name="password_confirmation"
+            label="Confirm password"
+            autocomplete="new-password"
+            required
+        />
 
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
-        </div>
+        <x-primary-button class="w-full">
+            Create account
+        </x-primary-button>
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input id="password_confirmation" class="block mt-1 w-full"
-                            type="password"
-                            name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
-        </div>
-
-        <div class="flex items-center justify-end mt-4">
-            <a class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800" href="{{ route($loginRoute) }}">
-                {{ __('Already registered?') }}
+        <div class="mt-3 text-center">
+            <a
+                class="inline-flex min-h-control items-center justify-center rounded-control px-3 text-app-label text-ink-muted transition duration-state hover:bg-surface-subtle hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href="{{ route($loginRoute) }}"
+            >
+                Already have an account? Sign in
             </a>
-
-            <x-primary-button class="ms-4">
-                {{ __('Register') }}
-            </x-primary-button>
         </div>
     </form>
 </x-guest-layout>
