@@ -1,42 +1,48 @@
-<x-layouts.app title="Add staff member">
-    <div class="page-shell max-w-3xl">
-        <header>
-            <a href="{{ route('app.staff.index') }}" class="action-link -ml-3 mb-3">
-                Back to staff
+<x-layouts.app>
+    <div class="max-w-4xl mx-auto">
+        <!-- Page Header -->
+        <div class="mb-8">
+            <a href="{{ route('app.staff.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+                <i class="fas fa-arrow-left"></i> Back to Staff
             </a>
-            <h1 class="page-heading">Add staff member</h1>
-            <p class="page-subheading">Create an active account for a cashier or technician.</p>
-        </header>
+            <h1 class="text-3xl font-bold text-gray-900">Add New Staff Member</h1>
+            <p class="text-gray-600 mt-2">Create account for cashier or technician</p>
+        </div>
 
-        <section class="surface-panel" aria-labelledby="staff-account-details">
-            <div class="border-b border-divider px-4 py-4 sm:px-6">
-                <h2 id="staff-account-details" class="section-heading">Account details</h2>
-                <p class="section-description">Choose the role that matches the work this person will perform.</p>
-            </div>
+        <!-- Create Form -->
+        <x-card x-data="{
+            showPassword: false,
+            generatedPassword: '',
+            generatePassword() {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+                this.generatedPassword = '';
+                for (let i = 0; i < 12; i++) {
+                    this.generatedPassword += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                document.getElementById('password').value = this.generatedPassword;
+            },
+            copyPassword() {
+                navigator.clipboard.writeText(this.generatedPassword);
+                alert('Password copied to clipboard!');
+            }
+        }">
+            <x-form-errors />
 
-            <form action="{{ route('app.staff.store') }}" method="POST" class="p-4 sm:p-6">
+            <form action="{{ route('app.staff.store') }}" method="POST" class="space-y-6">
                 @csrf
 
-                <x-form-errors />
-
                 <x-input
-                    label="Full name"
+                    label="Full Name"
                     name="name"
-                    placeholder="Enter the staff member's name"
-                    autocomplete="name"
-                    maxlength="150"
+                    placeholder="Staff member's name"
                     required
                 />
 
                 <x-input
-                    label="Email address"
+                    label="Email"
                     name="email"
                     type="email"
                     placeholder="staff@example.com"
-                    autocomplete="email"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    maxlength="150"
                     required
                 />
 
@@ -44,36 +50,37 @@
                     label="Role"
                     name="role"
                     :options="['cashier' => 'Cashier', 'technician' => 'Technician']"
-                    placeholder="Select a staff role"
-                    helper="Cashiers use the point of sale. Technicians work with assigned repair jobs."
+                    placeholder="Select staff role"
                     required
                 />
 
-                <x-input
-                    label="Password"
-                    name="password"
-                    type="password"
-                    placeholder="Enter a secure password"
-                    autocomplete="new-password"
-                    minlength="12"
-                    maxlength="255"
-                    helper="Use 12 to 255 characters. Share this password securely with the staff member."
-                    required
-                />
+                <!-- Password Generation -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Password</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="password" name="password"
+                               class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
+                               placeholder="Generated password" readonly>
+                        <button type="button" @click="generatePassword()" class="px-4 py-2 bg-gray-200 text-gray-900 rounded-lg hover:bg-gray-300 font-medium text-sm">
+                            Generate
+                        </button>
+                        <button type="button" @click="copyPassword()" x-show="generatedPassword"
+                                class="px-4 py-2 bg-blue-200 text-blue-900 rounded-lg hover:bg-blue-300 font-medium text-sm">
+                            Copy
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-600 mt-1">Password will be auto-generated. Staff can change it on first login.</p>
+                </div>
 
-                <p class="alert alert-info mt-2">
-                    This account becomes active immediately after it is created.
-                </p>
-
-                <div class="mt-6 flex flex-col-reverse gap-3 border-t border-divider pt-5 sm:flex-row sm:justify-end">
-                    <x-button href="{{ route('app.staff.index') }}" variant="secondary" class="w-full sm:w-auto">
+                <div class="pt-4 flex justify-end gap-3">
+                    <x-button href="{{ route('app.staff.index') }}" variant="secondary">
                         Cancel
                     </x-button>
-                    <x-button type="submit" variant="primary" class="w-full sm:w-auto">
-                        Create staff member
+                    <x-button type="submit" variant="primary">
+                        <i class="fas fa-save"></i> Create Staff
                     </x-button>
                 </div>
             </form>
-        </section>
+        </x-card>
     </div>
 </x-layouts.app>

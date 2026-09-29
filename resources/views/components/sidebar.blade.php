@@ -1,207 +1,146 @@
 @props([
-    'central' => false,
     'showFooterProfile' => false,
-    'drawerOnly' => false,
 ])
 
-@php
-    $isCentral = (bool) $central;
-    $guard = $isCentral ? 'central' : 'web';
-    $user = auth($guard)->user();
-    $role = $user?->role;
-    $roleLabels = [
-        'super_admin' => 'Superadmin',
-        'shop_admin' => 'Shop admin',
-        'cashier' => 'Cashier',
-        'technician' => 'Technician',
-    ];
-    $roleLabel = $roleLabels[$role] ?? 'User';
-    $tenantName = ! $isCentral && function_exists('tenancy') && tenancy()->initialized
-        ? (string) tenant('shop_name')
-        : null;
-    $workspaceName = $isCentral ? 'Platform administration' : ($tenantName ?: 'Shop workspace');
-    $logoutRoute = $isCentral ? route('admin.logout') : route('logout');
-@endphp
-
-<aside
-    id="primary-navigation"
-    x-cloak
-    x-trap.noscroll="sidebarOpen && navigationIsModal()"
-    x-ref="sidebar"
-    :class="sidebarOpen || (!drawerMode && desktop) ? 'translate-x-0' : '-translate-x-full'"
-    :inert="navigationIsModal() && !sidebarOpen"
-    :aria-hidden="(navigationIsModal() && !sidebarOpen).toString()"
-    :role="navigationIsModal() && sidebarOpen ? 'dialog' : null"
-    :aria-modal="navigationIsModal() && sidebarOpen ? 'true' : null"
-    aria-labelledby="primary-navigation-title"
-    @class([
-        'app-sidebar-surface fixed inset-y-0 left-0 z-modal w-[264px] transform overflow-y-auto text-white shadow-overlay transition-transform duration-state',
-        'lg:translate-x-0 lg:shadow-none' => ! $drawerOnly,
-    ])
->
-    <div class="flex min-h-full flex-col">
-        <div class="flex min-h-20 items-center gap-3 border-b border-white/10 px-4">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary text-white">
-                <x-lucide name="store" class="h-5 w-5" />
-            </span>
-
-            <div class="min-w-0 flex-1">
-                <p class="text-app-title text-white">MAGJP</p>
-                <p id="primary-navigation-title" class="truncate text-app-body-sm text-sidebar-muted">
-                    {{ $workspaceName }}
-                </p>
+<aside x-cloak :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+    class="app-sidebar-surface fixed inset-y-0 left-0 z-50 w-72 overflow-y-auto text-slate-100 shadow-2xl transition-transform duration-300 lg:translate-x-0 lg:shadow-none">
+    <div class="flex h-full flex-col">
+        <div class="px-5 py-5">
+            <div class="app-brand-tile rounded-2xl border border-white/10 p-4 shadow-sm">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
+                        <i class="fas fa-microchip text-base"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200">CESSNET</p>
+                        <h1 class="truncate text-base font-semibold text-white">Tenancy Page</h1>
+                    </div>
+                </div>
             </div>
-
-            <button
-                type="button"
-                x-ref="sidebarClose"
-                @click="closeNavigation()"
-                @class([
-                    'inline-flex min-h-control min-w-control items-center justify-center rounded-control text-sidebar-muted transition duration-state hover:bg-sidebar-active hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-                    'lg:hidden' => ! $drawerOnly,
-                ])
-                aria-label="Close navigation"
-            >
-                <x-lucide name="x" class="h-6 w-6" />
-            </button>
         </div>
 
-        <nav aria-label="{{ $isCentral ? 'Platform navigation' : 'Shop navigation' }}" class="flex-1 px-3 py-5">
-            <p class="mb-2 px-3 text-app-label text-sidebar-muted">
-                {{ $isCentral ? 'Platform' : 'Workspace' }}
-            </p>
+        @php
+            $linkBase = 'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition duration-200';
+            $linkInactive = 'text-slate-300 hover:bg-white/[0.06] hover:text-white';
+            $linkActive = 'bg-white text-slate-950 shadow-sm ring-1 ring-white/70';
+            $iconBase = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition duration-200';
+            $iconInactive = 'bg-white/[0.06] text-cyan-200 group-hover:bg-white/[0.1] group-hover:text-cyan-100';
+            $iconActive = 'bg-slate-950 text-cyan-300 ring-1 ring-slate-800';
+            $isAdmin = request()->routeIs('admin.*');
+            $user = auth()->user();
+            $roleLabels = [
+                'super_admin' => 'Super Admin',
+                'shop_admin' => 'Shop Admin',
+                'cashier' => 'Cashier',
+                'technician' => 'Technician',
+            ];
+            $roleLabel = $roleLabels[$user?->role] ?? 'User';
+        @endphp
 
-            <div class="space-y-1">
-                @if ($isCentral)
-                    <x-sidebar-link
-                        :href="route('admin.dashboard')"
-                        :active="request()->routeIs('admin.dashboard')"
-                        icon="layout-dashboard"
-                    >
+        <nav class="flex-1 space-y-6 px-3 pb-5">
+            @if ($isAdmin)
+                <div class="space-y-1">
+                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Administration</p>
+
+                    <a href="{{ route('admin.dashboard') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.dashboard') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-chart-line"></i></span>
                         Dashboard
-                    </x-sidebar-link>
-
-                    <x-sidebar-link
-                        :href="route('admin.tenants.index')"
-                        :active="request()->routeIs('admin.tenants.*')"
-                        icon="building-2"
-                    >
-                        Tenant management
-                    </x-sidebar-link>
-
-                    <x-sidebar-link
-                        :href="route('admin.reports.index')"
-                        :active="request()->routeIs('admin.reports.*')"
-                        icon="bar-chart-3"
-                    >
+                    </a>
+                    <a href="{{ route('admin.tenants.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.tenants.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.tenants.*') ? $iconActive : $iconInactive }}"><i class="fas fa-store"></i></span>
+                        Tenant Management
+                    </a>
+                    <a href="{{ route('admin.reports.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.reports.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.reports.*') ? $iconActive : $iconInactive }}"><i class="fas fa-file-alt"></i></span>
                         Reports
-                    </x-sidebar-link>
-                @else
-                    <x-sidebar-link
-                        :href="route('app.dashboard')"
-                        :active="request()->routeIs('app.dashboard')"
-                        icon="layout-dashboard"
-                    >
+                    </a>
+                    <a href="{{ route('admin.settings.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.settings.*') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('admin.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-cog"></i></span>
+                        Settings
+                    </a>
+                </div>
+            @else
+                @php
+                    $role = auth()->user()->role;
+                @endphp
+
+                <div class="space-y-1">
+                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Workspace</p>
+
+                    <a href="{{ route('app.dashboard') }}" class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
+                        <span class="{{ $iconBase }} {{ request()->routeIs('app.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-tachometer-alt"></i></span>
                         Dashboard
-                    </x-sidebar-link>
+                    </a>
 
                     @if ($role === 'shop_admin')
-                        <x-sidebar-link
-                            :href="route('app.products.index')"
-                            :active="request()->routeIs('app.products.*')"
-                            icon="package"
-                        >
+                        <a href="{{ route('app.products.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.products.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.products.*') ? $iconActive : $iconInactive }}"><i class="fas fa-boxes"></i></span>
                             Inventory
-                        </x-sidebar-link>
-
-                        <x-sidebar-link
-                            :href="route('app.customers.index')"
-                            :active="request()->routeIs('app.customers.*')"
-                            icon="users"
-                        >
-                            Customers
-                        </x-sidebar-link>
+                        </a>
                     @endif
 
                     @if (in_array($role, ['shop_admin', 'cashier'], true))
-                        <x-sidebar-link
-                            :href="route('app.sales.index')"
-                            :active="request()->routeIs('app.sales.*')"
-                            icon="receipt"
-                        >
-                            {{ $role === 'cashier' ? 'My sales' : 'Sales' }}
-                        </x-sidebar-link>
+                        <a href="{{ route('app.sales.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.sales.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.sales.*') ? $iconActive : $iconInactive }}"><i class="fas fa-chart-bar"></i></span>
+                            {{ $role === 'cashier' ? 'My Sales' : 'Sales' }}
+                        </a>
                     @endif
 
                     @if ($role === 'shop_admin')
-                        <x-sidebar-link
-                            :href="route('app.staff.index')"
-                            :active="request()->routeIs('app.staff.*')"
-                            icon="users-round"
-                        >
+                        <a href="{{ route('app.staff.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.staff.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.staff.*') ? $iconActive : $iconInactive }}"><i class="fas fa-users-cog"></i></span>
                             Staff
-                        </x-sidebar-link>
-
-                        <x-sidebar-link
-                            :href="route('app.analytics.index')"
-                            :active="request()->routeIs('app.analytics.*')"
-                            icon="trending-up"
-                        >
+                        </a>
+                        <a href="{{ route('app.analytics.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.analytics.*') ? $iconActive : $iconInactive }}"><i class="fas fa-lightbulb"></i></span>
                             Forecast
-                        </x-sidebar-link>
+                        </a>
                     @endif
 
                     @if (in_array($role, ['shop_admin', 'technician'], true))
-                        <x-sidebar-link
-                            :href="route('app.repair-jobs.index')"
-                            :active="request()->routeIs('app.repair-jobs.*')"
-                            icon="wrench"
-                        >
-                            {{ $role === 'technician' ? 'My repair jobs' : 'Repairs' }}
-                        </x-sidebar-link>
+                        <a href="{{ route('app.repair-jobs.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.repair-jobs.*') ? $iconActive : $iconInactive }}"><i class="fas fa-tools"></i></span>
+                            {{ $role === 'technician' ? 'My Repair Jobs' : 'Repairs' }}
+                        </a>
                     @endif
-                @endif
-            </div>
+
+                    @if ($role === 'shop_admin')
+                        <a href="{{ route('app.settings.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.settings.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-sliders-h"></i></span>
+                            Settings
+                        </a>
+                    @endif
+                </div>
+            @endif
         </nav>
 
-        <div class="border-t border-white/10 p-3">
-            @if ($showFooterProfile && $user)
-                <div class="mb-2 flex items-center gap-3 rounded-control bg-sidebar-active px-3 py-3">
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-primary text-white">
-                        <x-lucide name="user-round" class="h-5 w-5" />
-                    </span>
-                    <div class="min-w-0">
-                        <p class="truncate text-app-label text-white">{{ $user->name }}</p>
-                        <p class="truncate text-app-body-sm text-sidebar-muted">{{ $roleLabel }}</p>
+        <div class="border-t border-white/10 p-4">
+            @if ($showFooterProfile && $isAdmin && $user)
+                <div class="mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 shadow-sm">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
+                            <i class="fas fa-user-shield text-sm"></i>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-semibold text-white">{{ $user->name }}</p>
+                            <p class="mt-0.5 truncate text-xs font-medium text-cyan-200">{{ $roleLabel }}</p>
+                        </div>
+                        <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                            <i class="fas fa-bell text-sm"></i>
+                        </button>
                     </div>
                 </div>
             @endif
 
-            @if ($user)
-                <form method="POST" action="{{ $logoutRoute }}" @unless($isCentral) data-offline-logout @endunless>
-                    @csrf
-                    <button
-                        type="submit"
-                        class="flex min-h-control w-full items-center gap-3 rounded-control px-3 text-app-label text-sidebar-muted transition duration-state hover:bg-sidebar-active hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                    >
-                        <x-lucide name="log-out" class="h-5 w-5" />
-                        Log out
-                    </button>
-                </form>
-            @endif
+            <form method="POST" action="{{ route('logout') }}" @unless ($isAdmin) data-offline-logout @endunless>
+                @csrf
+                <button type="submit" class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.08] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                    <i class="fas fa-sign-out-alt text-cyan-300"></i>
+                    Logout
+                </button>
+            </form>
         </div>
     </div>
 </aside>
 
-<button
-    type="button"
-    x-cloak
-    x-show="sidebarOpen && navigationIsModal()"
-    x-transition.opacity.duration.175ms
-    @click="closeNavigation()"
-    @class([
-        'fixed inset-0 z-backdrop bg-slate-950/60',
-        'lg:hidden' => ! $drawerOnly,
-    ])
-    aria-label="Close navigation"
-></button>
+<div @click="sidebarOpen = false" x-cloak :class="sidebarOpen ? 'visible opacity-100' : 'invisible opacity-0'" class="fixed inset-0 z-40 bg-slate-950/50 transition duration-300 lg:hidden"></div>

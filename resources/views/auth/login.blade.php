@@ -1,99 +1,41 @@
-@php
-    $isCentralLogin = request()->routeIs('admin.*');
-    $tenantName = ! $isCentralLogin && function_exists('tenancy') && tenancy()->initialized
-        ? trim((string) tenant('shop_name'))
-        : '';
-    $workspaceName = $isCentralLogin
-        ? 'platform administration'
-        : ($tenantName !== '' ? $tenantName : 'this shop workspace');
-@endphp
-
 <x-guest-layout>
-    <x-slot name="title">Sign in</x-slot>
+    <div class="mb-6">
+        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Secure Login</p>
+        <h1 class="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Welcome back</h1>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Sign in with your assigned account to continue to your workspace.</p>
+    </div>
 
-    <header>
-        <p class="auth-access-label">
-            {{ $isCentralLogin ? 'Platform administration' : 'Shop workspace access' }}
-        </p>
-        <h1 class="auth-login-title">
-            Sign in to {{ $workspaceName }}
-        </h1>
-        <p class="auth-login-copy">
-            {{ $isCentralLogin
-                ? 'Use your superadmin account to provision tenant workspaces and review central platform operations.'
-                : 'Use the account assigned by your shop administrator. Your role determines which records and actions are available.' }}
-        </p>
-    </header>
+    <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    @if (session('status'))
-        <div class="alert alert-success mt-5" role="status">
-            {{ session('status') }}
-        </div>
-    @endif
-
-    <x-form-errors title="We could not sign you in." class="mt-5" />
-
-    <form
-        method="POST"
-        action="{{ $isCentralLogin ? route('admin.login') : url('/login') }}"
-        class="auth-login-form"
-    >
+    <form method="POST" action="{{ request()->routeIs('admin.*') ? route('admin.login') : url('/login') }}" class="space-y-5">
         @csrf
 
-        <div class="auth-login-fields">
-            <x-input
-                id="email"
-                type="email"
-                name="email"
-                label="Email address"
-                :value="old('email')"
-                placeholder="you@example.com"
-                autocomplete="username"
-                required
-                autofocus
-            />
+        <div>
+            <x-input-label for="email" :value="__('Email address')" />
+            <x-text-input id="email" class="mt-2 block w-full" type="email" name="email" :value="old('email')" required autofocus autocomplete="username" placeholder="you@example.com" />
+            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+        </div>
 
-            <div class="mb-4">
-                <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    <x-input-label for="password" value="Password" :required="true" />
-
-                    @if (! $isCentralLogin && Route::has('password.request'))
-                        <a
-                            href="{{ route('password.request') }}"
-                            class="inline-flex min-h-control items-center rounded-control text-app-label text-primary transition duration-state hover:text-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                        >
-                            Forgot password?
-                        </a>
-                    @endif
-                </div>
-
-                <x-text-input
-                    id="password"
-                    class="mt-2 block w-full"
-                    type="password"
-                    name="password"
-                    required
-                    autocomplete="current-password"
-                    placeholder="Enter your password"
-                />
-                <x-input-error :messages="$errors->get('password')" for="password" class="mt-2" />
+        <div>
+            <div class="flex items-center justify-between gap-3">
+                <x-input-label for="password" :value="__('Password')" />
+                @if (! request()->routeIs('admin.*') && Route::has('password.request'))
+                    <a class="text-sm font-semibold text-emerald-700 transition hover:text-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-500/10" href="{{ route('password.request') }}">
+                        Forgot password?
+                    </a>
+                @endif
             </div>
+            <x-text-input id="password" class="mt-2 block w-full" type="password" name="password" required autocomplete="current-password" placeholder="Enter your password" />
+            <x-input-error :messages="$errors->get('password')" class="mt-2" />
         </div>
 
-        <div class="auth-login-actions">
-            <label for="remember_me" class="auth-remember-label">
-                <input
-                    id="remember_me"
-                    type="checkbox"
-                    class="h-5 w-5 rounded-control border-control-boundary text-primary focus:ring-focus"
-                    name="remember"
-                >
-                <span>Keep me signed in on this device</span>
-            </label>
+        <label for="remember_me" class="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input id="remember_me" type="checkbox" class="rounded border-slate-300 text-emerald-600 shadow-sm focus:ring-emerald-500" name="remember">
+            Remember me
+        </label>
 
-            <x-primary-button class="auth-submit">
-                Sign in
-            </x-primary-button>
-        </div>
+        <x-primary-button class="w-full">
+            Log in
+        </x-primary-button>
     </form>
 </x-guest-layout>

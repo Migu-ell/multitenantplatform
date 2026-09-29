@@ -150,7 +150,7 @@ function announceBlockedLogout(summary, opener) {
 function announceUnverifiedLogout() {
     window.alert(
         'Log out is blocked because the offline sale queue could not be verified. '
-        + 'Close other MAGJP tabs, return to the POS, and try again.',
+        + 'Close other CESSNET tabs, return to the POS, and try again.',
     );
 }
 
@@ -179,7 +179,7 @@ function showCleanupBlocked(ownerKey, redirectTo) {
     const description = document.createElement('p');
     description.id = 'offline-logout-cleanup-description';
     description.className = 'mt-2 text-app-body text-ink-muted';
-    description.textContent = 'Your MAGJP session is signed out, but this tab could not verify removal of offline sales and caches. Close other MAGJP tabs, then retry cleanup before leaving this page or signing in again.';
+    description.textContent = 'Your CESSNET session is signed out, but this tab could not verify removal of offline sales and caches. Close other CESSNET tabs, then retry cleanup before leaving this page or signing in again.';
 
     const status = document.createElement('p');
     status.className = 'mt-3 text-app-body-sm text-danger';
@@ -200,7 +200,7 @@ function showCleanupBlocked(ownerKey, redirectTo) {
         } catch {
             retry.disabled = false;
             retry.textContent = 'Retry device cleanup';
-            status.textContent = 'Cleanup is still blocked. Close other MAGJP tabs and try again.';
+            status.textContent = 'Cleanup is still blocked. Close other CESSNET tabs and try again.';
             retry.focus();
         }
     });
@@ -307,7 +307,7 @@ export function installOfflineLogoutGuard() {
                     );
                 } catch {
                     window.alert(
-                        'You are signed out, but device cleanup and the safe return destination could not be verified. Close every MAGJP tab before signing in again.',
+                        'You are signed out, but device cleanup and the safe return destination could not be verified. Close every CESSNET tab before signing in again.',
                     );
                 }
 

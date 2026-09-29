@@ -34,7 +34,7 @@
                 <div>
                     <h2 id="upload-heading" class="section-heading">Choose the source file</h2>
                     <p class="section-description">
-                        MAGJP validates and previews the file before it writes any inventory records.
+                        CESSNET validates and previews the file before it writes any inventory records.
                     </p>
                 </div>
             </div>
@@ -74,7 +74,7 @@
                 </div>
 
                 <div class="import-format-notes" aria-label="Supported import paths">
-                    <p><strong>Spreadsheet:</strong> choose the worksheet, then map your columns to MAGJP fields.</p>
+                    <p><strong>Spreadsheet:</strong> choose the worksheet, then map your columns to inventory fields.</p>
                     <p><strong>CESSNET export:</strong> categories, products, and opening stock use a fixed verified mapping.</p>
                     <p>Only category and product records are copied. Users, customers, sales, repairs, quotations, packages, returns, activity logs, and other legacy tables are ignored.</p>
                 </div>

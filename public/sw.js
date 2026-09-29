@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_PREFIX = 'magjp-pos-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`;
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
@@ -80,7 +80,7 @@ self.addEventListener('fetch', (event) => {
                 return await fetch(request);
             } catch {
                 return (await caches.match('/offline.html'))
-                    ?? new Response('MAGJP is offline. Reconnect and try again.', {
+                    ?? new Response('CESSNET is offline. Reconnect and try again.', {
                         status: 503,
                         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
                     });

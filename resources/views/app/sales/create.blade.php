@@ -13,7 +13,7 @@
         data-offline-owner-key="{{ $offlineOwnerKey }}"
     >
         <section
-            class="surface-panel px-4 py-8 text-center lg:hidden"
+            class="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center shadow-sm lg:hidden"
             aria-labelledby="pos-viewport-requirement"
             :inert="queueOpen"
         >
@@ -29,7 +29,7 @@
             x-ref="checkoutForm"
             method="POST"
             action="{{ route('app.sales.store') }}"
-            class="hidden min-h-[32rem] gap-4 lg:grid lg:h-[calc(100dvh-6rem)] lg:grid-cols-[minmax(0,3fr)_minmax(22rem,2fr)]"
+            class="hidden min-h-[32rem] gap-4 lg:grid lg:h-[calc(100dvh-9.5rem)] lg:grid-cols-[minmax(0,2fr)_minmax(22rem,1fr)]"
             @submit="beforeSubmit($event)"
             @invalid.capture="submitting = false"
             :inert="queueOpen"
@@ -37,16 +37,16 @@
             @csrf
 
             <section
-                class="surface-panel flex min-h-0 flex-col overflow-hidden"
+                class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
                 aria-labelledby="product-catalog-heading"
             >
-                <header class="border-b border-divider px-5 py-4">
+                <header class="border-b border-slate-200 p-4">
                     <div class="flex items-start justify-between gap-4">
                         <div>
-                            <h1 id="product-catalog-heading" class="text-app-headline text-ink">
+                            <h1 id="product-catalog-heading" class="text-xl font-bold text-slate-950">
                                 New sale
                             </h1>
-                            <p class="mt-1 text-app-body-sm text-ink-muted">
+                            <p class="mt-1 text-sm text-slate-500">
                                 Search the catalog, then add products to the cart.
                             </p>
                         </div>
@@ -56,7 +56,7 @@
                         </a>
                     </div>
 
-                    <div class="offline-status-rail" aria-label="Offline POS status">
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-100 bg-green-50 px-3 py-2" aria-label="Offline POS status">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="status-badge" :class="connectivityClass">
@@ -72,13 +72,13 @@
                                     <span x-text="connectivityLabel"></span>
                                 </span>
 
-                                <p class="text-app-body-sm text-ink-muted" x-text="formatCatalogSync()"></p>
+                                <p class="text-xs text-slate-600" x-text="formatCatalogSync()"></p>
                             </div>
 
                             <p
                                 x-show="syncMessage"
                                 x-cloak
-                                class="mt-2 text-app-body-sm text-ink"
+                                class="mt-2 text-sm text-slate-800"
                                 aria-live="polite"
                                 x-text="syncMessage"
                             ></p>
@@ -114,16 +114,19 @@
                     </div>
 
                     <div class="mt-4">
-                        <label for="product-search" class="form-label">Search products</label>
-                        <input
-                            id="product-search"
-                            x-ref="productSearch"
-                            x-model="searchQuery"
-                            type="search"
-                            class="form-control mt-2 w-full"
-                            placeholder="Product name or SKU"
-                            autocomplete="off"
-                        >
+                        <label for="product-search" class="sr-only">Search products</label>
+                        <div class="relative">
+                            <input
+                                id="product-search"
+                                x-ref="productSearch"
+                                x-model="searchQuery"
+                                type="search"
+                                class="form-control w-full pr-10 placeholder:text-slate-600"
+                                placeholder="Search products by name or SKU..."
+                                autocomplete="off"
+                            >
+                            <x-lucide name="search" class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                        </div>
                     </div>
                 </header>
 
@@ -167,26 +170,31 @@
 
                     <div
                         x-show="filteredProducts.length > 0"
-                        class="grid grid-cols-2 gap-3 xl:grid-cols-3"
+                        class="grid grid-cols-2 gap-4"
                     >
                         <template x-for="product in filteredProducts" :key="product.id">
                             <button
                                 type="button"
-                                class="flex min-h-32 flex-col items-start rounded-surface border border-divider bg-surface p-4 text-left transition duration-state hover:border-control-boundary hover:bg-surface-subtle disabled:border-divider disabled:bg-surface-subtle disabled:text-disabled-ink"
+                                class="flex min-h-40 flex-col items-start rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-green-400 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
                                 :disabled="!canAddProduct(product)"
                                 @click="addToCart(product)"
                             >
-                                <span class="line-clamp-2 text-app-label text-ink" x-text="product.name"></span>
+                                <span class="mb-2 flex h-20 w-full items-center justify-center rounded-xl bg-slate-100 text-slate-400" aria-hidden="true">
+                                    <x-lucide name="package" class="h-7 w-7" />
+                                </span>
+                                <span class="line-clamp-2 text-sm font-semibold text-slate-950" x-text="product.name"></span>
                                 <span
-                                    class="mt-1 max-w-full truncate text-app-body-sm text-ink-muted"
-                                    x-text="product.sku || 'No SKU'"
+                                    class="mt-1 max-w-full truncate text-xs text-slate-500"
+                                    x-text="`SKU: ${product.sku || 'No SKU'}`"
                                 ></span>
-                                <span class="mt-auto pt-4 text-app-title tabular-data text-ink" x-text="formatMoney(product.priceCents)"></span>
-                                <span
-                                    class="mt-1 text-app-body-sm"
-                                    :class="product.stock < 1 ? 'text-danger' : 'text-ink-muted'"
-                                    x-text="productAvailability(product)"
-                                ></span>
+                                <span class="mt-auto flex w-full flex-wrap items-end justify-between gap-1 pt-3">
+                                    <span class="font-bold tabular-data text-green-700" x-text="formatMoney(product.priceCents)"></span>
+                                    <span
+                                        class="text-xs"
+                                        :class="product.stock < 1 ? 'text-red-600' : 'text-slate-500'"
+                                        x-text="productAvailability(product)"
+                                    ></span>
+                                </span>
                             </button>
                         </template>
                     </div>
@@ -194,26 +202,27 @@
                     <div
                         x-show="filteredProducts.length === 0"
                         x-cloak
-                        class="empty-state"
+                        class="py-12 text-center text-slate-500"
                     >
-                        <p class="empty-state-title">No matching products</p>
-                        <p class="empty-state-copy">Try a different product name or SKU.</p>
+                        <x-lucide name="search" class="mx-auto mb-2 h-8 w-8" aria-hidden="true" />
+                        <p>No products found</p>
+                        <p class="mt-1 text-sm">Try a different product name or SKU.</p>
                     </div>
                 </div>
 
-                <footer class="border-t border-divider px-5 py-3 text-app-body-sm text-ink-muted">
+                <footer class="border-t border-slate-200 px-5 py-3 text-xs text-slate-500">
                     Prices and stock are verified by the server when the sale completes or syncs.
                 </footer>
             </section>
 
             <section
-                class="surface-panel flex min-h-0 flex-col overflow-hidden"
+                class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
                 aria-labelledby="checkout-heading"
             >
-                <header class="border-b border-divider px-5 py-4">
+                <header class="border-b border-green-100 bg-green-50 p-4">
                     <div class="flex items-baseline justify-between gap-3">
-                        <h2 id="checkout-heading" class="section-heading">Cart and payment</h2>
-                        <p class="text-app-body-sm text-ink-muted" aria-live="polite">
+                        <h2 id="checkout-heading" class="font-bold text-slate-950">Shopping Cart</h2>
+                        <p class="text-sm text-slate-500" aria-live="polite">
                             <span x-text="cart.length"></span>
                             <span x-text="cart.length === 1 ? 'product' : 'products'"></span>
                         </p>
@@ -221,14 +230,15 @@
                 </header>
 
                 <div class="min-h-0 flex-1 overflow-y-auto">
-                    <div x-show="cart.length === 0" class="empty-state m-4">
-                        <p class="empty-state-title">Cart is empty</p>
-                        <p class="empty-state-copy">Choose a product to begin the sale.</p>
+                    <div x-show="cart.length === 0" class="px-4 py-12 text-center text-slate-500">
+                        <x-lucide name="shopping-cart" class="mx-auto mb-2 h-8 w-8" aria-hidden="true" />
+                        <p>Cart is empty</p>
+                        <p class="mt-1 text-sm">Choose a product to begin the sale.</p>
                     </div>
 
-                    <div x-show="cart.length > 0" class="divide-y divide-divider">
+                    <div x-show="cart.length > 0" class="space-y-2 p-4">
                         <template x-for="(item, index) in cart" :key="item.id">
-                            <article class="px-4 py-3">
+                            <article class="rounded-2xl border border-slate-200 bg-slate-50 p-3">
                                 <input
                                     type="hidden"
                                     :name="`cart_items[${index}][id]`"
@@ -242,8 +252,8 @@
 
                                 <div class="flex items-start justify-between gap-3">
                                     <div class="min-w-0">
-                                        <h3 class="truncate text-app-label text-ink" x-text="item.name"></h3>
-                                        <p class="mt-1 text-app-body-sm text-ink-muted">
+                                        <h3 class="truncate text-sm font-medium text-slate-950" x-text="item.name"></h3>
+                                        <p class="mt-1 text-xs text-slate-500">
                                             <span x-text="formatMoney(item.priceCents)"></span>
                                             <span aria-hidden="true"> × </span>
                                             <span x-text="item.quantity"></span>
@@ -251,7 +261,7 @@
                                     </div>
 
                                     <p
-                                        class="shrink-0 text-app-data tabular-data text-ink"
+                                        class="shrink-0 text-sm font-semibold tabular-data text-slate-950"
                                         x-text="formatMoney(item.priceCents * item.quantity)"
                                     ></p>
                                 </div>
@@ -260,7 +270,7 @@
                                     <div class="flex items-center gap-1">
                                         <button
                                             type="button"
-                                            class="btn-icon border border-control-boundary"
+                                            class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
                                             :disabled="item.quantity <= 1"
                                             :aria-label="`Decrease quantity of ${item.name}`"
                                             @click="decrementQuantity(item.id)"
@@ -285,7 +295,7 @@
 
                                         <button
                                             type="button"
-                                            class="btn-icon border border-control-boundary"
+                                            class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
                                             :disabled="item.quantity >= availableStock(item)"
                                             :aria-label="`Increase quantity of ${item.name}`"
                                             @click="incrementQuantity(item.id)"
@@ -296,11 +306,11 @@
 
                                     <button
                                         type="button"
-                                        class="btn-ghost px-3 text-danger hover:bg-danger-soft"
+                                        class="inline-flex h-11 w-11 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50 hover:text-red-800"
                                         :aria-label="`Remove ${item.name} from cart`"
                                         @click="removeFromCart(item.id)"
                                     >
-                                        Remove
+                                        <x-lucide name="trash-2" class="h-4 w-4" aria-hidden="true" />
                                     </button>
                                 </div>
                             </article>
@@ -308,19 +318,19 @@
                     </div>
                 </div>
 
-                <div class="border-t border-divider bg-surface-subtle px-5 py-4">
-                    <dl class="space-y-2 text-app-body-sm">
+                <div class="space-y-3 border-t border-slate-200 bg-slate-50 p-4">
+                    <dl class="space-y-2 text-sm">
                         <div class="flex items-center justify-between gap-4">
-                            <dt class="text-ink-muted">Subtotal</dt>
-                            <dd class="text-app-data tabular-data text-ink" x-text="formatMoney(subtotalCents)"></dd>
+                            <dt class="text-slate-500">Subtotal</dt>
+                            <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(subtotalCents)"></dd>
                         </div>
                         <div class="flex items-center justify-between gap-4">
-                            <dt class="text-ink-muted">VAT (12%)</dt>
-                            <dd class="text-app-data tabular-data text-ink" x-text="formatMoney(taxCents)"></dd>
+                            <dt class="text-slate-500">VAT (12%)</dt>
+                            <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(taxCents)"></dd>
                         </div>
-                        <div class="flex items-center justify-between gap-4 border-t border-divider pt-2">
-                            <dt class="text-app-title text-ink">Total</dt>
-                            <dd class="text-app-headline tabular-data text-ink" x-text="formatMoney(totalCents)"></dd>
+                        <div class="flex items-center justify-between gap-4 border-t border-slate-300 pt-2">
+                            <dt class="font-bold text-slate-950">Total</dt>
+                            <dd class="text-lg font-bold tabular-data text-green-700" x-text="formatMoney(totalCents)"></dd>
                         </div>
                     </dl>
 
@@ -375,7 +385,7 @@
                                     >
                                     <label
                                         for="payment-{{ $value }}"
-                                        class="flex min-h-control items-center justify-center rounded-control border border-control-boundary bg-surface px-2 text-app-label text-ink transition duration-state peer-checked:border-primary peer-checked:bg-primary-soft peer-disabled:cursor-not-allowed peer-disabled:border-divider peer-disabled:bg-disabled peer-disabled:text-disabled-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+                                        class="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 peer-checked:border-green-600 peer-checked:bg-green-50 peer-checked:text-green-800 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-green-600"
                                     >
                                         {{ $label }}
                                     </label>
@@ -454,7 +464,7 @@
                     <div class="mt-4 grid grid-cols-2 gap-3">
                         <button
                             type="button"
-                            class="btn-secondary"
+                            class="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                             :disabled="cart.length === 0 || submitting"
                             @click="clearCart()"
                         >
@@ -462,7 +472,7 @@
                         </button>
                         <button
                             type="button"
-                            class="btn-primary"
+                            class="min-h-11 flex-1 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
                             :disabled="cart.length === 0 || submitting"
                             @click="$refs.checkoutForm.requestSubmit()"
                             x-text="submitting ? (online ? 'Completing…' : 'Saving…') : (online ? 'Complete sale' : 'Save offline sale')"
