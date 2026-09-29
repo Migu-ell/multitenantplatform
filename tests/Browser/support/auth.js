@@ -14,7 +14,7 @@ export async function signIn(page, role) {
     await page.goto(destination);
     await page.getByLabel('Email address').fill(credentials[role].email);
     await page.getByLabel('Password').fill(credentials[role].password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
 
     await expect(page).toHaveURL(/\/(?:admin\/)?dashboard$/);
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();

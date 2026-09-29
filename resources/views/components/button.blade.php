@@ -4,60 +4,34 @@
     'type' => 'button',
     'href' => null,
     'disabled' => false,
-    'loading' => false,
-    'loadingText' => null,
 ])
 
 @php
-$isUnavailable = (bool) $disabled || (bool) $loading;
-$resolvedLoadingText = $loadingText ?: 'Working…';
+$baseClasses = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl font-semibold transition duration-200 focus:outline-none focus:ring-4 disabled:cursor-not-allowed disabled:opacity-50';
 
-$variantClasses = match ($variant) {
-    'secondary' => 'btn-secondary',
-    'danger' => 'btn-danger',
-    'ghost' => 'btn-ghost',
-    'success' => 'btn-primary',
-    default => 'btn-primary',
+$variantClasses = match($variant) {
+    'primary' => 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-900/10 hover:from-emerald-600 hover:to-emerald-700 focus:ring-emerald-600/20',
+    'secondary' => 'border border-slate-200 bg-white text-slate-700 shadow-sm shadow-slate-200/50 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300/40',
+    'danger' => 'bg-red-600 text-white shadow-sm hover:bg-red-700 focus:ring-red-600/20',
+    'ghost' => 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-950 focus:ring-slate-300/40',
+    'success' => 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-900/10 hover:from-emerald-600 hover:to-emerald-700 focus:ring-emerald-600/20',
+    default => 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-900/10 hover:from-emerald-600 hover:to-emerald-700 focus:ring-emerald-600/20',
 };
 
-$sizeClasses = match ($size) {
-    'sm' => 'px-3',
-    'lg' => 'min-h-12 px-5 text-app-body',
-    default => '',
+$sizeClasses = match($size) {
+    'sm' => 'px-3 py-1.5 text-xs',
+    'md' => 'px-4 py-2.5 text-sm',
+    'lg' => 'px-5 py-3 text-base',
+    default => 'px-4 py-2.5 text-sm',
 };
 
-$classes = trim("$variantClasses $sizeClasses");
+$classes = "$baseClasses $variantClasses $sizeClasses";
 @endphp
 
 @if ($href)
-    <a
-        @unless ($isUnavailable) href="{{ $href }}" @endunless
-        @if ($isUnavailable) role="link" aria-disabled="true" tabindex="-1" @endif
-        @if ($loading) aria-busy="true" @endif
-        {{ $attributes->class([$classes, 'pointer-events-none' => $isUnavailable]) }}
-    >
-        <span class="grid items-center">
-            <span class="inline-flex items-center justify-center gap-2 [grid-area:1/1]" @if ($loading) aria-hidden="true" style="visibility: hidden;" @endif>
-                {{ $slot }}
-            </span>
-            @if ($loading)
-                <span class="[grid-area:1/1]">{{ $resolvedLoadingText }}</span>
-            @endif
-        </span>
-    </a>
+    <a href="{{ $href }}" {{ $attributes->class([$classes]) }}>{{ $slot }}</a>
 @else
-    <button
-        {{ $attributes->class([$classes])->merge(['type' => $type]) }}
-        @disabled($isUnavailable)
-        @if ($loading) aria-busy="true" @endif
-    >
-        <span class="grid items-center">
-            <span class="inline-flex items-center justify-center gap-2 [grid-area:1/1]" @if ($loading) aria-hidden="true" style="visibility: hidden;" @endif>
-                {{ $slot }}
-            </span>
-            @if ($loading)
-                <span class="[grid-area:1/1]">{{ $resolvedLoadingText }}</span>
-            @endif
-        </span>
+    <button type="{{ $type }}" @if($disabled) disabled @endif {{ $attributes->class([$classes]) }}>
+        {{ $slot }}
     </button>
 @endif

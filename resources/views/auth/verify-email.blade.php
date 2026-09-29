@@ -1,34 +1,30 @@
 <x-guest-layout>
-    <x-slot name="title">Verify email</x-slot>
-
-    <header class="mb-6">
-        <p class="text-app-label text-primary">Email verification</p>
-        <h1 class="mt-2 text-app-headline text-ink">Check your email</h1>
-        <p class="mt-2 max-w-copy text-app-body-sm text-ink-muted">
-            Open the verification link we sent to your email address before continuing to your workspace.
-        </p>
-    </header>
+    <div class="mb-4 text-sm text-gray-600 dark:text-gray-400">
+        {{ __('Thanks for signing up! Before getting started, could you verify your email address by clicking on the link we just emailed to you? If you didn\'t receive the email, we will gladly send you another.') }}
+    </div>
 
     @if (session('status') == 'verification-link-sent')
-        <div class="alert alert-success mb-5" role="status">
-            A new verification link has been sent to your email address.
+        <div class="mb-4 font-medium text-sm text-green-600 dark:text-green-400">
+            {{ __('A new verification link has been sent to the email address you provided during registration.') }}
         </div>
     @endif
 
-    <div class="flex flex-col gap-3 sm:flex-row">
-        <form method="POST" action="{{ route('verification.send') }}" class="sm:flex-1">
+    <div class="mt-4 flex items-center justify-between">
+        <form method="POST" action="{{ route('verification.send') }}">
             @csrf
 
-            <x-primary-button class="w-full">
-                Resend verification email
-            </x-primary-button>
+            <div>
+                <x-primary-button>
+                    {{ __('Resend Verification Email') }}
+                </x-primary-button>
+            </div>
         </form>
 
-        <form method="POST" action="{{ route('logout') }}" class="sm:flex-1">
+        <form method="POST" action="{{ route('logout') }}">
             @csrf
 
-            <button type="submit" class="btn-secondary w-full">
-                Log out
+            <button type="submit" class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800">
+                {{ __('Log Out') }}
             </button>
         </form>
     </div>

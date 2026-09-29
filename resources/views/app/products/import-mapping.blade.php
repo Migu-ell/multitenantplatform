@@ -7,7 +7,7 @@
             </a>
             <h1 class="page-heading">Map inventory columns</h1>
             <p class="page-subheading">
-                Match the source headings to MAGJP fields. Product data is not written during this step.
+                Match the source headings to inventory fields. Product data is not written during this step.
             </p>
         </header>
 
@@ -46,7 +46,7 @@
             @endif
 
             @if ($inspection['read_only_mapping'])
-                <dl class="import-fixed-mapping" aria-label="CESSNET fields imported into MAGJP">
+                <dl class="import-fixed-mapping" aria-label="CESSNET fields imported into this shop">
                     <div><dt>Product identity</dt><dd>SKU and product name</dd></div>
                     <div><dt>Catalog values</dt><dd>Price, cost, category, and units</dd></div>
                     <div><dt>Stock values</dt><dd>Opening stock and low-stock threshold</dd></div>

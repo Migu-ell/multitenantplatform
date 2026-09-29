@@ -1,14 +1,14 @@
 {
     "id": "/sales/create",
-    "name": "MAGJP Offline POS",
-    "short_name": "MAGJP POS",
-    "description": "Cashier continuity for MAGJP tenant workspaces.",
+    "name": "CESSNET Offline POS",
+    "short_name": "CESSNET POS",
+    "description": "Offline cash checkout for CESSNET shops.",
     "start_url": "/sales/create",
     "scope": "/",
     "display": "standalone",
     "orientation": "landscape",
     "background_color": "#F8FAFC",
-    "theme_color": "#047857",
+    "theme_color": "#0F172A",
     "categories": ["business", "productivity"],
     "icons": [
         {

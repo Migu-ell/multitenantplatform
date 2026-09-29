@@ -88,7 +88,7 @@ test.describe('dialog keyboard behavior', () => {
 
 test('keyboard logout completes without a pointer', async ({ page }) => {
     await signIn(page, 'super_admin');
-    const logout = page.getByRole('button', { name: 'Log out' }).first();
+    const logout = page.getByRole('button', { name: /Logout/ }).first();
 
     await logout.focus();
     await page.keyboard.press('Enter');

@@ -5,58 +5,33 @@
     'options' => [],
     'placeholder' => 'Select an option',
     'required' => false,
-    'error' => null,
-    'helper' => null,
 ])
 
-@php
-$safeName = preg_replace('/[^A-Za-z0-9\-_:.]/', '-', (string) $name);
-$fieldId = (string) $attributes->get('id', $safeName ?: 'field-'.\Illuminate\Support\Str::uuid());
-$resolvedLabel = $label ?: \Illuminate\Support\Str::headline((string) $name);
-$bagError = $name !== '' && $errors->has($name) ? $errors->first($name) : null;
-$errorMessage = $error ?: $bagError;
-$hasError = filled($errorMessage) || $attributes->get('aria-invalid') === 'true';
-$helperId = $helper ? "{$fieldId}-help" : null;
-$errorId = $errorMessage ? "{$fieldId}-error" : null;
-$describedBy = implode(' ', array_filter([
-    $attributes->get('aria-describedby'),
-    $helperId,
-    $errorId,
-]));
-$selectedValue = old($name, $value);
-@endphp
-
-<div class="field-group mb-4">
-    <label for="{{ $fieldId }}" class="form-label">
-        {{ $resolvedLabel }}
-        @if ($required)
-            <span class="font-normal text-ink-muted">(required)</span>
-        @endif
-    </label>
-
-    @if ($helper)
-        <p id="{{ $helperId }}" class="form-help">{{ $helper }}</p>
+<div class="mb-4">
+    @if ($label)
+        <label for="{{ $name }}" class="block text-sm font-medium text-gray-700 mb-1">
+            {{ $label }}
+            @if ($required)
+                <span class="text-red-500">*</span>
+            @endif
+        </label>
     @endif
 
     <select
-        id="{{ $fieldId }}"
+        id="{{ $name }}"
         name="{{ $name }}"
-        @required($required)
-        @if ($hasError) aria-invalid="true" @endif
-        @if ($describedBy) aria-describedby="{{ $describedBy }}" @endif
-        {{ $attributes
-            ->except(['id', 'aria-describedby', 'aria-invalid'])
-            ->class(['form-control w-full']) }}
+        @if($required) required @endif
+        {{ $attributes->merge(['class' => 'w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500']) }}
     >
-        <option value="" @disabled($required) @selected((string) $selectedValue === '')>{{ $placeholder }}</option>
-        @foreach ($options as $key => $optionLabel)
-            <option value="{{ $key }}" @selected((string) $selectedValue === (string) $key)>
-                {{ $optionLabel }}
+        <option value="">{{ $placeholder }}</option>
+        @foreach($options as $key => $label)
+            <option value="{{ $key }}" @if(old($name, $value) == $key) selected @endif>
+                {{ $label }}
             </option>
         @endforeach
     </select>
 
-    @if ($errorMessage)
-        <p id="{{ $errorId }}" class="form-error" aria-live="polite">{{ $errorMessage }}</p>
+    @if ($errors->has($name))
+        <p class="text-red-500 text-sm mt-1">{{ $errors->first($name) }}</p>
     @endif
 </div>

@@ -1,92 +1,58 @@
-@php
-    $isTechnician = $isTechnician ?? false;
-    $statusLabels = [
-        'pending' => 'Pending',
-        'in_progress' => 'In progress',
-        'completed' => 'Completed',
-        'released' => 'Released',
-    ];
-@endphp
-
-<x-layouts.app title="Update repair">
-    <div class="page-shell max-w-4xl">
-        <header class="border-b border-divider pb-5">
-            <a href="{{ route('app.repair-jobs.index') }}" class="btn-ghost -ml-3">
-                <x-lucide name="arrow-right" class="h-5 w-5 rotate-180" />
-                Back to repair jobs
+<x-layouts.app>
+    <div class="max-w-4xl mx-auto">
+        <!-- Page Header -->
+        <div class="mb-8">
+            <a href="{{ route('app.repair-jobs.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+                <i class="fas fa-arrow-left"></i> Back to Repair Jobs
             </a>
-            <div class="mt-3 flex flex-wrap items-center gap-3">
-                <h1 class="page-heading">Update repair #{{ $repairJob->id }}</h1>
-                <x-badge :status="$repairJob->status">
-                    {{ $statusLabels[$repairJob->status] ?? \Illuminate\Support\Str::headline((string) $repairJob->status) }}
-                </x-badge>
-            </div>
-            <p class="page-subheading">
-                {{ $isTechnician
-                    ? 'Update the literal repair status and record technician notes.'
-                    : 'Update the repair assignment, details, status, and estimate.' }}
-            </p>
-        </header>
+            <h1 class="text-3xl font-bold text-gray-900">Edit Repair Job: {{ $repairJob->customer?->name ?? 'N/A' }}</h1>
+            <p class="text-gray-600 mt-2">Update job details and status</p>
+        </div>
 
+        <!-- Edit Form -->
         <x-card>
             <x-form-errors />
+            @php
+                $isTechnician = $isTechnician ?? false;
+            @endphp
 
-            <form action="{{ route('app.repair-jobs.update', $repairJob->id) }}" method="POST">
+            <form action="{{ route('app.repair-jobs.update', $repairJob->id) }}" method="POST" class="space-y-6">
                 @csrf
                 @method('PUT')
 
                 @if ($isTechnician)
-                    <section class="mb-6 overflow-hidden rounded-surface border border-divider" aria-labelledby="repair-details-heading">
-                        <div class="border-b border-divider bg-surface-subtle px-4 py-3">
-                            <h2 id="repair-details-heading" class="text-app-title text-ink">Repair details</h2>
-                            <p class="mt-1 text-app-body-sm text-ink-muted">These details are read only for technicians.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <p class="text-xs text-gray-500">Customer</p>
+                            <p class="text-sm font-medium text-gray-900">{{ $repairJob->customer?->name ?? 'N/A' }}</p>
                         </div>
-                        <dl class="divide-y divide-divider px-4">
-                            <div class="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
-                                <dt class="text-app-label text-ink-muted">Customer</dt>
-                                <dd class="break-words text-app-body-sm text-ink">
-                                    {{ $repairJob->customer?->name ?? 'Walk-in customer' }}
-                                </dd>
-                            </div>
-                            <div class="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
-                                <dt class="text-app-label text-ink-muted">Device</dt>
-                                <dd class="break-words text-app-body-sm text-ink">{{ $repairJob->device }}</dd>
-                            </div>
-                            <div class="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
-                                <dt class="text-app-label text-ink-muted">Issue</dt>
-                                <dd class="break-words text-app-body-sm text-ink">
-                                    {{ $repairJob->issue_description ?: 'No issue description recorded.' }}
-                                </dd>
-                            </div>
-                        </dl>
-                    </section>
+                        <div>
+                            <p class="text-xs text-gray-500">Device</p>
+                            <p class="text-sm font-medium text-gray-900">{{ $repairJob->device }}</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <p class="text-xs text-gray-500">Issue Description</p>
+                        <p class="text-sm text-gray-900">{{ $repairJob->issue_description ?: 'N/A' }}</p>
+                    </div>
 
                     <x-select
                         label="Status"
                         name="status"
-                        :options="$statusLabels"
-                        :value="$repairJob->status"
+                        :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
+                        value="{{ $repairJob->status }}"
                         required
                     />
 
-                    <div class="field-group mb-4">
-                        <label for="technician_notes" class="form-label">Technician notes</label>
-                        <p id="technician_notes-help" class="form-help">
-                            Record work performed, findings, or the next repair step.
-                        </p>
-                        <textarea
-                            id="technician_notes"
-                            name="technician_notes"
-                            rows="5"
-                            class="form-control w-full resize-y placeholder:text-ink-muted"
-                            placeholder="Add repair progress or findings."
-                            aria-describedby="technician_notes-help{{ $errors->has('technician_notes') ? ' technician_notes-error' : '' }}"
-                            @if ($errors->has('technician_notes')) aria-invalid="true" @endif
-                        >{{ old('technician_notes', $repairJob->technician_notes) }}</textarea>
+                    <div>
+                        <label for="technician_notes" class="block text-sm font-medium text-gray-700 mb-1">
+                            Technician Notes
+                        </label>
+                        <textarea id="technician_notes" name="technician_notes" rows="4" placeholder="Add notes or progress updates..."
+                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">{{ old('technician_notes', $repairJob->technician_notes) }}</textarea>
                         @if ($errors->has('technician_notes'))
-                            <p id="technician_notes-error" class="form-error" aria-live="polite">
-                                {{ $errors->first('technician_notes') }}
-                            </p>
+                            <p class="text-red-500 text-sm mt-1">{{ $errors->first('technician_notes') }}</p>
                         @endif
                     </div>
                 @else
@@ -94,73 +60,65 @@
                         label="Customer"
                         name="customer_id"
                         :options="$customers->pluck('name', 'id')"
-                        placeholder="Walk-in customer (optional)"
-                        :value="$repairJob->customer_id"
-                        helper="Leave blank when the customer does not have a saved profile."
+                        placeholder="Select customer"
+                        value="{{ $repairJob->customer_id }}"
                     />
 
-                    <x-select
-                        label="Technician"
-                        name="technician_id"
-                        :options="$technicians->pluck('name', 'id')"
-                        placeholder="Select a technician"
-                        :value="$repairJob->technician_id"
-                        required
-                    />
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <x-input
+                            label="Device"
+                            name="device"
+                            value="{{ $repairJob->device }}"
+                            placeholder="e.g., iPhone 14, Samsung TV"
+                            required
+                        />
 
-                    <x-input
-                        label="Device"
-                        name="device"
-                        :value="$repairJob->device"
-                        placeholder="Example: iPhone 14 or Samsung TV"
-                        maxlength="150"
-                        required
-                    />
+                        <x-select
+                            label="Technician"
+                            name="technician_id"
+                            :options="$technicians->pluck('name', 'id')"
+                            placeholder="Assign technician"
+                            value="{{ $repairJob->technician_id }}"
+                        />
+                    </div>
 
-                    <div class="field-group mb-4">
-                        <label for="issue_description" class="form-label">Issue description</label>
-                        <textarea
-                            id="issue_description"
-                            name="issue_description"
-                            rows="5"
-                            class="form-control w-full resize-y placeholder:text-ink-muted"
-                            placeholder="Describe the reported issue and visible damage."
-                            @if ($errors->has('issue_description')) aria-invalid="true" aria-describedby="issue_description-error" @endif
-                        >{{ old('issue_description', $repairJob->issue_description) }}</textarea>
+                    <div>
+                        <label for="issue_description" class="block text-sm font-medium text-gray-700 mb-1">
+                            Description / Issue
+                        </label>
+                        <textarea id="issue_description" name="issue_description" rows="4" placeholder="Describe the issue and damage..."
+                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">{{ $repairJob->issue_description }}</textarea>
                         @if ($errors->has('issue_description'))
-                            <p id="issue_description-error" class="form-error" aria-live="polite">
-                                {{ $errors->first('issue_description') }}
-                            </p>
+                            <p class="text-red-500 text-sm mt-1">{{ $errors->first('issue_description') }}</p>
                         @endif
                     </div>
 
-                    <x-select
-                        label="Status"
-                        name="status"
-                        :options="$statusLabels"
-                        :value="$repairJob->status"
-                        required
-                    />
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <x-select
+                            label="Status"
+                            name="status"
+                            :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
+                            value="{{ $repairJob->status }}"
+                            required
+                        />
 
-                    <x-input
-                        label="Estimated cost (₱)"
-                        name="estimated_cost"
-                        type="number"
-                        inputmode="decimal"
-                        min="0"
-                        step="0.01"
-                        :value="$repairJob->estimated_cost"
-                        placeholder="0.00"
-                        helper="Optional. Enter zero or a positive amount."
-                    />
+                        <x-input
+                            label="Estimated Cost (₱)"
+                            name="estimated_cost"
+                            type="number"
+                            step="0.01"
+                            value="{{ $repairJob->estimated_cost }}"
+                            placeholder="0.00"
+                        />
+                    </div>
                 @endif
 
-                <div class="mt-6 flex flex-col-reverse gap-2 border-t border-divider pt-4 sm:flex-row sm:justify-end">
+                <div class="pt-4 flex justify-end gap-3">
                     <x-button href="{{ route('app.repair-jobs.index') }}" variant="secondary">
                         Cancel
                     </x-button>
-                    <x-button type="submit">
-                        Update repair
+                    <x-button type="submit" variant="primary">
+                        <i class="fas fa-save"></i> Update Job
                     </x-button>
                 </div>
             </form>

@@ -97,7 +97,7 @@ test.describe('shop-admin inventory import wizard', () => {
             page.getByRole('heading', { name: 'Import inventory' }),
         ).toBeVisible();
         await expect(
-            page.getByText('MAGJP validates and previews the file before it writes any inventory records.'),
+            page.getByText('CESSNET validates and previews the file before it writes any inventory records.'),
         ).toBeVisible();
         await assertImportPageQuality(page, runtime);
     });

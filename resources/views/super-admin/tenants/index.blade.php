@@ -1,557 +1,343 @@
-@php
-    $sortOptions = [
-        'newest' => 'Newest first',
-        'oldest' => 'Oldest first',
-        'name_asc' => 'Business name A-Z',
-        'name_desc' => 'Business name Z-A',
-        'status' => 'Status',
-    ];
-    $statusOptions = [
-        'active' => 'Active',
-        'inactive' => 'Inactive',
-        'pending' => 'Pending',
-        'provisioning' => 'Provisioning',
-        'failed' => 'Failed',
-    ];
-    $sort = array_key_exists((string) ($sort ?? request('sort', 'newest')), $sortOptions)
-        ? (string) ($sort ?? request('sort', 'newest'))
-        : 'newest';
-    $activeFilters = collect([
-        request('q'),
-        request('status'),
-        $sort !== 'newest' ? $sort : null,
-    ])->filter()->count();
-    $statusLabel = static fn (string $status): string => match ($status) {
-        'active' => 'Active',
-        'inactive' => 'Inactive',
-        'pending' => 'Pending',
-        'provisioning' => 'Provisioning',
-        'failed' => 'Failed',
-        default => \Illuminate\Support\Str::headline($status),
-    };
-    $statusSummary = static fn (string $status): string => match ($status) {
-        'active' => 'Provisioning is verified and workspace access is available.',
-        'inactive' => 'The tenant database is retained, but workspace access is inactive.',
-        'pending' => 'Workspace access remains unavailable until a worker begins provisioning.',
-        'provisioning' => 'Workspace access remains unavailable until verification completes.',
-        'failed' => 'Workspace access remains unavailable until provisioning is repaired.',
-        default => 'Workspace status is unavailable.',
-    };
-    $initialStageText = static fn (string $status): ?string => $status === 'pending'
-        ? 'Current stage: Waiting for a worker.'
-        : null;
-    $initialErrorText = static fn (string $status): ?string => $status === 'failed'
-        ? 'The latest provisioning attempt did not complete.'
-        : null;
-    $provisioningPolling = [
-        'endpoint' => route('admin.tenants.provisioning-snapshot'),
-        'initialUpdatedAt' => now()->toISOString(),
-        'intervalMs' => 3000,
-        'staleAfterMs' => 15000,
-        'tenants' => $tenants->take(50)->map(static fn ($tenant): array => [
-            'id' => (string) $tenant->getTenantKey(),
-            'name' => (string) $tenant->shop_name,
-            'status' => (string) $tenant->status,
-            'requested_status' => $tenant->requested_status === null
-                ? null
-                : (string) $tenant->requested_status,
-            'attempt_state' => $tenant->status === 'pending' ? 'pending' : null,
-            'current_stage' => $tenant->status === 'pending' ? 'pending' : null,
-            'error' => $tenant->status === 'failed'
-                ? ['message' => 'The latest provisioning attempt did not complete.']
-                : null,
-            'terminal' => in_array($tenant->status, ['active', 'inactive', 'failed'], true),
-        ])->values()->all(),
-    ];
-@endphp
+<x-layouts.super-admin :fixed-viewport="true">
+    @php
+        $sort = $sort ?? request('sort', 'newest');
+        $activeFilters = collect([
+            request('q'),
+            request('status'),
+            $sort !== 'newest' ? $sort : null,
+        ])->filter()->count();
+        $sortLabels = [
+            'newest' => 'Newest first',
+            'oldest' => 'Oldest first',
+            'name_asc' => 'Name A-Z',
+            'name_desc' => 'Name Z-A',
+            'status' => 'Status',
+        ];
+        $provisioningPolling = [
+            'endpoint' => route('admin.tenants.provisioning-snapshot'),
+            'initialUpdatedAt' => now()->toISOString(),
+            'intervalMs' => 3000,
+            'staleAfterMs' => 15000,
+            'tenants' => $tenants->take(50)->map(static fn ($tenant): array => [
+                'id' => (string) $tenant->getTenantKey(),
+                'name' => (string) $tenant->shop_name,
+                'status' => (string) $tenant->status,
+                'requested_status' => $tenant->requested_status === null ? null : (string) $tenant->requested_status,
+                'attempt_state' => $tenant->status === 'pending' ? 'pending' : null,
+                'current_stage' => $tenant->status === 'pending' ? 'pending' : null,
+                'error' => $tenant->status === 'failed' ? ['message' => 'The latest provisioning attempt did not complete.'] : null,
+                'terminal' => in_array($tenant->status, ['active', 'inactive', 'failed'], true),
+            ])->values()->all(),
+        ];
+    @endphp
 
-<x-layouts.super-admin title="Tenant management">
-    <div
-        class="page-shell min-w-0"
-        x-data='provisioningPoller(@js($provisioningPolling))'
-    >
-        <header class="flex flex-col gap-4 border-b border-divider pb-5 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-                <h1 class="page-heading">Tenant management</h1>
-                <p class="page-subheading">
-                    Create and manage the shop workspaces connected to MAGJP.
-                </p>
-            </div>
-
-            <x-button href="{{ route('admin.tenants.create') }}">
-                <x-lucide name="building-2" class="h-5 w-5" />
-                New tenant
-            </x-button>
-        </header>
-
-        <section class="surface-panel p-4 sm:p-5" aria-labelledby="tenant-filters-heading">
-            <div class="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+    <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4" x-data="provisioningPoller(@js($provisioningPolling))">
+        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="grid gap-5 lg:grid-cols-[1.3fr_auto] lg:items-center">
                 <div>
-                    <h2 id="tenant-filters-heading" class="section-heading">Find a tenant</h2>
-                    <p class="section-description">Search by business name, filter by workspace state, or change the list order.</p>
+                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Super Admin Workspace</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenant Management</h1>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops quickly, review tenant status, and keep platform account details tidy.</p>
                 </div>
-                @if ($activeFilters > 0)
-                    <p class="text-app-body-sm text-ink-muted">{{ $activeFilters }} filter{{ $activeFilters === 1 ? '' : 's' }} applied</p>
-                @endif
+                <div class="grid gap-3 lg:min-w-[440px]">
+                    <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                        <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Visible Tenants</p>
+                            <div class="mt-2 flex items-end justify-between gap-3">
+                                <p class="text-3xl font-semibold">{{ $tenants->total() }}</p>
+                                <p class="pb-1 text-xs font-medium text-slate-300">{{ $activeFilters ? 'Filtered' : 'All tenants' }}</p>
+                            </div>
+                        </div>
+                        <button type="button"
+                                x-data
+                                @click="$dispatch('open-modal', 'tenant-create')"
+                                class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-900/10 transition hover:from-emerald-600 hover:to-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-600/20">
+                            <i class="fas fa-plus"></i>
+                            New Tenant
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.06] p-2 shadow-sm backdrop-blur">
+                        <form method="GET" action="{{ route('admin.tenants.index') }}" class="min-w-[180px] flex-1 sm:flex-none">
+                            @if (request('q'))
+                                <input type="hidden" name="q" value="{{ request('q') }}">
+                            @endif
+                            @if (request('status'))
+                                <input type="hidden" name="status" value="{{ request('status') }}">
+                            @endif
+                            <label for="tenant-sort-quick" class="sr-only">Sort tenants</label>
+                            <select id="tenant-sort-quick" name="sort" onchange="this.form.submit()" class="h-10 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 text-sm font-semibold text-white shadow-sm transition focus:border-cyan-300 focus:outline-none focus:ring-4 focus:ring-cyan-300/10">
+                                @foreach ($sortLabels as $value => $label)
+                                    <option value="{{ $value }}" {{ $sort === $value ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </form>
+
+                        @if ($activeFilters)
+                            <a href="{{ route('admin.tenants.index') }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 px-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white">
+                                Clear
+                            </a>
+                        @endif
+
+                        <button type="button"
+                                x-data
+                                @click="$dispatch('open-modal', 'tenant-filter')"
+                                class="relative inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-slate-950/60 text-cyan-200 shadow-sm transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-300/10"
+                                aria-label="Open tenant filters"
+                                title="Filter tenants">
+                            <i class="fas fa-filter text-sm"></i>
+                            @if ($activeFilters)
+                                <span class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">{{ $activeFilters }}</span>
+                            @endif
+                        </button>
+                    </div>
+                </div>
             </div>
-
-            <form method="GET" action="{{ route('admin.tenants.index') }}" class="mt-5 grid gap-x-4 md:grid-cols-2 lg:grid-cols-[minmax(16rem,1fr)_13rem_13rem_auto] lg:items-end">
-                <x-input
-                    label="Business name"
-                    name="q"
-                    type="search"
-                    :value="request('q')"
-                    placeholder="Search business name"
-                />
-
-                <x-select
-                    label="Status"
-                    name="status"
-                    :value="request('status')"
-                    :options="$statusOptions"
-                    placeholder="All statuses"
-                />
-
-                <x-select
-                    label="Sort by"
-                    name="sort"
-                    :value="$sort"
-                    :options="$sortOptions"
-                    placeholder="Choose an order"
-                />
-
-                <div class="mb-4 flex flex-wrap gap-2 lg:justify-end">
-                    @if ($activeFilters > 0)
-                        <a href="{{ route('admin.tenants.index') }}" class="btn-secondary">Reset</a>
-                    @endif
-                    <button type="submit" class="btn-primary">Apply filters</button>
-                </div>
-            </form>
         </section>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 text-app-body-sm text-ink-muted">
-            <p>
-                @if ($tenants->total() > 0)
-                    Showing {{ $tenants->firstItem() }} to {{ $tenants->lastItem() }} of {{ $tenants->total() }} tenants
-                @else
-                    No tenants to show
-                @endif
-            </p>
-            @if (request('status'))
-                <p>Filtered to <span class="font-semibold text-ink">{{ $statusLabel((string) request('status')) }}</span></p>
-            @endif
+        <div class="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600" x-bind:aria-busy="inFlight.toString()">
+            <span x-text="freshnessText()">Provisioning status loaded with this page.</span>
+            <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" class="font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">Refresh status</button>
         </div>
 
-        @unless ($tenants->isEmpty())
-            <section
-                class="surface-inset flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                aria-label="Provisioning status updates"
-                x-bind:aria-busy="inFlight.toString()"
-            >
-                <div>
-                    <p class="text-app-label text-ink">Provisioning status</p>
-                    <p class="mt-0.5 text-app-body-sm text-ink-muted" x-text="freshnessText()">
-                        Status loaded with this page.
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    class="btn-secondary shrink-0"
-                    x-on:click="requestNow(true)"
-                    x-bind:disabled="inFlight || !online"
-                >
-                    <x-lucide name="refresh-cw" class="h-5 w-5" x-bind:class="{ 'animate-spin': inFlight }" />
-                    <span x-text="inFlight ? 'Refreshing status' : 'Refresh status'">Refresh status</span>
-                </button>
-            </section>
-            <p class="sr-only" aria-live="polite" aria-atomic="true" x-text="announcement"></p>
-            <noscript>
-                <p class="alert alert-info">Refresh this page to check for provisioning status changes.</p>
-            </noscript>
-        @endunless
-
-        @if ($tenants->isEmpty())
-            <section class="empty-state" aria-labelledby="tenant-empty-heading">
-                <h2 id="tenant-empty-heading" class="empty-state-title">No tenants found</h2>
-                <p class="empty-state-copy">
-                    {{ $activeFilters > 0 ? 'Change or reset the filters to see other tenant workspaces.' : 'Create the first tenant workspace to begin provisioning.' }}
-                </p>
-                <div class="mt-5 flex flex-wrap justify-center gap-2">
-                    @if ($activeFilters > 0)
-                        <a href="{{ route('admin.tenants.index') }}" class="btn-secondary">Reset filters</a>
-                    @endif
-                    <a href="{{ route('admin.tenants.create') }}" class="btn-primary">Create tenant</a>
-                </div>
-            </section>
-        @else
-            <section class="space-y-3 md:hidden" aria-label="Tenants">
-                @foreach ($tenants as $tenant)
-                    <article class="surface-panel overflow-hidden" aria-labelledby="tenant-card-title-{{ $loop->iteration }}">
-                        <div class="p-4">
-                            <div class="flex items-start justify-between gap-3">
-                                <div class="min-w-0">
-                                    <h2 id="tenant-card-title-{{ $loop->iteration }}" class="text-app-title break-words text-ink">
-                                        {{ $tenant->shop_name }}
-                                    </h2>
-                                    <p class="mt-1 break-all text-app-body-sm text-ink-muted">{{ $tenant->id }}</p>
-                                </div>
-                                <x-badge
-                                    :status="$tenant->status"
-                                    x-bind:class='statusClassMap(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                    x-text='statusLabel(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                >
-                                    {{ $statusLabel((string) $tenant->status) }}
-                                </x-badge>
-                            </div>
-
-                            <p
-                                class="mt-3 text-app-body-sm text-ink-muted"
-                                x-text='statusSummary(tenant(@js((string) $tenant->getTenantKey())))'
-                            >
-                                {{ $statusSummary((string) $tenant->status) }}
-                            </p>
-                            <p
-                                class="mt-1 text-app-body-sm font-medium text-info"
-                                @if ($initialStageText((string) $tenant->status) === null) hidden @endif
-                                x-bind:hidden='!stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                                x-text='stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                            >
-                                {{ $initialStageText((string) $tenant->status) }}
-                            </p>
-                            <p
-                                class="mt-1 text-app-body-sm font-medium text-danger"
-                                @if ($initialErrorText((string) $tenant->status) === null) hidden @endif
-                                x-bind:hidden='!errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                                x-text='errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                            >
-                                {{ $initialErrorText((string) $tenant->status) }}
-                            </p>
-
-                            <dl class="mt-4 grid gap-3 text-app-body-sm">
-                                <div>
-                                    <dt class="font-semibold text-ink">Owner</dt>
-                                    <dd class="mt-0.5 text-ink-muted">{{ $tenant->owner_name }}</dd>
-                                </div>
-                                <div>
-                                    <dt class="font-semibold text-ink">Contact</dt>
-                                    <dd class="mt-0.5 break-words text-ink-muted">
-                                        {{ $tenant->email }}
-                                        @if ($tenant->phone_number)
-                                            <span class="block">{{ $tenant->phone_number }}</span>
-                                        @endif
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt class="font-semibold text-ink">Created</dt>
-                                    <dd class="mt-0.5 tabular-data text-ink-muted">{{ $tenant->created_at->format('M j, Y') }}</dd>
-                                </div>
-                            </dl>
-                        </div>
-
-                        <div class="flex flex-wrap gap-2 border-t border-divider bg-surface-subtle p-3">
-                            <a href="{{ route('admin.tenants.show', $tenant) }}" class="action-link flex-1">View</a>
-                            <a href="{{ route('admin.tenants.edit', $tenant) }}" class="action-link flex-1">Edit</a>
-                            @if ($tenant->status === 'failed')
-                                <button
-                                    type="button"
-                                    class="action-link border-warning/60 text-warning hover:bg-warning-soft"
-                                    x-data
-                                    x-on:click="$dispatch('open-modal', 'repair-tenant-{{ $tenant->getKey() }}')"
-                                >
-                                    Repair
-                                </button>
-                            @endif
-                            @if ($tenant->status !== 'inactive')
-                                <button
-                                    type="button"
-                                    class="action-link-danger"
-                                    x-data
-                                    x-on:click="$dispatch('open-modal', 'deactivate-tenant-{{ $tenant->getKey() }}')"
-                                >
-                                    Deactivate
-                                </button>
-                            @endif
-                        </div>
-                    </article>
-                @endforeach
-            </section>
-
-            <section class="surface-panel hidden overflow-hidden md:block lg:hidden" aria-label="Tenants">
-                <ul class="divide-y divide-divider">
-                    @foreach ($tenants as $tenant)
-                        <li class="grid gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                            <div class="min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <h2 class="text-app-title break-words text-ink">{{ $tenant->shop_name }}</h2>
-                                    <x-badge
-                                        :status="$tenant->status"
-                                        x-bind:class='statusClassMap(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                        x-text='statusLabel(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                    >
-                                        {{ $statusLabel((string) $tenant->status) }}
-                                    </x-badge>
-                                </div>
-                                <p class="mt-1 break-words text-app-body-sm text-ink-muted">
-                                    {{ $tenant->owner_name }} · {{ $tenant->email }}
-                                </p>
-                                <p class="mt-1 break-all text-app-body-sm text-ink-muted">
-                                    {{ $tenant->id }} · Created {{ $tenant->created_at->format('M j, Y') }}
-                                </p>
-                                <p
-                                    class="mt-2 text-app-body-sm text-ink-muted"
-                                    x-text='statusSummary(tenant(@js((string) $tenant->getTenantKey())))'
-                                >
-                                    {{ $statusSummary((string) $tenant->status) }}
-                                </p>
-                                <p
-                                    class="mt-1 text-app-body-sm font-medium text-info"
-                                    @if ($initialStageText((string) $tenant->status) === null) hidden @endif
-                                    x-bind:hidden='!stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                                    x-text='stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                                >
-                                    {{ $initialStageText((string) $tenant->status) }}
-                                </p>
-                                <p
-                                    class="mt-1 text-app-body-sm font-medium text-danger"
-                                    @if ($initialErrorText((string) $tenant->status) === null) hidden @endif
-                                    x-bind:hidden='!errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                                    x-text='errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                                >
-                                    {{ $initialErrorText((string) $tenant->status) }}
-                                </p>
-                            </div>
-
-                            <div class="flex flex-wrap gap-2 sm:max-w-[19rem] sm:justify-end">
-                                <a href="{{ route('admin.tenants.show', $tenant) }}" class="action-link">View</a>
-                                <a href="{{ route('admin.tenants.edit', $tenant) }}" class="action-link">Edit</a>
-                                @if ($tenant->status === 'failed')
-                                    <button
-                                        type="button"
-                                        class="action-link border-warning/60 text-warning hover:bg-warning-soft"
-                                        x-data
-                                        x-on:click="$dispatch('open-modal', 'repair-tenant-{{ $tenant->getKey() }}')"
-                                    >
-                                        Repair
-                                    </button>
-                                @endif
-                                @if ($tenant->status !== 'inactive')
-                                    <button
-                                        type="button"
-                                        class="action-link-danger"
-                                        x-data
-                                        x-on:click="$dispatch('open-modal', 'deactivate-tenant-{{ $tenant->getKey() }}')"
-                                    >
-                                        Deactivate
-                                    </button>
-                                @endif
-                            </div>
-                        </li>
-                    @endforeach
-                </ul>
-            </section>
-
-            <section class="table-region hidden lg:block" aria-label="Tenants">
-                <table class="table-soft min-w-[1180px]">
-                    <thead>
+        <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div class="min-h-0 flex-1 overflow-auto">
+                <table class="table-soft w-full min-w-[980px]">
+                    <thead class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
                         <tr>
-                            <th scope="col">Tenant ID</th>
-                            <th scope="col">Business Name</th>
-                            <th scope="col">Owner Name</th>
-                            <th scope="col">Email Address</th>
-                            <th scope="col">Contact Number</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Date Created</th>
-                            <th scope="col">Actions</th>
+                            <th>Tenant ID</th>
+                            <th>Business Name</th>
+                            <th>Owner Name</th>
+                            <th>Email Address</th>
+                            <th>Contact Number</th>
+                            <th>Status</th>
+                            <th>Date Created</th>
+                            <th class="w-20">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach ($tenants as $tenant)
+                        @forelse ($tenants as $tenant)
                             <tr>
-                                <td class="max-w-44 break-all">{{ $tenant->id }}</td>
-                                <td class="max-w-52 break-words font-semibold">{{ $tenant->shop_name }}</td>
-                                <td class="max-w-44 break-words">{{ $tenant->owner_name }}</td>
-                                <td class="max-w-56 break-all">{{ $tenant->email }}</td>
-                                <td class="whitespace-nowrap">{{ $tenant->phone_number ?: 'Not provided' }}</td>
+                                <td class="font-medium text-slate-700">{{ $tenant->id }}</td>
+                                <td class="font-semibold text-slate-950">{{ $tenant->shop_name }}</td>
+                                <td class="text-slate-600">{{ $tenant->owner_name }}</td>
+                                <td class="text-slate-600">{{ $tenant->email }}</td>
+                                <td class="text-slate-600">{{ $tenant->phone_number ?? 'N/A' }}</td>
                                 <td>
-                                    <div class="max-w-52">
-                                        <x-badge
-                                            :status="$tenant->status"
-                                            x-bind:class='statusClassMap(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                            x-text='statusLabel(tenant(@js((string) $tenant->getTenantKey())).status)'
-                                        >
-                                            {{ $statusLabel((string) $tenant->status) }}
-                                        </x-badge>
-                                        <p
-                                            class="mt-1 text-app-body-sm text-ink-muted"
-                                            x-text='statusSummary(tenant(@js((string) $tenant->getTenantKey())))'
-                                        >
-                                            {{ $statusSummary((string) $tenant->status) }}
-                                        </p>
-                                        <p
-                                            class="mt-1 text-app-body-sm font-medium text-info"
-                                            @if ($initialStageText((string) $tenant->status) === null) hidden @endif
-                                            x-bind:hidden='!stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                                            x-text='stageText(tenant(@js((string) $tenant->getTenantKey())))'
-                                        >
-                                            {{ $initialStageText((string) $tenant->status) }}
-                                        </p>
-                                        <p
-                                            class="mt-1 text-app-body-sm font-medium text-danger"
-                                            @if ($initialErrorText((string) $tenant->status) === null) hidden @endif
-                                            x-bind:hidden='!errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                                            x-text='errorText(tenant(@js((string) $tenant->getTenantKey())))'
-                                        >
-                                            {{ $initialErrorText((string) $tenant->status) }}
-                                        </p>
-                                    </div>
+                                    <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
+                                        x-bind:class='statusClassMap(tenant(@json((string) $tenant->getTenantKey())).status)'
+                                        x-text='statusLabel(tenant(@json((string) $tenant->getTenantKey())).status)'>{{ ucfirst($tenant->status) }}</span>
+                                    <p class="mt-1 max-w-48 text-xs text-slate-500" x-text='stageText(tenant(@json((string) $tenant->getTenantKey())))'></p>
+                                    <p class="mt-1 max-w-48 text-xs text-red-600" x-text='errorText(tenant(@json((string) $tenant->getTenantKey())))'></p>
                                 </td>
-                                <td class="whitespace-nowrap tabular-data">{{ $tenant->created_at->format('M j, Y') }}</td>
+                                <td class="text-slate-600">{{ $tenant->created_at->format('M d, Y') }}</td>
                                 <td>
-                                    <div class="flex flex-wrap gap-1">
-                                        <a href="{{ route('admin.tenants.show', $tenant) }}" class="action-link">View</a>
-                                        <a href="{{ route('admin.tenants.edit', $tenant) }}" class="action-link">Edit</a>
-                                        @if ($tenant->status === 'failed')
-                                            <button
-                                                type="button"
-                                                class="action-link border-warning/60 text-warning hover:bg-warning-soft"
-                                                x-data
-                                                x-on:click="$dispatch('open-modal', 'repair-tenant-{{ $tenant->getKey() }}')"
-                                            >
-                                                Repair
-                                            </button>
-                                        @endif
-                                        @if ($tenant->status !== 'inactive')
-                                            <button
-                                                type="button"
-                                                class="action-link-danger"
-                                                x-data
-                                                x-on:click="$dispatch('open-modal', 'deactivate-tenant-{{ $tenant->getKey() }}')"
-                                            >
-                                                Deactivate
-                                            </button>
-                                        @else
-                                            <span class="inline-flex min-h-control items-center px-2 text-app-body-sm text-ink-muted">Already inactive</span>
-                                        @endif
-                                    </div>
+                                    <button type="button"
+                                            x-data
+                                            @click="$dispatch('open-modal', 'tenant-actions-{{ $tenant->id }}')"
+                                            class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
+                                            aria-label="Open actions for {{ $tenant->shop_name }}"
+                                            title="Tenant actions">
+                                        <i class="fas fa-ellipsis-h text-sm"></i>
+                                    </button>
+
+                                    <x-modal name="tenant-actions-{{ $tenant->id }}" maxWidth="md">
+                                        <div class="p-6">
+                                            <div class="flex items-start justify-between gap-4">
+                                                <div class="flex items-center gap-3">
+                                                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
+                                                        <i class="fas fa-store text-base"></i>
+                                                    </div>
+                                                    <div>
+                                                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Tenant Actions</p>
+                                                        <h3 class="mt-1 text-lg font-semibold text-slate-950">{{ $tenant->shop_name }}</h3>
+                                                        <p class="mt-1 text-sm text-slate-500">{{ $tenant->email }}</p>
+                                                    </div>
+                                                </div>
+                                                <button type="button"
+                                                        x-data
+                                                        @click="$dispatch('close-modal', 'tenant-actions-{{ $tenant->id }}')"
+                                                        class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                        aria-label="Close actions modal">
+                                                    <i class="fas fa-times text-sm"></i>
+                                                </button>
+                                            </div>
+
+                                            <div class="mt-6 grid gap-3 sm:grid-cols-3">
+                                                <a href="{{ route('admin.tenants.show', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50">
+                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100 transition group-hover:bg-white"><i class="fas fa-eye text-sm"></i></span>
+                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">View</span>
+                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Open tenant profile.</span>
+                                                </a>
+
+                                                <a href="{{ route('admin.tenants.edit', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50">
+                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 transition group-hover:bg-white"><i class="fas fa-pen text-sm"></i></span>
+                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">Edit</span>
+                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Update tenant details.</span>
+                                                </a>
+
+                                                <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Deactivate this tenant? Access will be revoked, but its database will be retained.');">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="group h-full w-full rounded-xl border border-red-200 bg-white p-4 text-left shadow-sm transition hover:bg-red-50">
+                                                        <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-red-700 ring-1 ring-red-100 transition group-hover:bg-white"><i class="fas fa-trash-alt text-sm"></i></span>
+                                                        <span class="mt-4 block text-sm font-semibold text-red-700">Delete</span>
+                                                        <span class="mt-1 block text-xs leading-5 text-red-500">Remove this tenant.</span>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </x-modal>
                                 </td>
                             </tr>
-                        @endforeach
+                        @empty
+                            <tr>
+                                <td colspan="8" class="py-10 text-center text-slate-500">No tenants found. <button type="button" x-data @click="$dispatch('open-modal', 'tenant-create')" class="font-semibold text-cyan-700 hover:underline">Create one</button>.</td>
+                            </tr>
+                        @endforelse
                     </tbody>
                 </table>
-            </section>
-        @endif
+            </div>
 
-        @if ($tenants->hasPages())
-            <nav aria-label="Tenant list pages">
-                {{ $tenants->links() }}
-            </nav>
-        @endif
+            @if ($tenants->hasPages())
+                <div class="shrink-0 border-t border-slate-100 bg-white px-4 py-3">
+                    {{ $tenants->links() }}
+                </div>
+            @endif
+        </section>
     </div>
 
-    @foreach ($tenants as $tenant)
-        @if ($tenant->status === 'failed')
-            <x-modal
-                name="repair-tenant-{{ $tenant->getKey() }}"
-                maxWidth="md"
-                labelledby="repair-tenant-title-{{ $loop->iteration }}"
-                :show="$errors->has('admin_password') && (string) old('repair_tenant_id') === (string) $tenant->getKey()"
-                focusable
-            >
-                <form method="POST" action="{{ route('admin.tenants.repair', $tenant) }}" class="p-5 sm:p-6">
-                    @csrf
-                    <input type="hidden" name="repair_tenant_id" value="{{ $tenant->getKey() }}">
+    <x-modal name="tenant-create" maxWidth="2xl" :show="$errors->any()" focusable>
+        <form method="POST" action="{{ route('admin.tenants.store') }}" class="max-h-[86vh] overflow-y-auto p-6">
+            @csrf
 
-                    <div class="pr-10">
-                        <h2 id="repair-tenant-title-{{ $loop->iteration }}" class="section-heading">
-                            Repair {{ $tenant->shop_name }}
-                        </h2>
-                        <p class="section-description">
-                            Retry this failed provisioning attempt from its safe checkpoint.
-                        </p>
+            <div class="flex items-start justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
+                        <i class="fas fa-store text-base"></i>
                     </div>
-
-                    @if ($tenant->provisioning_error)
-                        <div class="alert alert-danger mt-5">
-                            <p class="font-semibold">Provisioning failed</p>
-                            <p class="mt-1">The latest provisioning attempt did not complete.</p>
-                        </div>
-                    @endif
-
-                    <p class="mt-5 text-app-body-sm text-ink-muted">
-                        Enter a new temporary password for the shop administrator. MAGJP hashes it before the repair job is queued.
-                    </p>
-
-                    <div class="mt-5">
-                        <x-input
-                            label="Temporary shop admin password"
-                            name="admin_password"
-                            id="admin-password-{{ $loop->iteration }}"
-                            type="password"
-                            autocomplete="new-password"
-                            minlength="8"
-                            maxlength="255"
-                            helper="Use at least 8 characters. Share it with the shop administrator through a secure channel."
-                            required
-                        />
-                    </div>
-
-                    <div class="mt-6 flex flex-col-reverse gap-2 border-t border-divider pt-4 sm:flex-row sm:justify-end">
-                        <button
-                            type="button"
-                            class="btn-secondary"
-                            x-on:click="$dispatch('close-modal', 'repair-tenant-{{ $tenant->getKey() }}')"
-                        >
-                            Cancel
-                        </button>
-                        <button type="submit" class="btn-primary">Queue repair</button>
-                    </div>
-                </form>
-            </x-modal>
-        @endif
-
-        @if ($tenant->status !== 'inactive')
-            <x-modal
-                name="deactivate-tenant-{{ $tenant->getKey() }}"
-                maxWidth="md"
-                labelledby="deactivate-tenant-title-{{ $loop->iteration }}"
-                :close-on-backdrop="false"
-            >
-                <div class="p-5 sm:p-6">
-                    <div class="pr-10">
-                        <h2 id="deactivate-tenant-title-{{ $loop->iteration }}" class="section-heading">
-                            Deactivate {{ $tenant->shop_name }}?
-                        </h2>
-                        <p class="section-description">
-                            Confirm the access change before continuing.
-                        </p>
-                    </div>
-
-                    <div class="alert alert-danger mt-5">
-                        <p>
-                            Deactivating <strong>{{ $tenant->shop_name }}</strong> sets its workspace to Inactive. Tenant users lose access or remain unable to sign in. Its tenant database and existing data are retained.
-                        </p>
-                    </div>
-
-                    <p class="mt-4 text-app-body-sm text-ink-muted">
-                        This is not permanent deletion. The tenant can be reactivated later only after its readiness requirements pass.
-                    </p>
-
-                    <div class="mt-6 flex flex-col-reverse gap-2 border-t border-divider pt-4 sm:flex-row sm:justify-end">
-                        <button
-                            type="button"
-                            class="btn-secondary"
-                            x-on:click="$dispatch('close-modal', 'deactivate-tenant-{{ $tenant->getKey() }}')"
-                        >
-                            Cancel
-                        </button>
-                        <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn-danger w-full sm:w-auto">Deactivate tenant</button>
-                        </form>
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Onboarding</p>
+                        <h2 class="mt-1 text-xl font-semibold text-slate-950">Create new tenant</h2>
+                        <p class="mt-1 text-sm leading-6 text-slate-500">Add a shop workspace and configure the primary owner account.</p>
                     </div>
                 </div>
-            </x-modal>
-        @endif
-    @endforeach
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close create tenant modal">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+
+            <div class="mt-6">
+                <x-form-errors />
+            </div>
+
+            <div class="mt-6 grid gap-4 md:grid-cols-2">
+                <div class="md:col-span-2">
+                    <x-input-label for="shop_name" value="Business name" />
+                    <x-text-input id="shop_name" name="shop_name" value="{{ old('shop_name') }}" class="mt-2 block w-full" placeholder="e.g., TechRepair Shop" required />
+                    <x-input-error :messages="$errors->get('shop_name')" class="mt-2" />
+                </div>
+
+                <div class="md:col-span-2">
+                    <x-input-label for="business_address" value="Business address" />
+                    <x-text-input id="business_address" name="business_address" value="{{ old('business_address') }}" class="mt-2 block w-full" placeholder="123 Main St, Makati City" />
+                    <x-input-error :messages="$errors->get('business_address')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="owner_name" value="Owner name" />
+                    <x-text-input id="owner_name" name="owner_name" value="{{ old('owner_name') }}" class="mt-2 block w-full" placeholder="Full name of shop owner" required />
+                    <x-input-error :messages="$errors->get('owner_name')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="email" value="Email address" />
+                    <x-text-input id="email" name="email" type="email" value="{{ old('email') }}" class="mt-2 block w-full" placeholder="owner@example.com" required />
+                    <x-input-error :messages="$errors->get('email')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="phone_number" value="Contact number" />
+                    <x-text-input id="phone_number" name="phone_number" type="tel" value="{{ old('phone_number') }}" class="mt-2 block w-full" placeholder="+63 9XX XXXX XXX" />
+                    <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="username" value="Username" />
+                    <x-text-input id="username" name="username" value="{{ old('username') }}" class="mt-2 block w-full" placeholder="admin username" required />
+                    <x-input-error :messages="$errors->get('username')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="password" value="Password" />
+                    <x-text-input id="password" name="password" type="password" class="mt-2 block w-full" placeholder="Enter password" required />
+                    <x-input-error :messages="$errors->get('password')" class="mt-2" />
+                </div>
+
+                <div>
+                    <x-input-label for="status" value="Status" />
+                    <select id="status" name="status" required class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        <option value="active" {{ old('status', 'active') === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ old('status', 'active') === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                    </select>
+                    <x-input-error :messages="$errors->get('status')" class="mt-2" />
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Cancel</button>
+                <x-primary-button>
+                    <i class="fas fa-save"></i>
+                    Save tenant
+                </x-primary-button>
+            </div>
+        </form>
+    </x-modal>
+    <x-modal name="tenant-filter" maxWidth="lg" focusable>
+        <form method="GET" action="{{ route('admin.tenants.index') }}" class="p-6">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Filters</p>
+                    <h2 class="mt-1 text-xl font-semibold text-slate-950">Refine tenant list</h2>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by business name, narrow by status, and choose how tenants are sorted.</p>
+                </div>
+                <button type="button" x-data @click="$dispatch('close-modal', 'tenant-filter')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close filter modal">
+                    <i class="fas fa-times text-sm"></i>
+                </button>
+            </div>
+
+            <div class="mt-6 grid gap-4 sm:grid-cols-2">
+                <div class="sm:col-span-2">
+                    <x-input-label for="q" value="Business name" />
+                    <x-text-input id="q" name="q" value="{{ request('q') }}" class="mt-2 block w-full" type="search" placeholder="Search business name" />
+                </div>
+                <div>
+                    <x-input-label for="status" value="Status" />
+                    <select id="status" name="status" class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        <option value="">All statuses</option>
+                        <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Active</option>
+                        <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                        <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>Pending</option>
+                        <option value="provisioning" {{ request('status') === 'provisioning' ? 'selected' : '' }}>Provisioning</option>
+                        <option value="failed" {{ request('status') === 'failed' ? 'selected' : '' }}>Failed</option>
+                    </select>
+                </div>
+                <div>
+                    <x-input-label for="sort" value="Sort by" />
+                    <select id="sort" name="sort" class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                        @foreach ($sortLabels as $value => $label)
+                            <option value="{{ $value }}" {{ $sort === $value ? 'selected' : '' }}>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
+            <div class="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
+                <a href="{{ route('admin.tenants.index') }}" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Reset</a>
+                <x-primary-button>
+                    Apply filters
+                </x-primary-button>
+            </div>
+        </form>
+    </x-modal>
 </x-layouts.super-admin>

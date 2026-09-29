@@ -1,48 +1,27 @@
 <x-guest-layout>
-    <x-slot name="title">Forgot password</x-slot>
+    <div class="mb-6">
+        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Account Recovery</p>
+        <h1 class="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Reset your password</h1>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Enter your account email and we will send a secure link so you can create a new password.</p>
+    </div>
 
-    <header class="mb-6">
-        <p class="text-app-label text-primary">Account recovery</p>
-        <h1 class="mt-2 text-app-headline text-ink">Reset your password</h1>
-        <p class="mt-2 max-w-copy text-app-body-sm text-ink-muted">
-            Enter the email address for your shop account. We will send you a secure password reset link.
-        </p>
-    </header>
+    <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    @if (session('status'))
-        <div class="alert alert-success mb-5" role="status">
-            {{ session('status') }}
-        </div>
-    @endif
-
-    <x-form-errors title="We could not send the reset link." />
-
-    <form method="POST" action="{{ route('password.email') }}">
+    <form method="POST" action="{{ route('password.email') }}" class="space-y-5">
         @csrf
 
-        <x-input
-            id="email"
-            type="email"
-            name="email"
-            label="Email address"
-            :value="old('email')"
-            placeholder="you@example.com"
-            autocomplete="email"
-            required
-            autofocus
-        />
+        <div>
+            <x-input-label for="email" :value="__('Email address')" />
+            <x-text-input id="email" class="mt-2 block w-full" type="email" name="email" :value="old('email')" required autofocus placeholder="you@example.com" />
+            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+        </div>
 
         <x-primary-button class="w-full">
-            Email reset link
+            Send reset link
         </x-primary-button>
 
-        <div class="mt-3 text-center">
-            <a
-                href="{{ route('login') }}"
-                class="inline-flex min-h-control items-center justify-center rounded-control px-3 text-app-label text-ink-muted transition duration-state hover:bg-surface-subtle hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-                Back to sign in
-            </a>
+        <div class="text-center">
+            <a href="{{ url('/login') }}" class="text-sm font-semibold text-slate-700 transition hover:text-slate-950">Back to login</a>
         </div>
     </form>
 </x-guest-layout>

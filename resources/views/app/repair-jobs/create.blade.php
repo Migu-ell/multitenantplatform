@@ -1,92 +1,80 @@
-<x-layouts.app title="Create repair">
-    <div class="page-shell max-w-4xl">
-        <header class="border-b border-divider pb-5">
-            <a href="{{ route('app.repair-jobs.index') }}" class="btn-ghost -ml-3">
-                <x-lucide name="arrow-right" class="h-5 w-5 rotate-180" />
-                Back to repair jobs
+<x-layouts.app>
+    <div class="max-w-4xl mx-auto">
+        <!-- Page Header -->
+        <div class="mb-8">
+            <a href="{{ route('app.repair-jobs.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+                <i class="fas fa-arrow-left"></i> Back to Repair Jobs
             </a>
-            <h1 class="page-heading mt-3">Create repair</h1>
-            <p class="page-subheading">Record the customer, assigned technician, device, issue, status, and estimate.</p>
-        </header>
+            <h1 class="text-3xl font-bold text-gray-900">Create Repair Job</h1>
+            <p class="text-gray-600 mt-2">Register a new repair job</p>
+        </div>
 
+        <!-- Create Form -->
         <x-card>
             <x-form-errors />
 
-            <form action="{{ route('app.repair-jobs.store') }}" method="POST">
+            <form action="{{ route('app.repair-jobs.store') }}" method="POST" class="space-y-6">
                 @csrf
 
                 <x-select
                     label="Customer"
                     name="customer_id"
                     :options="$customers->pluck('name', 'id')"
-                    placeholder="Walk-in customer (optional)"
-                    helper="Leave blank when the customer does not have a saved profile."
+                    placeholder="Select customer"
                 />
 
-                <x-select
-                    label="Technician"
-                    name="technician_id"
-                    :options="$technicians->pluck('name', 'id')"
-                    placeholder="Select a technician"
-                    :value="$defaultTechnicianId"
-                    required
-                />
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <x-input
+                        label="Device"
+                        name="device"
+                        placeholder="e.g., iPhone 14, Samsung TV"
+                        required
+                    />
 
-                <x-input
-                    label="Device"
-                    name="device"
-                    placeholder="Example: iPhone 14 or Samsung TV"
-                    maxlength="150"
-                    required
-                />
+                    <x-select
+                        label="Technician"
+                        name="technician_id"
+                        :options="$technicians->pluck('name', 'id')"
+                        placeholder="Assign technician"
+                        value="{{ $defaultTechnicianId }}"
+                    />
+                </div>
 
-                <div class="field-group mb-4">
-                    <label for="issue_description" class="form-label">Issue description</label>
-                    <textarea
-                        id="issue_description"
-                        name="issue_description"
-                        rows="5"
-                        class="form-control w-full resize-y placeholder:text-ink-muted"
-                        placeholder="Describe the reported issue and visible damage."
-                        @if ($errors->has('issue_description')) aria-invalid="true" aria-describedby="issue_description-error" @endif
-                    >{{ old('issue_description') }}</textarea>
+                <div>
+                    <label for="issue_description" class="block text-sm font-medium text-gray-700 mb-1">
+                        Description / Issue
+                    </label>
+                    <textarea id="issue_description" name="issue_description" rows="4" placeholder="Describe the issue and damage..."
+                              class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">{{ old('issue_description') }}</textarea>
                     @if ($errors->has('issue_description'))
-                        <p id="issue_description-error" class="form-error" aria-live="polite">
-                            {{ $errors->first('issue_description') }}
-                        </p>
+                        <p class="text-red-500 text-sm mt-1">{{ $errors->first('issue_description') }}</p>
                     @endif
                 </div>
 
-                <x-select
-                    label="Status"
-                    name="status"
-                    :options="[
-                        'pending' => 'Pending',
-                        'in_progress' => 'In progress',
-                        'completed' => 'Completed',
-                        'released' => 'Released',
-                    ]"
-                    value="pending"
-                    required
-                />
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <x-select
+                        label="Status"
+                        name="status"
+                        :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
+                        value="pending"
+                        required
+                    />
 
-                <x-input
-                    label="Estimated cost (₱)"
-                    name="estimated_cost"
-                    type="number"
-                    inputmode="decimal"
-                    min="0"
-                    step="0.01"
-                    placeholder="0.00"
-                    helper="Optional. Enter zero or a positive amount."
-                />
+                    <x-input
+                        label="Estimated Cost (₱)"
+                        name="estimated_cost"
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                    />
+                </div>
 
-                <div class="mt-6 flex flex-col-reverse gap-2 border-t border-divider pt-4 sm:flex-row sm:justify-end">
+                <div class="pt-4 flex justify-end gap-3">
                     <x-button href="{{ route('app.repair-jobs.index') }}" variant="secondary">
                         Cancel
                     </x-button>
-                    <x-button type="submit">
-                        Create repair
+                    <x-button type="submit" variant="primary">
+                        <i class="fas fa-save"></i> Create Job
                     </x-button>
                 </div>
             </form>

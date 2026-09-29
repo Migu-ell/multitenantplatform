@@ -535,9 +535,9 @@ test.describe('offline POS release gate', () => {
             const adminPage = await adminContext.newPage();
 
             await adminPage.goto(tenantPath(`/products/${queued.product.id}/edit`));
-            await adminPage.getByLabel('Selling price (₱)').fill(changedPrice);
+            await adminPage.getByLabel('Price (₱)').fill(changedPrice);
             await adminPage
-                .getByRole('button', { name: 'Save changes', exact: true })
+                .getByRole('button', { name: 'Update Product', exact: false })
                 .click();
             await expect(adminPage).toHaveURL(/\/products$/);
         } finally {
@@ -635,11 +635,15 @@ test.describe('offline POS release gate', () => {
     }) => {
         const runtime = watchRuntime(page);
 
+        // This test ends its session; keep the shared storage state valid for later tests.
+        await page.context().clearCookies();
+        await signIn(page, 'cashier');
+
         await waitForPosReady(page);
         await setOffline(page);
         await queueCashSale(page, 'Replacement battery');
         await page
-            .getByRole('button', { name: 'Log out', exact: true })
+            .getByRole('button', { name: /Logout/ })
             .first()
             .click();
 
@@ -677,7 +681,7 @@ test.describe('offline POS release gate', () => {
             && response.request().method() === 'POST'
         ));
         await page
-            .getByRole('button', { name: 'Log out', exact: true })
+            .getByRole('button', { name: /Logout/ })
             .first()
             .click();
         const logoutResponse = await logoutResponsePromise;
@@ -701,3 +705,72 @@ test.describe('offline POS release gate', () => {
         runtime.assert();
     });
 });
+
+test.describe('shop administrator offline checkout', () => {
+    test.use({ storageState: authState('shop_admin') });
+
+    test('persists and syncs a cash sale made without a connection', async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== 'desktop', 'Stateful checkout runs once.');
+
+        const runtime = watchRuntime(page);
+        await waitForPosReady(page);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Universal phone screen');
+        const responsePromise = page.waitForResponse((response) => (
+            response.url().endsWith('/sales/offline-sync')
+            && response.request().method() === 'POST'
+        ));
+
+        await page.context().setOffline(false);
+
+        const response = await responsePromise;
+        expect(response.status()).toBe(201);
+        expect((await response.json()).data).toMatchObject({
+            client_operation_id: queued.operationId,
+            replayed: false,
+        });
+        await expect
+            .poll(async () => (await posSnapshot(page))?.queueCount)
+            .toBe(0);
+        await waitForStock(page, queued.product.id, queued.product.stock - 1);
+        runtime.assert();
+    });
+});
+
+for (const role of ['cashier', 'shop_admin']) {
+    test.describe(`${role} online checkout`, () => {
+        test.use({ storageState: authState(role) });
+
+        test('completes a cash sale and updates stock', async ({ page }, testInfo) => {
+            test.skip(testInfo.project.name !== 'desktop', 'Stateful checkout runs once.');
+
+            const runtime = watchRuntime(page);
+            await waitForPosReady(page);
+            const initialState = await posSnapshot(page);
+            const product = initialState.products.find(({ name }) => (
+                name === 'Universal phone screen'
+            ));
+            expect(product?.stock).toBeGreaterThan(0);
+
+            await page.getByRole('button', { name: /Universal phone screen/ }).click();
+            await page.getByLabel('Amount paid').fill('5000.00');
+            const responsePromise = page.waitForResponse((response) => (
+                response.url().endsWith('/sales/offline-sync')
+                && response.request().method() === 'POST'
+            ));
+            await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+
+            const response = await responsePromise;
+            expect(response.status()).toBe(201);
+            expect((await response.json()).data).toMatchObject({ replayed: false });
+            await expect
+                .poll(async () => (await posSnapshot(page))?.cartLength)
+                .toBe(0);
+            await expect
+                .poll(async () => (await posSnapshot(page))?.queueCount)
+                .toBe(0);
+            await waitForStock(page, product.id, product.stock - 1);
+            runtime.assert();
+        });
+    });
+}
