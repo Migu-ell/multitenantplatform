@@ -21,20 +21,20 @@ class DashboardController extends Controller
         $monthInput = request('month');
         try {
             $monthDate = $monthInput
-                ? Carbon::createFromFormat('Y-m', $monthInput)->startOfMonth()
-                : Carbon::now()->startOfMonth();
+                ? Carbon::createFromFormat('!Y-m', $monthInput, BuildShopAdminDashboardSnapshot::TIME_ZONE)->startOfMonth()
+                : Carbon::now(BuildShopAdminDashboardSnapshot::TIME_ZONE)->startOfMonth();
         } catch (\Throwable $e) {
-            $monthDate = Carbon::now()->startOfMonth();
+            $monthDate = Carbon::now(BuildShopAdminDashboardSnapshot::TIME_ZONE)->startOfMonth();
         }
 
         $monthStart = $monthDate->copy()->startOfMonth();
-        $monthEnd = $monthDate->copy()->endOfMonth();
+        $monthEnd = $monthDate->copy()->addMonth()->startOfMonth();
         $selectedMonth = $monthDate->format('Y-m');
         $selectedMonthLabel = $monthDate->format('F Y');
 
         $monthOptions = [];
         for ($i = 0; $i < 12; $i++) {
-            $date = Carbon::now()->startOfMonth()->subMonths($i);
+            $date = Carbon::now(BuildShopAdminDashboardSnapshot::TIME_ZONE)->startOfMonth()->subMonths($i);
             $monthOptions[] = [
                 'value' => $date->format('Y-m'),
                 'label' => $date->format('F Y'),
@@ -72,25 +72,30 @@ class DashboardController extends Controller
             if ($role === 'cashier') {
                 $salesQuery->where('cashier_id', $user->id);
 
+                $today = Carbon::now(BuildShopAdminDashboardSnapshot::TIME_ZONE);
                 $todaySales = (clone $salesQuery)
-                    ->whereDate('created_at', today())
+                    ->occurredBetween($today->copy()->startOfDay()->utc(), $today->copy()->addDay()->startOfDay()->utc())
                     ->sum('total_amount');
 
                 if ($todaySales == 0) {
-                    $latestSaleAt = (clone $salesQuery)->max('created_at');
-                    if ($latestSaleAt) {
-                        $latestDate = Carbon::parse($latestSaleAt);
+                    $latestSale = (clone $salesQuery)->latestOccurrence()->first(['occurred_at', 'created_at']);
+                    if (($latestSaleAt = $latestSale?->saleTime()) !== null) {
+                        $latestDate = $latestSaleAt->setTimezone(BuildShopAdminDashboardSnapshot::TIME_ZONE);
                         $todaySales = (clone $salesQuery)
-                            ->whereDate('created_at', $latestDate->toDateString())
+                            ->occurredBetween(
+                                $latestDate->startOfDay()->utc(),
+                                $latestDate->addDay()->startOfDay()->utc(),
+                            )
                             ->sum('total_amount');
                         $todaySalesLabel = 'Latest Sales ('.$latestDate->format('M d').')';
                     }
                 }
             }
 
+            $salesTable = (new Sale)->getTable();
             $salesByDay = (clone $salesQuery)
-                ->whereBetween('created_at', [$monthStart, $monthEnd])
-                ->selectRaw('DATE(created_at) as date, SUM(total_amount) as total')
+                ->occurredBetween($monthStart->copy()->utc(), $monthEnd->copy()->utc())
+                ->selectRaw("DATE(DATE_ADD(COALESCE({$salesTable}.occurred_at, {$salesTable}.created_at), INTERVAL 8 HOUR)) as date, SUM(total_amount) as total")
                 ->groupBy('date')
                 ->pluck('total', 'date');
 
@@ -173,7 +178,7 @@ class DashboardController extends Controller
         if ($role === 'cashier') {
             $recentTransactions = (clone $salesQuery)
                 ->with(['customer', 'items'])
-                ->latest()
+                ->latestOccurrence()
                 ->limit(8)
                 ->get();
 

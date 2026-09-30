@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreSaleRequest;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Support\Sales\TenantSalesTax;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -22,15 +23,16 @@ class SaleController extends Controller
             $salesQuery->where('cashier_id', auth()->id());
         }
 
-        $sales = $salesQuery->latest()->paginate(15);
+        $sales = $salesQuery->latestOccurrence()->paginate(15);
 
         return view('app.sales.index', compact('sales'));
     }
 
-    public function create(BuildOfflineOwnerKeyAction $buildOfflineOwnerKey)
+    public function create(BuildOfflineOwnerKeyAction $buildOfflineOwnerKey, TenantSalesTax $tenantSalesTax)
     {
         Gate::authorize('create', Sale::class);
         $offlineOwnerKey = $buildOfflineOwnerKey->execute(tenant(), auth('web')->user());
+        $taxBasisPoints = $tenantSalesTax->currentBasisPoints();
         $products = Product::where('is_active', true)
             ->with('category')
             ->get(['id', 'sku', 'name', 'price', 'stock', 'uom', 'category_id'])
@@ -49,7 +51,7 @@ class SaleController extends Controller
         $categories = $products->pluck('category_name')->unique()->filter()->values();
 
         $recentTransactions = Sale::with(['cashier'])
-            ->latest()
+            ->latestOccurrence()
             ->limit(5)
             ->get();
 
@@ -64,6 +66,7 @@ class SaleController extends Controller
             'recentTransactions',
             'lowStockProducts',
             'offlineOwnerKey',
+            'taxBasisPoints',
         ));
     }
 

@@ -1,0 +1,38 @@
+# Experimental single-host 2 GiB profile. Apply after compose.production.yaml.
+# These are hard container ceilings, not measured steady-state usage.
+services:
+  mysql:
+    mem_limit: 704m
+    volumes:
+      - ./docker/production/pilot/mysql.cnf:/etc/mysql/conf.d/zz-pilot.cnf:ro
+
+  redis:
+    mem_limit: 224m
+    volumes:
+      - ./docker/production/pilot/redis.conf:/usr/local/etc/redis/redis.production.conf:ro
+
+  php:
+    mem_limit: 384m
+    environment:
+      ML_FORECASTING_ENABLED: 'false'
+    volumes:
+      - ./docker/production/pilot/php-fpm.conf:/usr/local/etc/php-fpm.d/zz-production.conf:ro
+      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+
+  web:
+    mem_limit: 80m
+
+  worker:
+    mem_limit: 160m
+    volumes:
+      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+
+  central-provisioning-worker:
+    mem_limit: 208m
+    volumes:
+      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+
+  scheduler:
+    mem_limit: 112m
+    volumes:
+      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro

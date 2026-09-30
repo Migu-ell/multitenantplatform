@@ -8,7 +8,9 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\Support\Sales\TenantSalesTax;
 use App\ValueObjects\Sales\OfflineSaleContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,11 +19,19 @@ class RecordSaleAction
 {
     private const MAX_MONEY_CENTS = 9_999_999_999;
 
+    public function __construct(
+        private readonly TenantSalesTax $tenantSalesTax,
+    ) {}
+
     public function execute(
         array $validated,
         User $cashier,
         ?OfflineSaleContext $offlineContext = null,
     ): Sale {
+        $occurredAt = $offlineContext === null
+            ? CarbonImmutable::now('UTC')
+            : OfflineSaleContext::parseOccurredAt($validated['occurred_at'] ?? null);
+
         $quantities = collect($validated['cart_items'])
             ->groupBy('id')
             ->map(fn ($rows) => (int) $rows->sum('quantity'))
@@ -36,7 +46,9 @@ class RecordSaleAction
             $cashier,
             $quantities,
             $offlineContext,
+            $occurredAt,
         ): Sale {
+            $taxBasisPoints = $this->tenantSalesTax->currentBasisPoints();
             $products = Product::query()
                 ->whereIn('id', $quantities->keys())
                 ->orderBy('id')
@@ -46,6 +58,13 @@ class RecordSaleAction
 
             if ($offlineContext !== null) {
                 $conflicts = $this->offlineConflicts($quantities, $products, $offlineContext);
+                if ($offlineContext->expectedTaxBasisPoints !== $taxBasisPoints) {
+                    array_unshift($conflicts, [
+                        'type' => 'tax_changed',
+                        'expected_tax_basis_points' => $offlineContext->expectedTaxBasisPoints,
+                        'current_tax_basis_points' => $taxBasisPoints,
+                    ]);
+                }
                 if ($conflicts !== []) {
                     throw OfflineSaleConflict::sale($conflicts);
                 }
@@ -78,13 +97,23 @@ class RecordSaleAction
                 $items[] = compact('product', 'quantity', 'unitPriceCents', 'lineTotalCents');
             }
 
-            $discountCents = $this->moneyToCents($validated['discount'] ?? '0', 'discount');
+            $discountType = $validated['discount_type'] ?? 'amount';
+            if (! in_array($discountType, ['amount', 'percent'], true)) {
+                throw ValidationException::withMessages(['discount_type' => 'Choose a fixed amount or percentage discount.']);
+            }
+            $discountValue = $this->moneyToCents($validated['discount'] ?? '0', 'discount');
+            if ($discountType === 'percent' && $discountValue > 10_000) {
+                throw ValidationException::withMessages(['discount' => 'The percentage discount may not exceed 100%.']);
+            }
+            $discountCents = $discountType === 'percent'
+                ? intdiv(($subtotalCents * $discountValue) + 5_000, 10_000)
+                : $discountValue;
             if ($discountCents > $subtotalCents) {
                 throw ValidationException::withMessages(['discount' => 'The discount may not exceed the subtotal.']);
             }
 
             $taxBaseCents = $subtotalCents - $discountCents;
-            $vatCents = intdiv(($taxBaseCents * 12) + 50, 100);
+            $vatCents = intdiv(($taxBaseCents * $taxBasisPoints) + 5_000, 10_000);
             if ($vatCents > self::MAX_MONEY_CENTS - $taxBaseCents) {
                 throw ValidationException::withMessages(['cart_items' => 'The sale total exceeds the supported limit.']);
             }
@@ -112,6 +141,7 @@ class RecordSaleAction
                 'payment_method' => $validated['payment_method'],
                 'client_operation_id' => $offlineContext?->clientOperationId,
                 'client_payload_hash' => $offlineContext?->payloadHash,
+                'occurred_at' => $occurredAt,
             ]);
 
             foreach ($items as $item) {

@@ -7,6 +7,7 @@ namespace App\Actions\Sales;
 use App\Exceptions\Sales\OfflineSaleConflict;
 use App\Models\Sale;
 use App\Models\User;
+use App\Support\Sales\TenantSalesTax;
 use App\ValueObjects\Sales\OfflineSaleContext;
 use App\ValueObjects\Sales\OfflineSaleSyncResult;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -36,15 +37,17 @@ final class SyncOfflineSaleAction
             ]);
         }
 
-        [$payloadHash, $expectedUnitPriceCents] = $this->canonicalPayload($validated, $cashier);
+        $occurredAt = OfflineSaleContext::parseOccurredAt($validated['occurred_at'] ?? null);
+        [$payloadHash, $preTimestampPayloadHash, $legacyPayloadHash, $expectedTaxBasisPoints, $expectedUnitPriceCents] = $this->canonicalPayload($validated, $cashier, $occurredAt?->format('Y-m-d\TH:i:s.v\Z'));
         $context = new OfflineSaleContext(
             $clientOperationId,
             $payloadHash,
+            $expectedTaxBasisPoints,
             $expectedUnitPriceCents,
         );
 
         if ($existing = $this->findExisting($clientOperationId)) {
-            return $this->replay($existing, $cashier, $payloadHash);
+            return $this->replay($existing, $cashier, $payloadHash, $preTimestampPayloadHash, $legacyPayloadHash);
         }
 
         try {
@@ -53,7 +56,7 @@ final class SyncOfflineSaleAction
             return new OfflineSaleSyncResult($this->loadItems($sale), false);
         } catch (OfflineSaleConflict|UniqueConstraintViolationException|ValidationException $exception) {
             if ($existing = $this->findExisting($clientOperationId)) {
-                return $this->replay($existing, $cashier, $payloadHash);
+                return $this->replay($existing, $cashier, $payloadHash, $preTimestampPayloadHash, $legacyPayloadHash);
             }
 
             throw $exception;
@@ -61,10 +64,20 @@ final class SyncOfflineSaleAction
     }
 
     /**
-     * @return array{0: string, 1: array<int, int>}
+     * @return array{0: string, 1: string, 2: ?string, 3: int, 4: array<int, int>}
      */
-    private function canonicalPayload(array $validated, User $cashier): array
+    private function canonicalPayload(array $validated, User $cashier, ?string $occurredAt): array
     {
+        $expectedTax = $validated['expected_tax_basis_points'] ?? TenantSalesTax::DEFAULT_BASIS_POINTS;
+        if ((! is_int($expectedTax) && (! is_string($expectedTax) || preg_match('/\A(0|[1-9][0-9]*)\z/', $expectedTax) !== 1))
+            || (int) $expectedTax < 0
+            || (int) $expectedTax > 10_000
+        ) {
+            throw ValidationException::withMessages([
+                'expected_tax_basis_points' => 'The expected tax basis points must be an integer from 0 to 10000.',
+            ]);
+        }
+        $expectedTaxBasisPoints = (int) $expectedTax;
         $quantities = [];
         $expectedUnitPriceCents = [];
 
@@ -131,8 +144,31 @@ final class SyncOfflineSaleAction
             'items' => $items,
         ];
 
+        $discountType = $validated['discount_type'] ?? 'amount';
+        if (! in_array($discountType, ['amount', 'percent'], true)) {
+            throw ValidationException::withMessages(['discount_type' => 'Choose a fixed amount or percentage discount.']);
+        }
+        if ($discountType === 'percent') {
+            if ($canonical['discount_cents'] > 10_000) {
+                throw ValidationException::withMessages(['discount' => 'The percentage discount may not exceed 100%.']);
+            }
+            $canonical['discount_type'] = 'percent';
+        }
+
+        $legacyPayloadHash = $expectedTaxBasisPoints === TenantSalesTax::DEFAULT_BASIS_POINTS && $discountType === 'amount'
+            ? hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))
+            : null;
+        $canonical['expected_tax_basis_points'] = $expectedTaxBasisPoints;
+        $preTimestampPayloadHash = hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        if ($occurredAt !== null) {
+            $canonical['occurred_at'] = $occurredAt;
+        }
+
         return [
             hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+            $preTimestampPayloadHash,
+            $legacyPayloadHash,
+            $expectedTaxBasisPoints,
             $expectedUnitPriceCents,
         ];
     }
@@ -145,13 +181,16 @@ final class SyncOfflineSaleAction
             ->first();
     }
 
-    private function replay(Sale $sale, User $cashier, string $payloadHash): OfflineSaleSyncResult
+    private function replay(Sale $sale, User $cashier, string $payloadHash, string $preTimestampPayloadHash, ?string $legacyPayloadHash): OfflineSaleSyncResult
     {
         $storedHash = (string) $sale->client_payload_hash;
 
         if ((int) $sale->cashier_id !== (int) $cashier->getKey()
             || mb_strlen($storedHash) !== 64
-            || ! hash_equals($storedHash, $payloadHash)
+            || (! hash_equals($storedHash, $payloadHash)
+                && ! ($sale->occurred_at === null
+                    && (hash_equals($storedHash, $preTimestampPayloadHash)
+                        || ($legacyPayloadHash !== null && hash_equals($storedHash, $legacyPayloadHash)))))
         ) {
             throw OfflineSaleConflict::idempotency();
         }

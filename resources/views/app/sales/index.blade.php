@@ -29,7 +29,7 @@
                             <th>Items</th>
                             <th>Total Amount</th>
                             <th>Payment Method</th>
-                            <th>Date</th>
+                            <th>Sold</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -40,7 +40,7 @@
                                 <td class="text-slate-600">{{ $sale->items->sum('quantity') }} items</td>
                                 <td class="font-semibold text-slate-900">₱{{ number_format($sale->total_amount, 2) }}</td>
                                 <td class="text-slate-600">{{ ucfirst($sale->payment_method) }}</td>
-                                <td class="text-slate-600">{{ $sale->created_at->format('M d, Y H:i') }}</td>
+                                <td class="text-slate-600">{{ $sale->saleTime()?->setTimezone(\App\Actions\Dashboard\BuildShopAdminDashboardSnapshot::TIME_ZONE)->format('M d, Y H:i') }}</td>
                             </tr>
                         @empty
                             <tr>

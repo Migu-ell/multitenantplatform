@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 test('inventory import routes require authentication and a shop administrator', function (): void {
@@ -233,15 +234,54 @@ test('large confirmations queue an encrypted batch and expose only safe status f
     expect($response->getContent())->not->toContain('Widget alpha');
 });
 
-test('a batch route cannot bind through another tenant database', function (): void {
+test('a tenant cannot download another tenant import report or access its private file', function (): void {
     [$tenantA, $adminA] = provisionTestTenant(importWizardTenantId('tenant-a'), importWizardDomain('tenant-a'));
     [$tenantB, $adminB] = provisionTestTenant(importWizardTenantId('tenant-b'), importWizardDomain('tenant-b'));
-    $batch = importWizardUploadedCsv($tenantA, $adminA);
+    $batch = importWizardPreparedCsv($tenantB, $adminB);
 
     $this->actingAs($adminB, 'web')
         ->withSession(['tenant_context_id' => $tenantB->id])
-        ->get(importWizardUrl($tenantB, "/import/{$batch->id}"))
-        ->assertNotFound();
+        ->post(importWizardUrl($tenantB, "/import/{$batch->id}/confirm"), [
+            'batch_version' => $batch->version,
+            'confirmation_token' => (string) Str::uuid(),
+            'duplicate_strategy' => 'fail',
+            'confirm_import' => '1',
+        ])
+        ->assertRedirect(importWizardUrl($tenantB, "/import/{$batch->id}"));
+
+    initializeTestTenant($tenantB);
+    $batch->refresh();
+    $reportPath = (string) $batch->report_path;
+    expect($batch->status)->toBe(InventoryImportBatchStatus::Completed)
+        ->and($reportPath)->toBe("inventory-imports/{$batch->id}/result.json")
+        ->and(Storage::disk('local')->exists($reportPath))->toBeTrue();
+    tenancy()->end();
+
+    $ownReport = $this->actingAs($adminB, 'web')
+        ->withSession(['tenant_context_id' => $tenantB->id])
+        ->get(importWizardUrl($tenantB, "/import/{$batch->id}/report"))
+        ->assertOk()
+        ->assertDownload('inventory-import-completed.csv')
+        ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+    $csv = $ownReport->streamedContent();
+    $metrics = array_map(static fn (string $line): array => str_getcsv($line, ',', '"', ''),
+        preg_split('/\r?\n/', trim($csv)));
+    expect($metrics)->toContain(['Created products', '2']);
+    expect($csv)->not->toContain('Widget alpha');
+
+    foreach ([
+        "/import/{$batch->id}",
+        "/import/{$batch->id}/status",
+        "/import/{$batch->id}/report",
+    ] as $path) {
+        $this->actingAs($adminA, 'web')
+            ->withSession(['tenant_context_id' => $tenantA->id])
+            ->get(importWizardUrl($tenantA, $path))
+            ->assertNotFound();
+    }
+
+    initializeTestTenant($tenantA);
+    expect(Storage::disk('local')->exists($reportPath))->toBeFalse();
 });
 
 test('invalid upload content is rejected and the template is downloadable', function (): void {

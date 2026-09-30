@@ -89,6 +89,57 @@ test('sale action normalizes duplicates uses database prices and records exact l
         ->and($log->action_type)->toBe('sale');
 });
 
+test('a tenant with zero sales tax records no VAT and exact cash change', function (): void {
+    [$tenant, $admin] = provisionTestTenant(saleTenantId('no-vat'), saleDomain('no-vat'));
+    $tenant->sales_tax_basis_points = 0;
+    $tenant->save();
+    initializeTestTenant($tenant);
+
+    $product = Product::query()->create(saleProductAttributes('No VAT product', [
+        'price' => '19.99',
+        'stock' => 2,
+    ]));
+
+    $sale = app(RecordSaleAction::class)->execute([
+        'payment_method' => 'cash',
+        'amount_paid' => '20.00',
+        'discount' => '0.01',
+        'cart_items' => [['id' => $product->id, 'quantity' => 1]],
+    ], $admin);
+
+    expect($sale->subtotal)->toBe('19.99')
+        ->and($sale->discount_amount)->toBe('0.01')
+        ->and($sale->vat_amount)->toBe('0.00')
+        ->and($sale->total_amount)->toBe('19.98')
+        ->and($sale->change_amount)->toBe('0.02')
+        ->and($product->fresh()->stock)->toBe(1);
+});
+
+test('percentage discounts round to cents before tax and reject rates above one hundred', function (): void {
+    [$tenant, $admin] = provisionTestTenant(saleTenantId('percent'), saleDomain('percent'));
+    initializeTestTenant($tenant);
+    $product = Product::query()->create(saleProductAttributes('Percentage product', ['price' => '19.99', 'stock' => 5]));
+    $payload = [
+        'payment_method' => 'cash', 'amount_paid' => '50.00',
+        'discount_type' => 'percent', 'discount' => '10.00',
+        'cart_items' => [['id' => $product->id, 'quantity' => 2]],
+    ];
+    $action = app(RecordSaleAction::class);
+    try {
+        $action->execute(array_replace($payload, ['discount' => '100.01']), $admin);
+        $this->fail('A percentage greater than one hundred was accepted.');
+    } catch (ValidationException $exception) {
+        expect($exception->errors())->toHaveKey('discount');
+    }
+    expect(Sale::query()->count())->toBe(0)->and($product->fresh()->stock)->toBe(5);
+    $sale = $action->execute($payload, $admin);
+    expect($sale->subtotal)->toBe('39.98')
+        ->and($sale->discount_amount)->toBe('4.00')
+        ->and($sale->vat_amount)->toBe('4.32')
+        ->and($sale->total_amount)->toBe('40.30')
+        ->and($sale->change_amount)->toBe('9.70');
+});
+
 test('discount and insufficient cash failures roll back without partial ledger writes', function (): void {
     [$tenant, $admin] = provisionTestTenant(saleTenantId('rollback'), saleDomain('rollback'));
     initializeTestTenant($tenant);

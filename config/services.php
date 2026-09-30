@@ -36,5 +36,6 @@ return [
     ],
 
     'ml_service_url' => env('ML_SERVICE_URL', 'http://localhost:8001'),
+    'ml_forecasting_enabled' => env('ML_FORECASTING_ENABLED', true),
 
 ];

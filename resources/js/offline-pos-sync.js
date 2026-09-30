@@ -6,9 +6,12 @@ import {
 function requestBody(operation) {
     return {
         client_operation_id: operation.client_operation_id,
+        occurred_at: operation.created_at_local,
         payment_method: 'cash',
         amount_paid: operation.amount_paid,
         discount: operation.discount ?? null,
+        discount_type: operation.discount_type ?? 'amount',
+        expected_tax_basis_points: operation.expected_tax_basis_points ?? 1200,
         cart_items: operation.cart_items.map((item) => ({
             id: item.id,
             quantity: item.quantity,
@@ -37,7 +40,7 @@ function safeMessage(payload, fallback) {
         : fallback;
 }
 
-export async function syncOfflineSales({
+async function syncOfflineSalesUnlocked({
     ownerKey,
     url,
     csrfToken,
@@ -180,7 +183,14 @@ export async function syncOfflineSales({
             ),
         });
 
-        return { status: 'transient', synced: 0 };
+        const retryAfter = Number(response.headers.get('Retry-After'));
+        return {
+            status: 'transient',
+            synced: 0,
+            retryAfterSeconds: Number.isInteger(retryAfter) && retryAfter > 0
+                ? Math.min(retryAfter, 300)
+                : null,
+        };
     }
 
     await updateOfflineSale(ownerKey, operation.client_operation_id, {
@@ -193,4 +203,17 @@ export async function syncOfflineSales({
     });
 
     return { status: 'review', synced: 0 };
+}
+
+export async function syncOfflineSales(options) {
+    if (navigator.locks?.request) {
+        return navigator.locks.request(
+            `magjp-pos-sync:${options.ownerKey}`,
+            { mode: 'exclusive' },
+            () => syncOfflineSalesUnlocked(options),
+        );
+    }
+
+    // The server deduplicates client_operation_id when the browser has no Web Locks API.
+    return syncOfflineSalesUnlocked(options);
 }

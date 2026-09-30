@@ -84,7 +84,7 @@
                             <th class="px-4 py-3 font-semibold">Amount</th>
                             <th class="px-4 py-3 font-semibold">Items</th>
                             <th class="px-4 py-3 font-semibold">Payment</th>
-                            <th class="px-4 py-3 font-semibold">Date</th>
+                            <th class="px-4 py-3 font-semibold">Sold</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200">
@@ -95,7 +95,7 @@
                                 <td class="px-4 py-4 font-semibold text-slate-900">&#8369;{{ number_format($sale->total_amount, 2) }}</td>
                                 <td class="px-4 py-4">{{ $sale->items->sum('quantity') }} items</td>
                                 <td class="px-4 py-4">{{ ucfirst($sale->payment_method ?? 'cash') }}</td>
-                                <td class="px-4 py-4">{{ $sale->created_at->format('M d, Y') }}</td>
+                                <td class="px-4 py-4">{{ $sale->saleTime()?->setTimezone(\App\Actions\Dashboard\BuildShopAdminDashboardSnapshot::TIME_ZONE)->format('M d, Y') }}</td>
                             </tr>
                         @empty
                             <tr>
