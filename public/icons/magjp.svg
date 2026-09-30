@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="MAGJP">
-    <rect width="48" height="48" fill="#047857" />
-    <path
-        d="M12.5 33V15L24 24.5L35.5 15V33"
-        fill="none"
-        stroke="#FFFFFF"
-        stroke-width="4"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-    />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="CESSNET">
+    <rect width="48" height="48" rx="10" fill="#0F172A" />
+    <rect x="13" y="13" width="22" height="22" rx="5" fill="#86EFAC" />
+    <rect x="19" y="19" width="10" height="10" rx="2" fill="#0F172A" />
+    <path d="M18 9v4m12-4v4M18 35v4m12-4v4M9 18h4m-4 12h4m22-12h4m-4 12h4" stroke="#67E8F9" stroke-width="2.5" stroke-linecap="round" />
 </svg>

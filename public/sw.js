@@ -1,12 +1,23 @@
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_PREFIX = 'magjp-pos-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`;
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${CACHE_VERSION}`;
 const GENERIC_SHELL = [
     '/offline.html',
+    '/build/offline-pos.html',
     '/manifest.webmanifest',
     '/icons/magjp.svg',
 ];
+
+async function primeOfflineShell() {
+    const shell = await caches.open(SHELL_CACHE);
+    await shell.addAll(GENERIC_SHELL);
+    const response = await shell.match('/build/offline-pos.html');
+    const html = await response.text();
+    const assets = [...html.matchAll(/(?:src|href)="(\/build\/assets\/[^"<>]+)"/g)]
+        .map((match) => match[1]);
+    await (await caches.open(STATIC_CACHE)).addAll([...new Set(assets)]);
+}
 
 function isSameOrigin(url) {
     return url.origin === self.location.origin;
@@ -47,8 +58,7 @@ async function cacheFirst(request, cacheName) {
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches.open(SHELL_CACHE)
-            .then((cache) => cache.addAll(GENERIC_SHELL))
+        primeOfflineShell()
             .then(() => self.skipWaiting()),
     );
 });
@@ -79,6 +89,12 @@ self.addEventListener('fetch', (event) => {
             try {
                 return await fetch(request);
             } catch {
+                if (url.pathname === '/sales/create' || url.pathname === '/build/offline-pos.html') {
+                    const shell = await caches.match('/build/offline-pos.html');
+                    if (shell) {
+                        return shell;
+                    }
+                }
                 return (await caches.match('/offline.html'))
                     ?? new Response('CESSNET is offline. Reconnect and try again.', {
                         status: 503,
@@ -109,7 +125,7 @@ self.addEventListener('message', (event) => {
             : [];
 
         event.waitUntil(Promise.all([
-            caches.open(SHELL_CACHE).then((cache) => cache.addAll(GENERIC_SHELL)),
+            primeOfflineShell(),
             caches.open(STATIC_CACHE).then((cache) => cache.addAll(assets)),
         ]));
     }

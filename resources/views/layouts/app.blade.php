@@ -8,6 +8,9 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <meta name="theme-color" content="#047857">
     <meta name="magjp-pwa" content="tenant">
+    @isset($offlineDeviceOwnerKey)
+        <meta name="magjp-offline-owner-key" content="{{ $offlineDeviceOwnerKey }}">
+    @endisset
     <meta name="magjp-central-landing-url" content="{{ route('landing') }}">
     <link rel="manifest" href="{{ url('/manifest.webmanifest') }}">
     <link rel="icon" href="{{ url('/icons/magjp.svg') }}" type="image/svg+xml">

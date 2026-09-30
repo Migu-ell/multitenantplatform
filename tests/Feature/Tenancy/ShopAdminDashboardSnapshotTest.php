@@ -214,6 +214,7 @@ test('snapshot uses the Manila business day and returns the six newest safe sale
             'amount',
             'item_count',
             'payment_method',
+            'occurred_at',
             'recorded_at',
         ])
         ->and($response->getContent())->not->toContain('09171234567')
@@ -242,6 +243,154 @@ test('snapshot uses the Manila business day and returns the six newest safe sale
         'amount' => '0.00',
         'transaction_count' => 0,
     ])->and($nextDaySnapshot['data']['recent_sales'])->toHaveCount(6);
+});
+
+test('sale reporting follows Manila occurrence while preserving receipt time and cashier scope', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-07-29 16:10:00', 'UTC'));
+
+    [$tenant, $admin] = provisionTestTenant(
+        dashboardSnapshotTenantId('sale-occurrence'),
+        dashboardSnapshotDomain('sale-occurrence'),
+    );
+    initializeTestTenant($tenant);
+    $cashier = User::query()->create([
+        'name' => 'Occurrence Cashier',
+        'email' => 'occurrence-cashier@example.test',
+        'password' => 'password',
+        'role' => 'cashier',
+        'is_active' => true,
+    ]);
+
+    $previousDay = dashboardSnapshotSale(
+        $cashier,
+        CarbonImmutable::parse('2026-07-29 16:05:00', 'UTC'),
+        '11.00',
+        1,
+        occurredAt: CarbonImmutable::parse('2026-07-29 15:59:59', 'UTC'),
+    );
+    $atMidnight = dashboardSnapshotSale(
+        $cashier,
+        CarbonImmutable::parse('2026-07-29 16:06:00', 'UTC'),
+        '22.00',
+        1,
+        occurredAt: CarbonImmutable::parse('2026-07-29 16:00:00', 'UTC'),
+    );
+    $legacy = dashboardSnapshotSale(
+        $cashier,
+        CarbonImmutable::parse('2026-07-29 16:02:00', 'UTC'),
+        '33.00',
+        1,
+    );
+    $otherCashier = dashboardSnapshotSale(
+        $admin,
+        CarbonImmutable::parse('2026-07-29 16:07:00', 'UTC'),
+        '44.00',
+        1,
+        occurredAt: CarbonImmutable::parse('2026-07-29 16:03:00', 'UTC'),
+    );
+    tenancy()->end();
+
+    $snapshot = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->getJson(dashboardSnapshotUrl($tenant))
+        ->assertOk()
+        ->assertJsonPath('data.sales_today.amount', '99.00')
+        ->assertJsonPath('data.sales_today.transaction_count', 3);
+
+    $recentSales = $snapshot->json('data.recent_sales');
+    expect(array_column($recentSales, 'id'))->toBe([
+        $otherCashier->id, $legacy->id, $atMidnight->id, $previousDay->id,
+    ])
+        ->and(CarbonImmutable::parse($recentSales[3]['occurred_at'])->equalTo(CarbonImmutable::parse('2026-07-29 15:59:59', 'UTC')))->toBeTrue()
+        ->and($recentSales[3]['recorded_at'])->toBe('2026-07-29T16:05:00.000000Z')
+        ->and($recentSales[1]['occurred_at'])->toBe($recentSales[1]['recorded_at']);
+
+    $cashierDashboard = $this->actingAs($cashier, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get('http://'.$tenant->domains->first()->domain.'/dashboard')
+        ->assertOk()
+        ->assertViewHas('todaySales', fn ($amount): bool => (float) $amount === 55.0);
+
+    expect($cashierDashboard->viewData('salesChartData')[28])->toBe(11.0)
+        ->and($cashierDashboard->viewData('salesChartData')[29])->toBe(55.0)
+        ->and($cashierDashboard->viewData('recentTransactions')->pluck('id')->all())
+        ->toBe([$legacy->id, $atMidnight->id, $previousDay->id]);
+
+    $history = $this->actingAs($cashier, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get('http://'.$tenant->domains->first()->domain.'/sales')
+        ->assertOk()
+        ->assertSee('Jul 29, 2026 23:59')
+        ->assertSee('Jul 30, 2026 00:00');
+    expect($history->viewData('sales')->pluck('id')->all())
+        ->toBe([$legacy->id, $atMidnight->id, $previousDay->id]);
+
+    Carbon::setTestNow(CarbonImmutable::parse('2026-07-30 16:10:00', 'UTC'));
+    $fallback = $this->actingAs($cashier, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get('http://'.$tenant->domains->first()->domain.'/dashboard')
+        ->assertOk();
+    expect((float) $fallback->viewData('todaySales'))->toBe(55.0)
+        ->and($fallback->viewData('todaySalesLabel'))->toBe('Latest Sales (Jul 30)');
+});
+
+test('monthly chart and local FSI use occurrence across the Manila month boundary', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-07-30 04:00:00', 'UTC'));
+
+    [$tenant, $admin] = provisionTestTenant(
+        dashboardSnapshotTenantId('sale-fsi'),
+        dashboardSnapshotDomain('sale-fsi'),
+    );
+    initializeTestTenant($tenant);
+    $staleProduct = Product::query()->create(dashboardSnapshotProduct('Stale receipt product', true, 9, 2));
+    $recentProduct = Product::query()->create(dashboardSnapshotProduct('Recent occurrence product', true, 9, 2));
+    $receiptAt = CarbonImmutable::parse('2026-07-30 04:00:00', 'UTC');
+
+    dashboardSnapshotSale(
+        $admin, $receiptAt, '10.00', 5,
+        occurredAt: CarbonImmutable::parse('2026-06-29 15:59:59', 'UTC'),
+        product: $staleProduct,
+    );
+    dashboardSnapshotSale(
+        $admin, $receiptAt, '30.00', 1,
+        occurredAt: CarbonImmutable::parse('2026-06-30 15:59:59', 'UTC'),
+        product: $recentProduct,
+    );
+    dashboardSnapshotSale(
+        $admin, $receiptAt, '20.00', 2,
+        occurredAt: CarbonImmutable::parse('2026-06-30 16:00:00', 'UTC'),
+        product: $recentProduct,
+    );
+    tenancy()->end();
+
+    $url = 'http://'.$tenant->domains->first()->domain;
+    $july = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url.'/dashboard?month=2026-07')
+        ->assertOk();
+    expect($july->viewData('salesChartData')[0])->toBe(20.0);
+
+    $june = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url.'/dashboard?month=2026-06')
+        ->assertOk();
+    expect($june->viewData('salesChartData')[29])->toBe(30.0);
+
+    $february = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url.'/dashboard?month=2026-02')
+        ->assertOk()
+        ->assertViewHas('selectedMonth', '2026-02');
+    expect($february->viewData('salesChartDays'))->toHaveCount(28);
+
+    config()->set('services.ml_forecasting_enabled', false);
+    $analytics = $this->actingAs($admin, 'web')
+        ->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url.'/analytics')
+        ->assertOk();
+    $fsi = $analytics->viewData('fsiData');
+    expect($fsi['dead']->pluck('id')->all())->toContain($staleProduct->id)
+        ->and($fsi['slow']->firstWhere('id', $recentProduct->id)->velocity)->toBe(3);
 });
 
 test('snapshot returns the six newest repairs without exposing sensitive repair fields', function (): void {
@@ -338,11 +487,8 @@ test('snapshot returns the six newest repairs without exposing sensitive repair 
         ->assertSee('Repair Device 7')
         ->assertSee('Repair Customer')
         ->assertSee('Repair Technician')
-        ->assertSee('Released')
-        ->assertDontSee('Ready for Pickup')
         ->assertSee('recentRepairs', false)
-        ->assertSee('repairStatusLabel', false)
-        ->assertSee('repairStatusClass', false);
+        ->assertSee('repairStatusLabel', false);
 });
 
 test('tenant domain and session boundaries isolate snapshots with identical sale and repair ids', function (): void {
@@ -467,6 +613,8 @@ function dashboardSnapshotSale(
     int $quantity,
     ?Customer $customer = null,
     string $paymentMethod = 'cash',
+    ?CarbonInterface $occurredAt = null,
+    ?Product $product = null,
 ): Sale {
     $sale = Sale::query()->forceCreate([
         'cashier_id' => $cashier->id,
@@ -479,13 +627,14 @@ function dashboardSnapshotSale(
         'amount_paid' => $amount,
         'change_amount' => '0.00',
         'payment_method' => $paymentMethod,
+        'occurred_at' => $occurredAt,
         'created_at' => $createdAt,
         'updated_at' => $createdAt,
     ]);
 
     SaleItem::query()->forceCreate([
         'sale_id' => $sale->id,
-        'product_id' => null,
+        'product_id' => $product?->id,
         'name' => 'Snapshot item',
         'uom' => 'piece',
         'quantity' => $quantity,

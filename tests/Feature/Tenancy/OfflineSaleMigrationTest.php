@@ -65,6 +65,63 @@ test('offline sale metadata migration refuses rollback after an operation has sy
     });
 });
 
+test('sale time migration preserves historical sales through an unused-column rollback', function (): void {
+    [$tenant, $admin] = provisionTestTenant(
+        offlineMigrationTenantId('time-legacy'),
+        offlineMigrationDomain('time-legacy'),
+    );
+    initializeTestTenant($tenant);
+    $sale = Sale::query()->create(offlineTimeMigrationSaleAttributes($admin->id));
+
+    usingOfflineMigrationConnection($tenant, function () use ($sale): void {
+        $migration = require database_path('migrations/tenant/2026_09_30_045312_add_occurred_at_to_sales_table.php');
+        $migration->down();
+        expect(Schema::hasColumn('sales', 'occurred_at'))->toBeFalse()
+            ->and(DB::table('sales')->where('id', $sale->id)->value('total_amount'))->toBe('11.20');
+        $migration->up();
+        $preserved = DB::table('sales')->where('id', $sale->id)->first();
+        expect(Schema::hasColumn('sales', 'occurred_at'))->toBeTrue()
+            ->and($preserved->occurred_at)->toBeNull()
+            ->and($preserved->created_at)->toBe($sale->created_at->format('Y-m-d H:i:s'));
+    });
+});
+
+test('sale time migration refuses rollback after a checkout time has been recorded', function (): void {
+    [$tenant, $admin] = provisionTestTenant(
+        offlineMigrationTenantId('time-guarded'),
+        offlineMigrationDomain('time-guarded'),
+    );
+    initializeTestTenant($tenant);
+    $sale = Sale::query()->create(array_replace(offlineTimeMigrationSaleAttributes($admin->id), [
+        'occurred_at' => now()->toImmutable()->subDay()->setMilliseconds(123),
+    ]));
+    $storedTime = $sale->fresh()->getRawOriginal('occurred_at');
+
+    usingOfflineMigrationConnection($tenant, function () use ($sale, $storedTime): void {
+        $migration = require database_path('migrations/tenant/2026_09_30_045312_add_occurred_at_to_sales_table.php');
+        expect(fn () => $migration->down())->toThrow(
+            RuntimeException::class,
+            'Cannot roll back sale occurrence times while timestamped sales exist.',
+        );
+        expect(Schema::hasColumn('sales', 'occurred_at'))->toBeTrue()
+            ->and(DB::table('sales')->where('id', $sale->id)->value('occurred_at'))->toBe($storedTime);
+    });
+});
+
+function offlineTimeMigrationSaleAttributes(int $cashierId): array
+{
+    return [
+        'cashier_id' => $cashierId,
+        'subtotal' => '10.00',
+        'discount_amount' => '0.00',
+        'vat_amount' => '1.20',
+        'total_amount' => '11.20',
+        'amount_paid' => '20.00',
+        'change_amount' => '8.80',
+        'payment_method' => 'cash',
+    ];
+}
+
 function usingOfflineMigrationConnection(Tenant $tenant, callable $callback): mixed
 {
     $connectionName = 'tenant_migration';

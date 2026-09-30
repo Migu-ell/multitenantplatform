@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Dashboard\BuildShopAdminDashboardSnapshot;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\SaleItem;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -22,16 +24,19 @@ class AnalyticsController extends Controller
     public function index()
     {
         $tenantId = tenant('id');
+        $forecastEnabled = (bool) config('services.ml_forecasting_enabled', true);
 
         $forecastableProducts = [];
         try {
-            $response = Http::timeout(10)
-                ->get("{$this->mlServiceUrl}/products/{$tenantId}");
+            if ($forecastEnabled) {
+                $response = Http::timeout(10)
+                    ->get("{$this->mlServiceUrl}/products/{$tenantId}");
 
-            if ($response->successful()) {
-                $forecastableProducts = $response->json() ?? [];
-                if (! is_array($forecastableProducts)) {
-                    $forecastableProducts = [];
+                if ($response->successful()) {
+                    $forecastableProducts = $response->json() ?? [];
+                    if (! is_array($forecastableProducts)) {
+                        $forecastableProducts = [];
+                    }
                 }
             }
         } catch (\Throwable $e) {
@@ -50,12 +55,17 @@ class AnalyticsController extends Controller
             'forecastableProducts',
             'hardwareForecastableProducts',
             'fsiData',
+            'forecastEnabled',
             'tenantId'
         ));
     }
 
     public function forecast(Request $request)
     {
+        if (! config('services.ml_forecasting_enabled', true)) {
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
+        }
+
         $validated = $request->validate([
             'product_id' => 'required',
         ]);
@@ -81,10 +91,11 @@ class AnalyticsController extends Controller
 
     private function getFSIData(string $tenantId): array
     {
-        $startDate = now()->subDays(30)->startOfDay();
+        $startDate = CarbonImmutable::now(BuildShopAdminDashboardSnapshot::TIME_ZONE)
+            ->subDays(30)->startOfDay()->utc();
 
         $soldByProduct = SaleItem::whereHas('sale', function ($query) use ($startDate) {
-            $query->where('created_at', '>=', $startDate);
+            $query->occurredFrom($startDate);
         })
             ->selectRaw('product_id, SUM(quantity) as units_sold')
             ->groupBy('product_id')

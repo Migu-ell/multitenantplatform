@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Models\Customer;
 use App\Models\InventoryImportBatch;
 use App\Models\Product;
@@ -27,6 +28,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
@@ -59,12 +61,22 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(SaleItem::class, SaleItemPolicy::class);
         Gate::policy(RepairJob::class, RepairJobPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
+
+        View::composer('layouts.app', function (\Illuminate\View\View $view): void {
+            if (tenancy()->initialized && auth('web')->check()) {
+                $view->with('offlineDeviceOwnerKey', $this->app->make(BuildOfflineOwnerKeyAction::class)
+                    ->execute(tenant(), auth('web')->user()));
+            }
+        });
         Gate::policy(StockLog::class, StockLogPolicy::class);
 
         RateLimiter::for('tenant-writes', fn (Request $request) => Limit::perMinute(60)->by($this->tenantUserKey($request))
         );
 
         RateLimiter::for('sales', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
+        );
+
+        RateLimiter::for('offline-catalog', fn (Request $request) => Limit::perMinute(60)->by($this->tenantUserKey($request))
         );
 
         RateLimiter::for('dashboard-snapshots', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))

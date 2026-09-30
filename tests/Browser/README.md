@@ -1,5 +1,20 @@
 # MAGJP browser release harness
 
+For the focused P0 gate, start this worktree's isolated stack first, then run:
+
+```bash
+bash tests/Browser/run-p0.sh
+```
+
+This uses Sail for application commands, resets only the guarded synthetic
+browser fixture, and checks offline recovery, checkout dates and Manila reports,
+sale/auth boundaries, private import reports, disabled forecasting and the read-only data parser. The PHP
+test `testing` database is created if missing in the isolated MySQL container.
+The runner overrides the browser container's
+session/cache/queue environment for PHP tests; it does not change that service's
+runtime configuration. The separate encrypted recovery drill is documented in
+`docs/p0-evidence.md`.
+
 The harness runs Laravel, MySQL, Redis, Chromium, Playwright, and Axe in an
 isolated Docker Compose project. It never uses the normal Sail database.
 

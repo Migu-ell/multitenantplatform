@@ -30,6 +30,7 @@ final readonly class OfflineSaleSyncResult
             'total_amount' => (string) $this->sale->total_amount,
             'amount_paid' => (string) $this->sale->amount_paid,
             'change_amount' => (string) $this->sale->change_amount,
+            'occurred_at' => $this->sale->saleTime()?->utc()->format('Y-m-d\TH:i:s.v\Z'),
             'created_at' => $this->sale->created_at?->toIso8601String(),
             'items' => $this->sale->items
                 ->sortBy('id')

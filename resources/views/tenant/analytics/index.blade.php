@@ -8,6 +8,11 @@
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="lg:col-span-2">
                 <x-card title="Demand Forecasting">
+                    @if(! ($forecastEnabled ?? true))
+                        <p class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" role="status">
+                            Forecasting is currently unavailable. Stock movement reports remain available below.
+                        </p>
+                    @endif
                     @php
                         $topProducts = collect($forecastableProducts)
                             ->sortByDesc(function ($item) {
@@ -57,7 +62,7 @@
 
                                 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                                     <p class="text-sm text-gray-600" id="selected-product">No product selected.</p>
-                                    <x-button id="run-forecast" type="button" variant="primary">
+                                    <x-button id="run-forecast" type="button" variant="primary" :disabled="! ($forecastEnabled ?? true)">
                                         Generate Forecast
                                     </x-button>
                                 </div>

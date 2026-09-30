@@ -108,7 +108,7 @@ Route::middleware(['auth:web', 'tenant.user'])->name('app.')->group(function ():
 
     Route::middleware('role:shop_admin,cashier')->group(function (): void {
         Route::get('/sales/offline-catalog', OfflineCatalogController::class)
-            ->middleware('throttle:sales')
+            ->middleware('throttle:offline-catalog')
             ->name('sales.offline-catalog');
         Route::post('/sales/offline-sync', OfflineSaleSyncController::class)
             ->middleware('throttle:sales')

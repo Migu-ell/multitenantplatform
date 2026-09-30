@@ -1,6 +1,9 @@
 import {
     forgetOfflineOwnerKey,
-    offlinePosDatabaseExists,
+    invalidateOfflineWorkstationForAuthenticatedOwner,
+    noteAuthenticatedOfflineOwner,
+    noteOfflineOwnerSignedOut,
+    offlinePosDatabaseOwnerMatches,
     purgeOfflinePosData,
     recalledOfflineOwnerKey,
     summarizeOfflineSales,
@@ -26,7 +29,10 @@ function currentStaticAssets() {
 function pageOfflineOwnerKey() {
     return document.querySelector('[data-offline-owner-key]')
         ?.dataset.offlineOwnerKey
-        ?.trim() || null;
+        ?.trim()
+        || document.querySelector('meta[name="magjp-offline-owner-key"]')
+            ?.content?.trim()
+        || null;
 }
 
 function safeCentralLandingUrl(value) {
@@ -57,13 +63,7 @@ async function ownerKeyForLogout() {
     const ownerKey = pageOfflineOwnerKey() ?? recalledOfflineOwnerKey();
 
     if (ownerKey) {
-        return ownerKey;
-    }
-
-    if (await offlinePosDatabaseExists()) {
-        throw new Error(
-            'Offline storage exists, but its signed-in owner cannot be verified.',
-        );
+        return await offlinePosDatabaseOwnerMatches(ownerKey) ? ownerKey : null;
     }
 
     return null;
@@ -121,8 +121,6 @@ async function purgePwaCaches() {
 export async function purgeTenantPwaData(ownerKey) {
     if (ownerKey) {
         await purgeOfflinePosData(ownerKey);
-    } else if (await offlinePosDatabaseExists()) {
-        throw new Error('Offline storage cleanup cannot proceed without a verified owner.');
     }
 
     await purgePwaCaches();
@@ -217,6 +215,22 @@ export function installOfflineLogoutGuard() {
         return;
     }
 
+    const authenticatedOwner = pageOfflineOwnerKey();
+    if (authenticatedOwner) {
+        try {
+            noteAuthenticatedOfflineOwner(authenticatedOwner);
+            invalidateOfflineWorkstationForAuthenticatedOwner(authenticatedOwner);
+        } catch {
+            noteOfflineOwnerSignedOut();
+            forgetOfflineOwnerKey();
+        }
+        window.addEventListener('magjp:offline-owner-changed', (event) => {
+            if (event.detail?.ownerKey && event.detail.ownerKey !== authenticatedOwner) {
+                forgetOfflineOwnerKey();
+            }
+        });
+    }
+
     document.addEventListener('submit', async (event) => {
         const form = event.target.closest?.('form[data-offline-logout]');
 
@@ -277,6 +291,8 @@ export function installOfflineLogoutGuard() {
             }
 
             serverLoggedOut = true;
+            noteOfflineOwnerSignedOut();
+            forgetOfflineOwnerKey();
 
             const contentType = response.headers.get('content-type') ?? '';
             if (!contentType.includes('application/json')) {
@@ -296,6 +312,8 @@ export function installOfflineLogoutGuard() {
             window.location.assign(redirectTo);
         } catch {
             if (serverLoggedOut) {
+                noteOfflineOwnerSignedOut();
+                forgetOfflineOwnerKey();
                 const configuredRedirect = document.querySelector(
                     'meta[name="magjp-central-landing-url"]',
                 )?.content;

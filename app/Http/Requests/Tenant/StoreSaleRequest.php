@@ -28,6 +28,7 @@ class StoreSaleRequest extends FormRequest
             'payment_method' => ['required', Rule::in(['cash', 'gcash', 'card'])],
             'amount_paid' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'discount' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'discount_type' => ['sometimes', 'required', Rule::in(['amount', 'percent'])],
             'cart_items' => ['required', 'array', 'min:1', 'max:100'],
             'cart_items.*' => ['required', 'array:id,quantity'],
             'cart_items.*.id' => ['required', 'integer', Rule::exists(Product::class, 'id')],

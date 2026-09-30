@@ -4,11 +4,13 @@
             products: {{ Illuminate\Support\Js::from($products ?? []) }},
             initialCart: {{ Illuminate\Support\Js::from(old('cart_items', [])) }},
             discount: {{ Illuminate\Support\Js::from(old('discount', '')) }},
+            discountType: {{ Illuminate\Support\Js::from(old('discount_type', 'amount')) }},
             paymentMethod: {{ Illuminate\Support\Js::from(old('payment_method', 'cash')) }},
             amountPaid: {{ Illuminate\Support\Js::from(old('amount_paid', '')) }},
             ownerKey: {{ Illuminate\Support\Js::from($offlineOwnerKey) }},
             catalogUrl: {{ Illuminate\Support\Js::from(route('app.sales.offline-catalog')) }},
             syncUrl: {{ Illuminate\Support\Js::from(route('app.sales.offline-sync')) }},
+            taxBasisPoints: {{ Illuminate\Support\Js::from($taxBasisPoints ?? 1200) }},
         })"
         data-offline-owner-key="{{ $offlineOwnerKey }}"
     >
@@ -325,8 +327,12 @@
                             <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(subtotalCents)"></dd>
                         </div>
                         <div class="flex items-center justify-between gap-4">
-                            <dt class="text-slate-500">VAT (12%)</dt>
+                            <dt class="text-slate-500" x-text="taxLabel"></dt>
                             <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(taxCents)"></dd>
+                        </div>
+                        <div x-show="discountCents > 0" x-cloak class="flex items-center justify-between gap-4">
+                            <dt class="text-slate-500">Discount applied</dt>
+                            <dd class="font-semibold tabular-data text-slate-950" x-text="`−${formatMoney(discountCents)}`"></dd>
                         </div>
                         <div class="flex items-center justify-between gap-4 border-t border-slate-300 pt-2">
                             <dt class="font-bold text-slate-950">Total</dt>
@@ -335,7 +341,13 @@
                     </dl>
 
                     <div class="mt-4">
-                        <label for="discount" class="form-label">Discount</label>
+                        <div class="flex items-center justify-between gap-3">
+                            <label for="discount" class="form-label mb-0">Discount</label>
+                            <select x-model="discountType" name="discount_type" aria-label="Discount type" class="form-control w-40 py-2" @change="clearClientError()">
+                                <option value="amount">Fixed amount (₱)</option>
+                                <option value="percent">Percentage (%)</option>
+                            </select>
+                        </div>
                         <input
                             id="discount"
                             x-ref="discount"
@@ -345,21 +357,21 @@
                             inputmode="decimal"
                             min="0"
                             step="0.01"
-                            max="99999999.99"
+                            :max="discountType === 'percent' ? 100 : 99999999.99"
                             class="form-control mt-2 w-full tabular-data"
                             placeholder="0.00"
                             :aria-invalid="(discountInvalid || {{ $errors->has('discount') ? 'true' : 'false' }}).toString()"
                             aria-describedby="discount-guidance discount-error"
                             @input="clearClientError()"
                         >
-                        <p id="discount-guidance" class="form-help">
-                            Enter 0 or leave blank when no discount applies. The discount cannot exceed the subtotal.
+                        <p id="discount-guidance" class="form-help" x-text="discountType === 'percent' ? 'Enter 0–100%. The discount is applied before tax.' : 'Enter a peso amount up to the subtotal, or leave blank.'">
                         </p>
                         <p
                             x-show="discount !== '' && discountInvalid"
                             x-cloak
                             id="discount-error"
                             class="form-error"
+                            x-text="discountErrorMessage"
                         >
                             Enter a valid discount that does not exceed the subtotal.
                         </p>

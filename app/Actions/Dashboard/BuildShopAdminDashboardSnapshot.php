@@ -38,6 +38,7 @@ final class BuildShopAdminDashboardSnapshot
      *             amount: string,
      *             item_count: int,
      *             payment_method: string,
+     *             occurred_at: string,
      *             recorded_at: string
      *         }>,
      *         recent_repairs: list<array{
@@ -70,8 +71,7 @@ final class BuildShopAdminDashboardSnapshot
         ): array {
             $salesToday = Sale::query()
                 ->selectRaw('COALESCE(SUM(total_amount), 0.00) AS amount, COUNT(*) AS transaction_count')
-                ->where('created_at', '>=', $dayStartsAt)
-                ->where('created_at', '<', $dayEndsAt)
+                ->occurredBetween($dayStartsAt, $dayEndsAt)
                 ->firstOrFail();
 
             $lowStockProductCount = Product::query()
@@ -116,6 +116,7 @@ final class BuildShopAdminDashboardSnapshot
      *     amount: string,
      *     item_count: int,
      *     payment_method: string,
+     *     occurred_at: string,
      *     recorded_at: string
      * }>
      */
@@ -130,6 +131,7 @@ final class BuildShopAdminDashboardSnapshot
                 "{$salesTable}.id",
                 "{$salesTable}.total_amount",
                 "{$salesTable}.payment_method",
+                "{$salesTable}.occurred_at",
                 "{$salesTable}.created_at",
                 "{$customersTable}.name as customer_name",
             ])
@@ -145,8 +147,7 @@ final class BuildShopAdminDashboardSnapshot
                 '=',
                 "{$salesTable}.customer_id",
             )
-            ->orderByDesc("{$salesTable}.created_at")
-            ->orderByDesc("{$salesTable}.id")
+            ->latestOccurrence()
             ->limit(6)
             ->get()
             ->map(function (Sale $sale): array {
@@ -156,12 +157,19 @@ final class BuildShopAdminDashboardSnapshot
                     throw new RuntimeException('A recorded sale is missing its creation timestamp.');
                 }
 
+                $occurredAt = $sale->saleTime();
+
+                if ($occurredAt === null) {
+                    throw new RuntimeException('A recorded sale is missing its occurrence timestamp.');
+                }
+
                 return [
                     'id' => (int) $sale->getKey(),
                     'customer_name' => (string) ($sale->getAttribute('customer_name') ?: 'Walk-in customer'),
                     'amount' => $this->moneyString($sale->total_amount),
                     'item_count' => (int) $sale->getAttribute('item_count'),
                     'payment_method' => (string) $sale->payment_method,
+                    'occurred_at' => $occurredAt->utc()->toISOString(),
                     'recorded_at' => $recordedAt
                         ->toImmutable()
                         ->utc()

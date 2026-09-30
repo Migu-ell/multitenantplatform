@@ -1,8 +1,12 @@
 import { test, expect } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
     authState,
     centralPath,
     tenantPath,
+    chromiumLaunchOptions,
 } from '../support/environment.js';
 import { signIn } from '../support/auth.js';
 import {
@@ -16,6 +20,16 @@ const syncRoute = '**/sales/offline-sync';
 
 function posRoot(page) {
     return page.locator(posRootSelector);
+}
+
+async function fetchTenantRoute(route) {
+    const upstream = new URL(route.request().url());
+    const host = upstream.host;
+    upstream.hostname = '127.0.0.1';
+    return route.fetch({
+        url: upstream.toString(),
+        headers: { ...route.request().headers(), host },
+    });
 }
 
 async function posSnapshot(page) {
@@ -43,6 +57,10 @@ async function posSnapshot(page) {
                 priceCents: product.priceCents,
                 stock: product.stock,
             })),
+            taxBasisPoints: state.taxBasisPoints,
+            totalCents: state.totalCents,
+            discountType: state.discountType,
+            discountCents: state.discountCents,
             outbox: state.outbox.map((operation) => ({
                 clientOperationId: operation.client_operation_id,
                 state: operation.state,
@@ -71,6 +89,16 @@ async function waitForPosReady(page) {
             );
         })
         .toBe(true);
+    await expect.poll(() => page.evaluate(async () => {
+        const shell = await caches.match('/build/offline-pos.html');
+        if (!navigator.serviceWorker.controller || !shell) {
+            return false;
+        }
+        const html = await shell.text();
+        const assets = [...html.matchAll(/(?:src|href)="(\/build\/assets\/[^"<>]+)"/g)];
+        return assets.length > 0 && (await Promise.all(assets.map((match) => caches.match(match[1]))))
+            .every(Boolean);
+    })).toBe(true);
 }
 
 async function setOffline(page) {
@@ -253,11 +281,34 @@ test.describe('offline POS release gate', () => {
 
         expect(cachedPaths).not.toEqual([]);
         expect(cachedPaths.every((pathname) => (
-            /^\/(?:offline\.html|manifest\.webmanifest|icons\/magjp\.svg|build\/assets\/)/.test(pathname)
+            /^\/(?:offline\.html|manifest\.webmanifest|icons\/magjp\.svg|build\/(?:assets\/|offline-pos\.html$))/.test(pathname)
         ))).toBe(true);
+
+        const cachedShell = await page.evaluate(async () => (await caches.match('/build/offline-pos.html')).text());
+        expect(cachedShell).not.toContain('name="csrf-token"');
+        expect(cachedShell).not.toContain('Universal phone screen');
+        expect(cachedShell).not.toContain(await page.locator('[data-offline-owner-key]').getAttribute('data-offline-owner-key'));
 
         await assertAxeSeriousCritical(page);
         runtime.assert();
+    });
+
+    test('requires a saved catalog before first offline checkout', async ({ page }) => {
+        await page.route('**/sales/offline-catalog', (route) => route.fulfill({
+            status: 503, json: { message: 'Fixture: catalog unavailable.' },
+        }));
+        await page.goto(tenantPath('/sales/create'));
+        await expect.poll(() => posRoot(page).evaluate((element) => {
+            const state = window.Alpine?.$data(element);
+            return Boolean(state?.storageReady && !state.catalogRefreshing);
+        })).toBe(true);
+        await setOffline(page);
+        await page.getByRole('button', { name: /Universal phone screen/ }).click();
+        await page.getByLabel('Amount paid').fill('5000.00');
+        await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await expect(page.getByRole('alert')).toContainText('Reconnect to finish saving the catalog');
+        expect((await posSnapshot(page)).queueCount).toBe(0);
+        expect((await posSnapshot(page)).cartLength).toBe(1);
     });
 
     test('keeps the cart until IndexedDB persists an offline cash sale', async ({
@@ -443,6 +494,7 @@ test.describe('offline POS release gate', () => {
         await setOffline(page);
         const queued = await queueCashSale(page, 'Universal phone screen');
         let committedResponse = null;
+        const checkoutTime = (await readOfflineDatabase(page)).outbox[0].created_at_local;
 
         const dropCommittedResponse = async (route) => {
             const upstreamUrl = new URL(route.request().url());
@@ -475,6 +527,7 @@ test.describe('offline POS release gate', () => {
             client_operation_id: queued.operationId,
             replayed: false,
         });
+        expect(Date.parse(committedResponse.payload.data.occurred_at)).toBe(Date.parse(checkoutTime));
         expect((await posSnapshot(page)).outbox[0]).toMatchObject({
             clientOperationId: queued.operationId,
             state: 'pending',
@@ -499,6 +552,8 @@ test.describe('offline POS release gate', () => {
             client_operation_id: queued.operationId,
             sale_id: committedResponse.payload.data.sale_id,
             replayed: true,
+            occurred_at: committedResponse.payload.data.occurred_at,
+            created_at: committedResponse.payload.data.created_at,
         });
         await expect
             .poll(async () => (await posSnapshot(page))?.queueCount)
@@ -597,22 +652,25 @@ test.describe('offline POS release gate', () => {
         runtime.assert();
     });
 
-    test('purges a previous account’s catalog and queue before a new owner can use this device', async ({
+    test('preserves but hides the previous account queue and recovers it after same-user sign-in', async ({
         page,
     }) => {
-        const runtime = watchRuntime(page, {
-            expectedConsoleErrors: [
-                /Failed to load resource: the server responded with a status of 401 \(Unauthorized\)/,
-            ],
-        });
-
         await waitForPosReady(page);
+        const originalOwner = await page.locator('[data-offline-owner-key]').getAttribute('data-offline-owner-key');
         await setOffline(page);
-        await queueCashSale(page, 'Replacement battery');
+        const queued = await queueCashSale(page, 'Replacement battery');
+        const originalTab = await page.context().newPage();
+        await originalTab.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(originalTab))?.queueCount).toBe(1);
         await page.context().clearCookies();
         await page.context().setOffline(false);
         await signIn(page, 'shop_admin');
-        await waitForPosReady(page);
+        await expect.poll(async () => (await posSnapshot(originalTab))?.products.length).toBe(0);
+        expect((await posSnapshot(originalTab)).queueCount).toBe(0);
+        expect((await posSnapshot(originalTab)).queuedReference).toBe('');
+        await page.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(page))?.syncMessage)
+            .toContain('Sign in with the original account');
 
         const currentOwner = await page
             .locator('[data-offline-owner-key]')
@@ -620,14 +678,237 @@ test.describe('offline POS release gate', () => {
         const database = await readOfflineDatabase(page);
 
         expect(currentOwner).toMatch(/^[a-f0-9]{64}$/);
-        expect(database?.outbox).toEqual([]);
+        expect(currentOwner).not.toBe(originalOwner);
+        expect(database?.outbox).toEqual([expect.objectContaining({
+            owner_key: originalOwner,
+            client_operation_id: queued.operationId,
+            state: 'pending',
+        })]);
         expect(database?.catalog).toEqual(expect.arrayContaining([
-            expect.objectContaining({ owner_key: currentOwner }),
+            expect.objectContaining({ owner_key: originalOwner }),
         ]));
         expect(database?.meta).toEqual(expect.arrayContaining([
-            expect.objectContaining({ key: 'owner', owner_key: currentOwner }),
+            expect.objectContaining({ key: 'owner', owner_key: originalOwner }),
         ]));
+        expect((await posSnapshot(page)).queueCount).toBe(0);
+        await page.context().setOffline(true);
+        await page.reload();
+        await expect(page.getByRole('heading', { name: 'Offline POS needs setup' })).toBeVisible();
+        await expect(page.getByText('Replacement battery', { exact: true })).not.toBeVisible();
+        await page.context().clearCookies();
+        await page.context().setOffline(false);
+        await signIn(page, 'cashier');
+        await waitForPosReady(page);
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(0);
+        await waitForStock(page, queued.product.id, queued.product.stock - 1);
+        await originalTab.close();
+    });
+
+    test('recovers pending cash sales after offline refresh and reopening a tab without session storage', async ({ page }) => {
+        await waitForPosReady(page);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Replacement battery');
+        await page.reload();
+        await expect.poll(async () => (await posSnapshot(page))?.outbox[0]?.clientOperationId)
+            .toBe(queued.operationId);
+        await expect(page.getByRole('heading', { name: 'Sales saved on this PC' })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+        await assertAxeSeriousCritical(page);
+        const reopened = await page.context().newPage();
+        await page.close();
+        await reopened.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(reopened))?.outbox[0]?.clientOperationId)
+            .toBe(queued.operationId);
+        expect(await reopened.evaluate(() => sessionStorage.getItem('magjp:offline-pos-owner'))).toMatch(/^[a-f0-9]{64}$/);
+        await queueCashSale(reopened, 'USB-C charging cable');
+        await reopened.context().setOffline(false);
+        await reopened.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(reopened))?.queueCount).toBe(0);
+        await waitForStock(reopened, queued.product.id, queued.product.stock - 1);
+        await reopened.close();
+    });
+
+    test('keeps a sale through expired session and same-account reauthentication', async ({ page }) => {
+        await waitForPosReady(page);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Replacement battery');
+        await page.context().clearCookies();
+        await page.context().setOffline(false);
+        await expect.poll(async () => (await posSnapshot(page))?.syncState).toBe('auth-required');
+        expect((await readOfflineDatabase(page)).outbox[0].client_operation_id).toBe(queued.operationId);
+        await signIn(page, 'cashier');
+        await waitForPosReady(page);
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(0);
+        await waitForStock(page, queued.product.id, queued.product.stock - 1);
+    });
+
+    test('recovers a sale after Chromium closes and restarts offline', async ({ browser }) => {
+        const profile = await mkdtemp(path.join(tmpdir(), 'magjp-offline-recovery-'));
+        const options = {
+            ...chromiumLaunchOptions,
+            viewport: { width: 1440, height: 900 },
+            locale: 'en-PH',
+            timezoneId: 'Asia/Manila',
+        };
+        let context;
+        try {
+            context = await browser.browserType().launchPersistentContext(profile, options);
+            let tab = context.pages()[0] ?? await context.newPage();
+            await signIn(tab, 'shop_admin');
+            await waitForPosReady(tab);
+            await setOffline(tab);
+            const queued = await queueCashSale(tab, 'Replacement battery');
+            await context.close();
+            context = await browser.browserType().launchPersistentContext(profile, options);
+            await context.setOffline(true);
+            tab = context.pages()[0] ?? await context.newPage();
+            await tab.goto(tenantPath('/sales/create'));
+            await expect.poll(async () => (await posSnapshot(tab))?.outbox[0]?.clientOperationId)
+                .toBe(queued.operationId);
+            expect((await posSnapshot(tab)).pendingCount).toBe(1);
+            expect((await posSnapshot(tab)).products.length).toBeGreaterThan(0);
+        } finally {
+            await context?.close();
+            await rm(profile, { recursive: true, force: true });
+        }
+    });
+
+    test('coordinates two tabs syncing the same saved operation', async ({ page }) => {
+        await waitForPosReady(page);
+        const other = await page.context().newPage();
+        await waitForPosReady(other);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Replacement battery');
+        await other.reload();
+        await expect.poll(async () => (await posSnapshot(other))?.queueCount).toBe(1);
+        await page.context().setOffline(false);
+        await other.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(other))?.queueCount).toBe(0);
+        await waitForStock(other, queued.product.id, queued.product.stock - 1);
+        await page.reload();
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(0);
+        await waitForStock(page, queued.product.id, queued.product.stock - 1);
+        await other.close();
+    });
+
+    test('keeps the checkout time when a previous-day sale is reopened and synced', async ({ page }) => {
+        const runtime = watchRuntime(page);
+        await waitForPosReady(page);
+        const checkoutTime = new Date(Date.now() - (24 * 60 * 60 * 1000));
+        await page.clock.setFixedTime(checkoutTime);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Replacement battery');
+        expect((await readOfflineDatabase(page)).outbox[0].created_at_local)
+            .toBe(checkoutTime.toISOString());
+
+        await page.reload();
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(1);
+        expect((await readOfflineDatabase(page)).outbox[0].created_at_local)
+            .toBe(checkoutTime.toISOString());
+        await page.clock.setFixedTime(new Date());
+        const responsePromise = page.waitForResponse((response) => (
+            response.url().endsWith('/sales/offline-sync')
+            && response.request().method() === 'POST'
+        ));
+        await page.context().setOffline(false);
+        await page.goto(tenantPath('/sales/create'));
+        const response = await responsePromise;
+        const { data } = await response.json();
+
+        expect(response.status()).toBe(201);
+        expect(response.request().postDataJSON().occurred_at).toBe(checkoutTime.toISOString());
+        expect(Date.parse(data.occurred_at)).toBe(checkoutTime.getTime());
+        expect(Date.parse(data.created_at)).toBeGreaterThan(checkoutTime.getTime() + (18 * 60 * 60 * 1000));
+        expect(data.client_operation_id).toBe(queued.operationId);
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(0);
+        await waitForStock(page, queued.product.id, queued.product.stock - 1);
         runtime.assert();
+    });
+
+    test('keeps the cached zero-tax setting after reopening offline', async ({ page }) => {
+        await page.route('**/sales/offline-catalog', async (route) => {
+            const response = await fetchTenantRoute(route);
+            const payload = await response.json();
+            payload.meta.tax_basis_points = 0;
+            await route.fulfill({ response, json: payload });
+        });
+        await waitForPosReady(page);
+        expect((await posSnapshot(page)).taxBasisPoints).toBe(0);
+        await setOffline(page);
+        const queued = await queueCashSale(page, 'Replacement battery');
+        const saved = await readOfflineDatabase(page);
+        expect(saved.outbox[0].expected_tax_basis_points).toBe(0);
+        expect(saved.meta.find(({ key }) => key === 'catalog').tax_basis_points).toBe(0);
+        await page.reload();
+        await expect.poll(async () => (await posSnapshot(page))?.taxBasisPoints).toBe(0);
+        await page.getByRole('button', { name: /Replacement battery/ }).click();
+        expect((await posSnapshot(page)).totalCents).toBe(queued.product.priceCents);
+    });
+
+    test('preserves percentage and fixed discounts through offline reopening and sync', async ({ page }) => {
+        await waitForPosReady(page);
+        await setOffline(page);
+        await page.getByRole('button', { name: /Universal phone screen/ }).click();
+        await page.getByRole('combobox', { name: 'Discount type' }).selectOption('percent');
+        await page.getByLabel('Discount', { exact: true }).fill('10.00');
+        expect((await posSnapshot(page)).discountCents).toBe(12990);
+        expect((await posSnapshot(page)).totalCents).toBe(130939);
+        await page.getByLabel('Amount paid').fill('5000.00');
+        await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(1);
+        const percentageId = (await readOfflineDatabase(page)).outbox[0].client_operation_id;
+        expect((await readOfflineDatabase(page)).outbox[0]).toMatchObject({ discount_type: 'percent', discount: '10.00' });
+        await page.reload();
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(1);
+        await page.getByRole('button', { name: /Universal phone screen/ }).click();
+        await page.getByRole('combobox', { name: 'Discount type' }).selectOption('amount');
+        await page.getByLabel('Discount', { exact: true }).fill('100.00');
+        expect((await posSnapshot(page)).discountCents).toBe(10000);
+        expect((await posSnapshot(page)).totalCents).toBe(134288);
+        await page.getByLabel('Amount paid').fill('5000.00');
+        await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(2);
+        const responses = [];
+        page.on('response', async (response) => {
+            if (response.url().endsWith('/sales/offline-sync') && response.status() === 201) {
+                responses.push((await response.json()).data);
+            }
+        });
+        await page.context().setOffline(false);
+        await page.goto(tenantPath('/sales/create'));
+        await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(0);
+        await expect.poll(() => responses.length).toBe(2);
+        expect(responses.find(({ client_operation_id }) => client_operation_id === percentageId))
+            .toMatchObject({ discount_amount: '129.90', total_amount: '1309.39' });
+        expect(responses.find(({ client_operation_id }) => client_operation_id !== percentageId))
+            .toMatchObject({ discount_amount: '100.00', total_amount: '1342.88' });
+    });
+
+    test('preserves a sale saved in another tab while logout is in flight', async ({ page }) => {
+        await page.context().clearCookies();
+        await signIn(page, 'cashier');
+        await waitForPosReady(page);
+        const other = await page.context().newPage();
+        await waitForPosReady(other);
+        let queued;
+        await page.route('**/logout', async (route) => {
+            const response = await fetchTenantRoute(route);
+            await other.evaluate(() => {
+                window.Alpine.$data(document.querySelector('[x-data^="posSystem"]')).online = false;
+            });
+            queued = await queueCashSale(other, 'Replacement battery');
+            await route.fulfill({ response });
+        });
+        await page.getByRole('button', { name: /Logout/ }).first().click();
+        await expect(page.getByRole('heading', { name: 'Signed out — device cleanup blocked' })).toBeVisible();
+        const database = await readOfflineDatabase(page);
+        expect(database.outbox).toEqual([expect.objectContaining({
+            client_operation_id: queued.operationId,
+            state: 'pending',
+        })]);
+        expect(await page.evaluate(() => localStorage.getItem('magjp:offline-pos-active-owner'))).toBeNull();
+        await expect.poll(async () => (await posSnapshot(other))?.products.length).toBe(0);
+        await other.close();
     });
 
     test('blocks logout with queued work and purges device data after it is cleared', async ({
@@ -701,7 +982,16 @@ test.describe('offline POS release gate', () => {
                 .filter((name) => name?.startsWith('magjp-pos-offline')),
         }));
 
-        expect(remainingDeviceData).toEqual({ caches: [], databases: [] });
+        expect(remainingDeviceData.databases).toEqual(['magjp-pos-offline']);
+        const cachedPaths = await page.evaluate(async () => {
+            const names = (await caches.keys()).filter((name) => name.startsWith('magjp-pos-'));
+            return (await Promise.all(names.map(async (name) =>
+                (await (await caches.open(name)).keys()).map((request) => new URL(request.url).pathname)))).flat();
+        });
+        expect(cachedPaths.every((pathname) => pathname.startsWith('/build/assets/'))).toBe(true);
+        const clearedDatabase = await readOfflineDatabase(page);
+        expect(clearedDatabase).toMatchObject({ catalog: [], meta: [], outbox: [] });
+        expect(await page.evaluate(() => localStorage.getItem('magjp:offline-pos-workstation:v1'))).toBeNull();
         runtime.assert();
     });
 });

@@ -6,6 +6,7 @@ import {
     readCatalogSnapshot,
     removeOfflineSale,
     saveCatalogSnapshot,
+    saveOfflineWorkstation,
 } from './offline-pos-db';
 import { syncOfflineSales } from './offline-pos-sync';
 
@@ -40,6 +41,14 @@ function moneyToCents(value, allowBlank = false) {
 
 function centsToInput(cents) {
     return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+function normalizeTaxBasisPoints(value) {
+    const rate = Number(value ?? 1200);
+    if (!Number.isInteger(rate) || rate < 0 || rate > 10_000) {
+        throw new Error('The shop tax setting could not be verified.');
+    }
+    return rate;
 }
 
 function createOperationId() {
@@ -134,9 +143,12 @@ export default function posSystem(config = {}) {
         ownerKey: String(config.ownerKey ?? '').trim(),
         catalogUrl: String(config.catalogUrl ?? ''),
         syncUrl: String(config.syncUrl ?? ''),
+        offlineShell: Boolean(config.offlineShell),
+        taxBasisPoints: normalizeTaxBasisPoints(config.taxBasisPoints),
         searchQuery: '',
         cart: restoreCart(config.initialCart, products),
         discount: String(config.discount ?? ''),
+        discountType: config.discountType === 'percent' ? 'percent' : 'amount',
         paymentMethod: SUPPORTED_PAYMENT_METHODS.has(config.paymentMethod)
             ? config.paymentMethod
             : 'cash',
@@ -161,12 +173,39 @@ export default function posSystem(config = {}) {
         offlineListener: null,
         visibilityListener: null,
         logoutBlockedListener: null,
+        ownerChangedListener: null,
 
         async init() {
+            this.ownerChangedListener = (event) => {
+                if (event.detail?.ownerKey === this.ownerKey) {
+                    return;
+                }
+                this.cancelScheduledRetry();
+                this.storageReady = false;
+                this.products = [];
+                this.cart = [];
+                this.outbox = [];
+                this.queuedReference = '';
+                this.amountPaid = '';
+                this.discount = '';
+                this.discountType = 'amount';
+                this.catalogCartNotice = '';
+                this.clientError = '';
+                this.catalogLastSyncedAt = null;
+                this.catalogVersion = null;
+                this.queueOpen = false;
+                this.syncState = 'blocked';
+                this.syncMessage = 'The signed-in account changed. Pending sales have been kept. Sign in with the original account to recover them.';
+            };
             this.onlineListener = () => {
                 this.cancelScheduledRetry();
                 this.online = true;
                 this.syncState = 'online';
+                if (this.offlineShell) {
+                    this.syncState = 'auth-required';
+                    this.syncMessage = 'Connection restored. Open the online POS or sign in to sync saved sales. Pending sales stay on this PC.';
+                    return;
+                }
                 if (!this.storageReady) {
                     this.syncMessage = 'Offline storage is unavailable. Reload before saving or syncing offline sales.';
                     return;
@@ -196,6 +235,7 @@ export default function posSystem(config = {}) {
 
             window.addEventListener('online', this.onlineListener);
             window.addEventListener('offline', this.offlineListener);
+            window.addEventListener('magjp:offline-owner-changed', this.ownerChangedListener);
             document.addEventListener('visibilitychange', this.visibilityListener);
             window.addEventListener(
                 'magjp:offline-logout-blocked',
@@ -203,7 +243,13 @@ export default function posSystem(config = {}) {
             );
 
             try {
-                const ownership = await initializeOfflinePosOwner(this.ownerKey);
+                const ownership = await initializeOfflinePosOwner(this.ownerKey, { requireActive: this.offlineShell });
+                if (!this.offlineShell) {
+                    await saveOfflineWorkstation(this.ownerKey, {
+                        catalogUrl: this.catalogUrl,
+                        syncUrl: this.syncUrl,
+                    });
+                }
                 this.storageReady = true;
 
                 if (ownership.purgedMismatchedData) {
@@ -215,13 +261,18 @@ export default function posSystem(config = {}) {
                     ?? snapshot.meta?.saved_at
                     ?? null;
                 this.catalogVersion = snapshot.meta?.version ?? null;
+                if (this.offlineShell) {
+                    this.taxBasisPoints = normalizeTaxBasisPoints(snapshot.meta?.tax_basis_points);
+                }
 
                 if (this.products.length === 0 && snapshot.products.length > 0) {
                     this.products = normalizeProducts(snapshot.products);
                 }
-            } catch {
+            } catch (error) {
                 this.storageReady = false;
-                this.syncMessage = 'Offline storage ownership could not be verified. Offline sales are disabled.';
+                this.syncMessage = error?.name === 'OfflinePosOwnershipError'
+                    ? 'Pending sales belong to another account or cannot be verified. They have been kept. Sign in with the original account to recover them.'
+                    : 'Offline storage ownership could not be verified. Offline sales are disabled.';
             }
 
             if (this.storageReady) {
@@ -229,9 +280,12 @@ export default function posSystem(config = {}) {
                 this.rebindCartToCatalog(this.products);
             }
 
-            if (this.online && this.storageReady) {
+            if (this.online && this.storageReady && !this.offlineShell) {
                 await this.refreshCatalog();
                 await this.syncQueue();
+            } else if (this.online && this.storageReady && this.offlineShell) {
+                this.syncState = 'auth-required';
+                this.syncMessage = 'Open the online POS or sign in to sync saved sales. Pending sales stay on this PC.';
             }
         },
 
@@ -239,6 +293,7 @@ export default function posSystem(config = {}) {
             this.cancelScheduledRetry();
             window.removeEventListener('online', this.onlineListener);
             window.removeEventListener('offline', this.offlineListener);
+            window.removeEventListener('magjp:offline-owner-changed', this.ownerChangedListener);
             document.removeEventListener('visibilitychange', this.visibilityListener);
             window.removeEventListener(
                 'magjp:offline-logout-blocked',
@@ -293,6 +348,10 @@ export default function posSystem(config = {}) {
                 return 'Offline';
             }
 
+            if (this.offlineShell && this.storageReady) {
+                return 'Local checkout';
+            }
+
             if (this.syncState === 'auth-required') {
                 return 'Sign-in required';
             }
@@ -313,7 +372,7 @@ export default function posSystem(config = {}) {
         },
 
         get connectivityClass() {
-            if (!this.online || this.syncState === 'transient') {
+            if (!this.online || this.syncState === 'transient' || (this.offlineShell && this.storageReady)) {
                 return 'status-warning';
             }
 
@@ -342,18 +401,33 @@ export default function posSystem(config = {}) {
         get discountCents() {
             const parsed = this.parsedDiscountCents;
 
-            return parsed === null ? 0 : Math.min(parsed, this.subtotalCents);
+            if (parsed === null) {
+                return 0;
+            }
+            return this.discountType === 'percent'
+                ? Math.floor(((this.subtotalCents * Math.min(parsed, 10_000)) + 5000) / 10_000)
+                : Math.min(parsed, this.subtotalCents);
         },
 
         get discountInvalid() {
             return this.parsedDiscountCents === null
-                || this.parsedDiscountCents > this.subtotalCents;
+                || this.parsedDiscountCents > (this.discountType === 'percent' ? 10_000 : this.subtotalCents);
+        },
+
+        get discountErrorMessage() {
+            return this.discountType === 'percent'
+                ? 'Enter a percentage from 0 to 100 with at most two decimal places.'
+                : 'Enter a valid discount that does not exceed the subtotal.';
         },
 
         get taxCents() {
             const taxableCents = this.subtotalCents - this.discountCents;
 
-            return Math.floor(((taxableCents * 12) + 50) / 100);
+            return Math.floor(((taxableCents * this.taxBasisPoints) + 5000) / 10_000);
+        },
+
+        get taxLabel() {
+            return `Tax (${this.taxBasisPoints / 100}%)`;
         },
 
         get totalCents() {
@@ -424,12 +498,21 @@ export default function posSystem(config = {}) {
                 }
 
                 const refreshedProducts = normalizeProducts(payload.data);
+                const refreshedTaxBasisPoints = normalizeTaxBasisPoints(payload.meta?.tax_basis_points);
                 await saveCatalogSnapshot(
                     this.ownerKey,
                     catalogProductsForStorage(refreshedProducts),
                     payload.meta ?? {},
                 );
+                if (!this.storageReady) {
+                    return false;
+                }
+                window.navigator.storage?.persist?.().catch(() => {});
                 this.rebindCartToCatalog(refreshedProducts);
+                if (this.cart.length > 0 && refreshedTaxBasisPoints !== this.taxBasisPoints) {
+                    this.catalogCartNotice += ' The shop tax setting changed. Review the total before completing the sale.';
+                }
+                this.taxBasisPoints = refreshedTaxBasisPoints;
                 this.products = refreshedProducts;
                 this.catalogLastSyncedAt = payload.meta?.generated_at
                     ?? new Date().toISOString();
@@ -564,6 +647,9 @@ export default function posSystem(config = {}) {
         },
 
         conflictMessage(conflict) {
+            if (conflict.type === 'tax_changed') {
+                return 'The shop tax setting changed after this sale was saved. Review it before recording the sale.';
+            }
             const product = this.products.find(({ id }) => id === conflict.product_id);
             const productName = product?.name ?? `Product ${conflict.product_id}`;
 
@@ -628,6 +714,7 @@ export default function posSystem(config = {}) {
 
             let finalStatus = 'complete';
             let syncedCount = 0;
+            let retryAfterSeconds = null;
             try {
                 while (this.online) {
                     const operation = this.firstQueuedSale;
@@ -665,6 +752,7 @@ export default function posSystem(config = {}) {
                     });
                     syncedCount += result.synced;
                     finalStatus = result.status;
+                    retryAfterSeconds = result.retryAfterSeconds ?? null;
                     await this.refreshOutbox();
 
                     if (result.status === 'awaiting-catalog') {
@@ -702,7 +790,7 @@ export default function posSystem(config = {}) {
                 ?? 'Queued sales could not be synced.';
 
             if (finalStatus === 'transient' || finalStatus === 'awaiting-catalog') {
-                this.scheduleRetry();
+                this.scheduleRetry(retryAfterSeconds);
             }
         },
 
@@ -713,13 +801,16 @@ export default function posSystem(config = {}) {
             }
         },
 
-        scheduleRetry() {
+        scheduleRetry(retryAfterSeconds = null) {
             if (!this.online || document.hidden || !this.canSyncHead) {
                 return;
             }
 
             const attempts = this.outbox.find(({ state }) => state === 'pending')?.attempts ?? 1;
-            const delaySeconds = Math.min(60, 5 * (2 ** Math.max(0, attempts - 1)));
+            const delaySeconds = Math.max(
+                retryAfterSeconds ?? 0,
+                Math.min(60, 5 * (2 ** Math.max(0, attempts - 1))),
+            );
             this.syncMessage = `Sync paused. Retrying in ${delaySeconds} seconds; the sale remains on this device.`;
             this.retryTimer = window.setTimeout(() => {
                 this.retryTimer = null;
@@ -880,6 +971,8 @@ export default function posSystem(config = {}) {
             const operation = {
                 client_operation_id: clientOperationId,
                 payment_method: 'cash',
+                expected_tax_basis_points: this.taxBasisPoints,
+                discount_type: this.discountType,
                 amount_paid: centsToInput(this.parsedAmountPaidCents),
                 discount: this.discount.trim() === ''
                     ? null
@@ -897,26 +990,36 @@ export default function posSystem(config = {}) {
                 await enqueueOfflineSale(this.ownerKey, operation);
                 persisted = true;
                 await this.refreshOutbox();
+                if (!this.storageReady) {
+                    this.submitting = false;
+                    return;
+                }
 
                 // Clear the working sale only after IndexedDB confirms persistence.
                 this.cart = [];
                 this.discount = '';
+                this.discountType = 'amount';
                 this.amountPaid = '';
                 this.queuedReference = clientOperationId;
                 this.clientError = '';
                 this.syncState = this.online ? 'online' : 'offline';
                 this.syncMessage = `Cash sale saved on this device. Reference ${clientOperationId}.`;
 
-                if (this.online) {
+                if (this.online && !this.offlineShell) {
                     await this.syncQueue();
                 }
 
                 this.submitting = false;
                 this.$nextTick(() => this.$refs.productSearch?.focus());
             } catch {
+                if (persisted && !this.storageReady) {
+                    this.submitting = false;
+                    return;
+                }
                 if (persisted) {
                     this.cart = [];
                     this.discount = '';
+                    this.discountType = 'amount';
                     this.amountPaid = '';
                     this.queuedReference = clientOperationId;
                     this.submitting = false;
@@ -952,6 +1055,12 @@ export default function posSystem(config = {}) {
                 return;
             }
 
+            if (!this.online && !this.catalogVersion) {
+                event.preventDefault();
+                this.failSubmission('Reconnect to finish saving the catalog before selling offline.', 'productSearch');
+                return;
+            }
+
             if (this.cart.some((item) => item.quantity > this.availableStock(item))) {
                 event.preventDefault();
                 this.failSubmission(
@@ -963,7 +1072,7 @@ export default function posSystem(config = {}) {
 
             if (this.discountInvalid) {
                 event.preventDefault();
-                this.failSubmission('Enter a valid discount that does not exceed the subtotal.', 'discount');
+                this.failSubmission(this.discountErrorMessage, 'discount');
                 return;
             }
 

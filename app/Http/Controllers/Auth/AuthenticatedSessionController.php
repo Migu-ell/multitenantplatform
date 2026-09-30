@@ -62,7 +62,7 @@ class AuthenticatedSessionController extends Controller
             return response()
                 ->json(['redirect_to' => $redirectTo])
                 ->header('Cache-Control', 'no-store')
-                ->header('Clear-Site-Data', '"cache", "storage"');
+                ->header('Clear-Site-Data', '"cache"');
         }
 
         $response = redirect()->to($redirectTo);

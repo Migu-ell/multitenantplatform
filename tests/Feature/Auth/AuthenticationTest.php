@@ -21,10 +21,11 @@ test('users can authenticate using the login screen', function () {
         'password' => $password,
     ]);
 
-    $this->assertAuthenticated('web');
     $response
         ->assertSessionHas('tenant_context_id', 'auth_login')
         ->assertRedirect('/dashboard');
+
+    $this->get('http://auth-login.test/dashboard')->assertOk();
 });
 
 test('users can not authenticate with invalid password', function () {
@@ -52,7 +53,7 @@ test('users can logout', function () {
         ->assertHeader('Clear-Site-Data', '"cache", "storage"');
 });
 
-test('tenant PWA logout returns a same-origin JSON contract before central navigation', function () {
+test('tenant PWA logout leaves storage cleanup to the guarded client before central navigation', function () {
     [$tenant, $user] = provisionTestTenant('auth_pwa_logout', 'auth-pwa-logout.test');
 
     $response = $this
@@ -68,7 +69,7 @@ test('tenant PWA logout returns a same-origin JSON contract before central navig
     $response
         ->assertOk()
         ->assertJson(['redirect_to' => 'http://localhost'])
-        ->assertHeader('Clear-Site-Data', '"cache", "storage"')
+        ->assertHeader('Clear-Site-Data', '"cache"')
         ->assertHeaderMissing('Location');
 });
 

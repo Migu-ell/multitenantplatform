@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Models\Concerns\ImmutableLedger;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 class Sale extends TenantModel
 {
@@ -12,12 +15,69 @@ class Sale extends TenantModel
         'cashier_id', 'customer_id', 'quotation_id',
         'subtotal', 'discount_amount', 'vat_amount', 'total_amount',
         'amount_paid', 'change_amount', 'payment_method',
-        'client_operation_id', 'client_payload_hash',
+        'client_operation_id', 'client_payload_hash', 'occurred_at',
     ];
 
     protected $hidden = [
         'client_payload_hash',
     ];
+
+    protected function casts(): array
+    {
+        return ['occurred_at' => 'immutable_datetime'];
+    }
+
+    public function setOccurredAtAttribute(CarbonInterface|string|null $value): void
+    {
+        $this->attributes['occurred_at'] = $value instanceof CarbonInterface
+            ? $value->utc()->format('Y-m-d H:i:s.v')
+            : $value;
+    }
+
+    public function saleTime(): ?CarbonImmutable
+    {
+        $time = $this->occurred_at ?? $this->created_at;
+
+        return $time === null ? null : CarbonImmutable::instance($time);
+    }
+
+    public function scopeOccurredFrom(Builder $query, CarbonInterface $start): Builder
+    {
+        $occurredAt = $query->getModel()->qualifyColumn('occurred_at');
+        $createdAt = $query->getModel()->qualifyColumn('created_at');
+
+        return $query->where(static function (Builder $query) use ($occurredAt, $createdAt, $start): void {
+            $query->where($occurredAt, '>=', $start)
+                ->orWhere(static function (Builder $query) use ($occurredAt, $createdAt, $start): void {
+                    $query->whereNull($occurredAt)->where($createdAt, '>=', $start);
+                });
+        });
+    }
+
+    public function scopeOccurredBetween(Builder $query, CarbonInterface $start, CarbonInterface $end): Builder
+    {
+        $occurredAt = $query->getModel()->qualifyColumn('occurred_at');
+        $createdAt = $query->getModel()->qualifyColumn('created_at');
+
+        return $query->where(static function (Builder $query) use ($occurredAt, $createdAt, $start, $end): void {
+            $query->where($occurredAt, '>=', $start)
+                ->where($occurredAt, '<', $end)
+                ->orWhere(static function (Builder $query) use ($occurredAt, $createdAt, $start, $end): void {
+                    $query->whereNull($occurredAt)
+                        ->where($createdAt, '>=', $start)
+                        ->where($createdAt, '<', $end);
+                });
+        });
+    }
+
+    public function scopeLatestOccurrence(Builder $query): Builder
+    {
+        $model = $query->getModel();
+
+        return $query
+            ->orderByRaw('COALESCE('.$model->qualifyColumn('occurred_at').', '.$model->qualifyColumn('created_at').') DESC')
+            ->orderBy($model->qualifyColumn('id'), 'desc');
+    }
 
     public function cashier()
     {

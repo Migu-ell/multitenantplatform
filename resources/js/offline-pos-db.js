@@ -6,6 +6,9 @@ const OBSOLETE_DATABASE_NAMES = [
 ];
 const OWNER_META_KEY = 'owner';
 const OWNER_SESSION_KEY = 'magjp:offline-pos-owner';
+const ACTIVE_OWNER_STORAGE_KEY = 'magjp:offline-pos-active-owner';
+const AUTH_CONTEXT_STORAGE_KEY = 'magjp:offline-pos-auth-context';
+const WORKSTATION_STORAGE_KEY = 'magjp:offline-pos-workstation:v1';
 
 const STORES = {
     catalog: 'catalog',
@@ -14,6 +17,18 @@ const STORES = {
 };
 
 let databasePromise;
+
+function announceActiveOwner(ownerKey) {
+    window.dispatchEvent(new CustomEvent('magjp:offline-owner-changed', {
+        detail: { ownerKey },
+    }));
+}
+
+window.addEventListener('storage', (event) => {
+    if (event.key === ACTIVE_OWNER_STORAGE_KEY || event.key === null) {
+        announceActiveOwner(event.key === null ? null : event.newValue);
+    }
+});
 
 export class OfflinePosOwnershipError extends Error {
     constructor(message = 'Offline POS data belongs to a different signed-in account.') {
@@ -32,6 +47,20 @@ function assertOwnerKey(ownerKey) {
     }
 
     return normalized;
+}
+
+function assertActiveOwner(ownerKey) {
+    if (window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY) !== ownerKey) {
+        throw new OfflinePosOwnershipError('This account is not the active offline workstation owner.');
+    }
+}
+
+function assertUnchangedAuthContext(ownerKey, initialContext) {
+    const currentContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
+    if (currentContext !== initialContext
+        || (currentContext && !currentContext.startsWith(`${ownerKey}:`))) {
+        throw new OfflinePosOwnershipError('The signed-in account changed while offline storage was opening.');
+    }
 }
 
 function requestResult(request) {
@@ -113,19 +142,6 @@ function openDatabase() {
     return databasePromise;
 }
 
-async function closeDatabase() {
-    if (!databasePromise) {
-        return;
-    }
-
-    try {
-        const database = await databasePromise;
-        database.close();
-    } finally {
-        databasePromise = undefined;
-    }
-}
-
 async function databaseNames() {
     if (!('indexedDB' in window)) {
         return [];
@@ -139,17 +155,6 @@ async function databaseNames() {
     return databases.map(({ name }) => name).filter(Boolean);
 }
 
-async function deleteDatabase(name) {
-    await new Promise((resolve, reject) => {
-        const request = window.indexedDB.deleteDatabase(name);
-        request.addEventListener('success', () => resolve(), { once: true });
-        request.addEventListener('blocked', () => {
-            reject(new Error('Offline storage is open in another tab. Close other MAGJP tabs and retry.'));
-        }, { once: true });
-        request.addEventListener('error', () => reject(request.error), { once: true });
-    });
-}
-
 async function readOwnerRecord(database) {
     const transaction = database.transaction(STORES.meta, 'readonly');
     const request = transaction.objectStore(STORES.meta).get(OWNER_META_KEY);
@@ -161,8 +166,15 @@ async function readOwnerRecord(database) {
     return owner ?? null;
 }
 
-async function assertDatabaseOwner(ownerKey) {
+async function assertDatabaseOwner(ownerKey, requireActive = true) {
     const normalizedOwnerKey = assertOwnerKey(ownerKey);
+    const initialAuthContext = requireActive
+        ? window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY)
+        : null;
+    if (requireActive) {
+        assertActiveOwner(normalizedOwnerKey);
+        assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
+    }
     const database = await openDatabase();
     const transaction = database.transaction(Object.values(STORES), 'readonly');
     const metadataRequest = transaction.objectStore(STORES.meta).getAll();
@@ -190,10 +202,14 @@ async function assertDatabaseOwner(ownerKey) {
             recordOwnerKey !== normalizedOwnerKey
         ))
     ) {
-        await purgeMismatchedDatabase();
         throw new OfflinePosOwnershipError(
-            'Offline POS ownership could not be verified. Local offline data was removed.',
+            'Offline POS ownership could not be verified. Saved data is preserved for its owner.',
         );
+    }
+
+    if (requireActive) {
+        assertActiveOwner(normalizedOwnerKey);
+        assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
     }
 
     return { database, ownerKey: normalizedOwnerKey };
@@ -210,15 +226,11 @@ async function writeOwnerRecord(database, ownerKey) {
     await transactionComplete(transaction);
 }
 
-async function purgeMismatchedDatabase() {
-    await closeDatabase();
-    await deleteDatabase(DATABASE_NAME);
-    forgetOfflineOwnerKey();
-}
-
 export function rememberOfflineOwnerKey(ownerKey) {
     const normalizedOwnerKey = assertOwnerKey(ownerKey);
     window.sessionStorage.setItem(OWNER_SESSION_KEY, normalizedOwnerKey);
+    window.localStorage.setItem(ACTIVE_OWNER_STORAGE_KEY, normalizedOwnerKey);
+    announceActiveOwner(normalizedOwnerKey);
 }
 
 export function recalledOfflineOwnerKey() {
@@ -233,6 +245,112 @@ export function recalledOfflineOwnerKey() {
 
 export function forgetOfflineOwnerKey() {
     window.sessionStorage.removeItem(OWNER_SESSION_KEY);
+    window.localStorage.removeItem(ACTIVE_OWNER_STORAGE_KEY);
+    window.localStorage.removeItem(WORKSTATION_STORAGE_KEY);
+    announceActiveOwner(null);
+}
+
+export function clearOfflineWorkstation() {
+    forgetOfflineOwnerKey();
+}
+
+export function noteAuthenticatedOfflineOwner(ownerKey) {
+    const normalizedOwnerKey = assertOwnerKey(ownerKey);
+    if (window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY)?.startsWith(`${normalizedOwnerKey}:`)) {
+        return;
+    }
+    const nonce = window.crypto?.randomUUID?.()
+        ?? `${Date.now()}:${Math.random()}`;
+    window.localStorage.setItem(AUTH_CONTEXT_STORAGE_KEY, `${normalizedOwnerKey}:${nonce}`);
+}
+
+export function noteOfflineOwnerSignedOut() {
+    window.localStorage.setItem(AUTH_CONTEXT_STORAGE_KEY, `signed-out:${Date.now()}:${Math.random()}`);
+}
+
+export function invalidateOfflineWorkstationForAuthenticatedOwner(ownerKey) {
+    const normalizedOwnerKey = assertOwnerKey(ownerKey);
+    const activeOwner = window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY);
+    if (activeOwner && activeOwner !== normalizedOwnerKey) {
+        clearOfflineWorkstation();
+    }
+}
+
+function sameOriginEndpoint(value, expectedPath) {
+    if (typeof value !== 'string' || value.trim() === '') {
+        throw new Error('Offline workstation endpoints could not be verified.');
+    }
+
+    const url = new URL(value, window.location.href);
+    if (url.origin !== window.location.origin || !['http:', 'https:'].includes(url.protocol)
+        || url.pathname !== expectedPath || url.username || url.password
+        || url.search || url.hash) {
+        throw new Error('Offline workstation endpoints could not be verified.');
+    }
+
+    return url.href;
+}
+
+function catalogTaxBasisPoints(value) {
+    if (value == null) {
+        return 1200;
+    }
+
+    if (!Number.isInteger(value) || value < 0 || value > 10000) {
+        throw new Error('Offline catalog tax settings could not be verified.');
+    }
+
+    return value;
+}
+
+export async function saveOfflineWorkstation(ownerKey, setup) {
+    const normalizedOwnerKey = assertOwnerKey(ownerKey);
+    await assertDatabaseOwner(normalizedOwnerKey);
+
+    if (window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY) !== normalizedOwnerKey) {
+        throw new OfflinePosOwnershipError();
+    }
+
+    const workstation = {
+        ownerKey: normalizedOwnerKey,
+        catalogUrl: sameOriginEndpoint(setup?.catalogUrl, '/sales/offline-catalog'),
+        syncUrl: sameOriginEndpoint(setup?.syncUrl, '/sales/offline-sync'),
+        savedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(WORKSTATION_STORAGE_KEY, JSON.stringify(workstation));
+    return workstation;
+}
+
+export async function readOfflineWorkstation() {
+    const saved = window.localStorage.getItem(WORKSTATION_STORAGE_KEY);
+    const activeOwner = window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY);
+    if (!saved || !activeOwner) {
+        return null;
+    }
+
+    let workstation;
+    try {
+        workstation = JSON.parse(saved);
+        if (assertOwnerKey(workstation?.ownerKey) !== assertOwnerKey(activeOwner)) {
+            throw new OfflinePosOwnershipError();
+        }
+        workstation.catalogUrl = sameOriginEndpoint(workstation.catalogUrl, '/sales/offline-catalog');
+        workstation.syncUrl = sameOriginEndpoint(workstation.syncUrl, '/sales/offline-sync');
+    } catch {
+        clearOfflineWorkstation();
+        throw new OfflinePosOwnershipError('Offline workstation ownership could not be verified.');
+    }
+
+    try {
+        await assertDatabaseOwner(activeOwner);
+    } catch (error) {
+        if (error instanceof OfflinePosOwnershipError) {
+            clearOfflineWorkstation();
+        }
+        throw error;
+    }
+
+    return workstation;
 }
 
 export async function offlinePosDatabaseExists() {
@@ -240,31 +358,87 @@ export async function offlinePosDatabaseExists() {
     return [DATABASE_NAME, ...OBSOLETE_DATABASE_NAMES].some((name) => names.includes(name));
 }
 
-export async function initializeOfflinePosOwner(ownerKey) {
+export async function offlinePosDatabaseOwnerMatches(ownerKey) {
     const normalizedOwnerKey = assertOwnerKey(ownerKey);
-
-    for (const obsoleteName of OBSOLETE_DATABASE_NAMES) {
-        await deleteDatabase(obsoleteName);
+    const names = await databaseNames();
+    if (!names.includes(DATABASE_NAME)) {
+        return false;
     }
 
-    let database = await openDatabase();
+    const database = await openDatabase();
+    const owner = await readOwnerRecord(database);
+    if (owner?.owner_key !== normalizedOwnerKey) {
+        return false;
+    }
+
+    await assertDatabaseOwner(normalizedOwnerKey, false);
+    return true;
+}
+
+export async function initializeOfflinePosOwner(ownerKey, { requireActive = false } = {}) {
+    const normalizedOwnerKey = assertOwnerKey(ownerKey);
+    const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
+    assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
+    if (requireActive) {
+        assertActiveOwner(normalizedOwnerKey);
+    }
+    const names = await databaseNames();
+
+    for (const obsoleteName of OBSOLETE_DATABASE_NAMES) {
+        if (names.includes(obsoleteName)) {
+            clearOfflineWorkstation();
+            throw new OfflinePosOwnershipError(
+                'Older offline storage requires review before this device can be used.',
+            );
+        }
+    }
+
+    const database = await openDatabase();
     const owner = await readOwnerRecord(database);
 
     if (owner?.owner_key === normalizedOwnerKey) {
+        try {
+            await assertDatabaseOwner(normalizedOwnerKey, false);
+        } catch (error) {
+            if (error instanceof OfflinePosOwnershipError) {
+                clearOfflineWorkstation();
+            }
+            throw error;
+        }
+        if (requireActive) {
+            assertActiveOwner(normalizedOwnerKey);
+        }
+        assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
         rememberOfflineOwnerKey(normalizedOwnerKey);
         return { purgedMismatchedData: false };
     }
 
-    await closeDatabase();
-    await deleteDatabase(DATABASE_NAME);
-    database = await openDatabase();
+    const transaction = database.transaction(Object.values(STORES), 'readonly');
+    const counts = await Promise.all([
+        requestResult(transaction.objectStore(STORES.catalog).count()),
+        requestResult(transaction.objectStore(STORES.meta).count()),
+        requestResult(transaction.objectStore(STORES.outbox).count()),
+        transactionComplete(transaction),
+    ]);
+    if (counts.some((count) => count > 0)) {
+        clearOfflineWorkstation();
+        throw new OfflinePosOwnershipError(
+            'Offline data belongs to another account or cannot be verified. Saved data is preserved.',
+        );
+    }
+
     await writeOwnerRecord(database, normalizedOwnerKey);
+    if (requireActive) {
+        assertActiveOwner(normalizedOwnerKey);
+    }
+    assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
     rememberOfflineOwnerKey(normalizedOwnerKey);
 
-    return { purgedMismatchedData: true };
+    return { purgedMismatchedData: false };
 }
 
 export async function saveCatalogSnapshot(ownerKey, products, meta = {}) {
+    const taxBasisPoints = catalogTaxBasisPoints(meta.tax_basis_points);
     const owned = await assertDatabaseOwner(ownerKey);
     const transaction = owned.database.transaction(
         [STORES.catalog, STORES.meta],
@@ -283,6 +457,7 @@ export async function saveCatalogSnapshot(ownerKey, products, meta = {}) {
         owner_key: owned.ownerKey,
         generated_at: meta.generated_at ?? null,
         version: meta.version ?? null,
+        tax_basis_points: taxBasisPoints,
         saved_at: new Date().toISOString(),
     });
 
@@ -291,6 +466,7 @@ export async function saveCatalogSnapshot(ownerKey, products, meta = {}) {
 
 export async function readCatalogSnapshot(ownerKey) {
     const owned = await assertDatabaseOwner(ownerKey);
+    const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
     const transaction = owned.database.transaction(
         [STORES.catalog, STORES.meta],
         'readonly',
@@ -313,35 +489,60 @@ export async function readCatalogSnapshot(ownerKey) {
         || (allCount > 0 && !meta)
         || (meta && meta.owner_key !== owned.ownerKey)
     ) {
-        await purgeMismatchedDatabase();
         throw new OfflinePosOwnershipError('Offline catalog ownership could not be verified.');
     }
 
+    assertActiveOwner(owned.ownerKey);
+    assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
+
     return {
         products: (Array.isArray(products) ? products : []).map(({ owner_key, ...product }) => product),
-        meta: meta ?? null,
+        meta: meta ? { ...meta, tax_basis_points: catalogTaxBasisPoints(meta.tax_basis_points) } : null,
     };
 }
 
 export async function enqueueOfflineSale(ownerKey, operation) {
     const owned = await assertDatabaseOwner(ownerKey);
-    const transaction = owned.database.transaction(STORES.outbox, 'readwrite');
-    transaction.objectStore(STORES.outbox).add({
-        ...operation,
-        owner_key: owned.ownerKey,
-        state: 'pending',
-        attempts: 0,
-        last_error: null,
-        review_code: null,
-        created_at_local: new Date().toISOString(),
-        queued_order: window.performance.timeOrigin + window.performance.now(),
-        updated_at_local: new Date().toISOString(),
-    });
-    await transactionComplete(transaction);
+    const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
+    const transaction = owned.database.transaction([STORES.meta, STORES.outbox], 'readwrite');
+    let rejectionReason = null;
+    const ownerRequest = transaction.objectStore(STORES.meta).get(OWNER_META_KEY);
+    ownerRequest.addEventListener('success', () => {
+        try {
+            assertActiveOwner(owned.ownerKey);
+            assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
+            if (ownerRequest.result?.owner_key !== owned.ownerKey) {
+                throw new OfflinePosOwnershipError();
+            }
+            transaction.objectStore(STORES.outbox).add({
+                ...operation,
+                owner_key: owned.ownerKey,
+                state: 'pending',
+                attempts: 0,
+                last_error: null,
+                review_code: null,
+                created_at_local: new Date().toISOString(),
+                queued_order: window.performance.timeOrigin + window.performance.now(),
+                updated_at_local: new Date().toISOString(),
+            });
+        } catch (error) {
+            rejectionReason = error;
+            transaction.abort();
+        }
+    }, { once: true });
+
+    try {
+        await transactionComplete(transaction);
+    } catch (error) {
+        throw rejectionReason ?? error;
+    }
 }
 
-export async function listOfflineSales(ownerKey) {
-    const owned = await assertDatabaseOwner(ownerKey);
+export async function listOfflineSales(ownerKey, requireActive = true) {
+    const owned = await assertDatabaseOwner(ownerKey, requireActive);
+    const initialAuthContext = requireActive
+        ? window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY)
+        : null;
     const transaction = owned.database.transaction(STORES.outbox, 'readonly');
     const store = transaction.objectStore(STORES.outbox);
     const request = store.index('owner_key').getAll(owned.ownerKey);
@@ -355,8 +556,12 @@ export async function listOfflineSales(ownerKey) {
     ]);
 
     if (ownedCount !== allCount) {
-        await purgeMismatchedDatabase();
         throw new OfflinePosOwnershipError('Offline queue ownership could not be verified.');
+    }
+
+    if (requireActive) {
+        assertActiveOwner(owned.ownerKey);
+        assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
     }
 
     return (Array.isArray(operations) ? operations : [])
@@ -378,9 +583,8 @@ export async function updateOfflineSale(ownerKey, clientOperationId, changes) {
     if (existing && existing.owner_key !== owned.ownerKey) {
         transaction.abort();
         await completed.catch(() => {});
-        await purgeMismatchedDatabase();
         throw new OfflinePosOwnershipError(
-            'Queued sale ownership could not be verified. Local offline data was removed.',
+            'Queued sale ownership could not be verified. Saved data is preserved.',
         );
     }
 
@@ -406,9 +610,8 @@ export async function removeOfflineSale(ownerKey, clientOperationId) {
     if (existing && existing.owner_key !== owned.ownerKey) {
         transaction.abort();
         await completed.catch(() => {});
-        await purgeMismatchedDatabase();
         throw new OfflinePosOwnershipError(
-            'Queued sale ownership could not be verified. Local offline data was removed.',
+            'Queued sale ownership could not be verified. Saved data is preserved.',
         );
     }
 
@@ -439,7 +642,7 @@ export async function finalizeSyncedOfflineSales(ownerKey) {
 }
 
 export async function summarizeOfflineSales(ownerKey) {
-    const operations = await listOfflineSales(ownerKey);
+    const operations = await listOfflineSales(ownerKey, false);
     const pending = operations.filter(({ state }) => (
         state === 'pending' || state === 'synced-awaiting-catalog'
     )).length;
@@ -457,23 +660,29 @@ export async function purgeOfflinePosData(ownerKey) {
     const namesBefore = await databaseNames();
 
     if (namesBefore.includes(DATABASE_NAME)) {
-        await assertDatabaseOwner(normalizedOwnerKey);
-        await closeDatabase();
-        await deleteDatabase(DATABASE_NAME);
-    }
+        const owned = await assertDatabaseOwner(normalizedOwnerKey, false);
+        const transaction = owned.database.transaction(Object.values(STORES), 'readwrite');
+        let hasPendingSales = false;
+        const countRequest = transaction.objectStore(STORES.outbox).count();
+        countRequest.addEventListener('success', () => {
+            if (countRequest.result > 0) {
+                hasPendingSales = true;
+                transaction.abort();
+                return;
+            }
 
-    for (const obsoleteName of OBSOLETE_DATABASE_NAMES) {
-        if (namesBefore.includes(obsoleteName)) {
-            await deleteDatabase(obsoleteName);
+            transaction.objectStore(STORES.catalog).clear();
+            transaction.objectStore(STORES.meta).clear();
+        }, { once: true });
+
+        try {
+            await transactionComplete(transaction);
+        } catch (error) {
+            if (hasPendingSales) {
+                throw new Error('Offline sales must be synced or reviewed before cleanup.');
+            }
+            throw error;
         }
-    }
-
-    const namesAfter = await databaseNames();
-    const remaining = [DATABASE_NAME, ...OBSOLETE_DATABASE_NAMES]
-        .filter((name) => namesAfter.includes(name));
-
-    if (remaining.length > 0) {
-        throw new Error('Offline storage cleanup could not be verified.');
     }
 
     forgetOfflineOwnerKey();

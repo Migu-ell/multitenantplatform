@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace App\Actions\Sales;
 
 use App\Models\Product;
+use App\Support\Sales\TenantSalesTax;
 
 final class BuildOfflineCatalogAction
 {
+    public function __construct(
+        private readonly TenantSalesTax $tenantSalesTax,
+    ) {}
+
     /**
-     * @return array{data: list<array<string, mixed>>, meta: array{generated_at: string, version: string}}
+     * @return array{data: list<array<string, mixed>>, meta: array{generated_at: string, version: string, tax_basis_points: int}}
      */
     public function execute(): array
     {
+        $taxBasisPoints = $this->tenantSalesTax->currentBasisPoints();
         $products = Product::query()
             ->where('is_active', true)
             ->orderBy('id')
@@ -32,7 +38,8 @@ final class BuildOfflineCatalogAction
             'data' => $products,
             'meta' => [
                 'generated_at' => now()->toIso8601String(),
-                'version' => hash('sha256', json_encode($products, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+                'version' => hash('sha256', json_encode([$products, $taxBasisPoints], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+                'tax_basis_points' => $taxBasisPoints,
             ],
         ];
     }
