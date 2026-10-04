@@ -9,12 +9,13 @@ use App\Http\Requests\Tenant\StoreSaleRequest;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Support\Sales\TenantSalesTax;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class SaleController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         Gate::authorize('viewAny', Sale::class);
         $salesQuery = Sale::with(['customer', 'items']);
@@ -23,9 +24,13 @@ class SaleController extends Controller
             $salesQuery->where('cashier_id', auth()->id());
         }
 
-        $sales = $salesQuery->latestOccurrence()->paginate(15);
+        $perPage = $request->query('per_page');
+        $perPage = in_array($perPage, ['10', '15', '25', '50'], true) ? (int) $perPage : 10;
 
-        return view('app.sales.index', compact('sales'));
+        $salesTotalAmount = (clone $salesQuery)->sum('total_amount');
+        $sales = $salesQuery->latestOccurrence()->paginate($perPage)->withQueryString();
+
+        return view('app.sales.index', compact('sales', 'salesTotalAmount'));
     }
 
     public function create(BuildOfflineOwnerKeyAction $buildOfflineOwnerKey, TenantSalesTax $tenantSalesTax)

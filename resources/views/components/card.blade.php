@@ -3,10 +3,10 @@
     'footer' => false,
 ])
 
-<div {{ $attributes->merge(['class' => 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm']) }}>
+<div {{ $attributes->merge(['class' => 'workspace-panel overflow-hidden']) }}>
     @if ($title)
         <div class="border-b border-slate-100 bg-white px-5 py-4">
-            <h3 class="text-base font-semibold text-slate-950">{{ $title }}</h3>
+            <h3 class="workspace-panel-title">{{ $title }}</h3>
         </div>
     @endif
 

@@ -7,6 +7,8 @@ namespace App\Tenancy;
 use App\Models\Tenant;
 use App\Support\Tenancy\MySqlTenantIdentifier;
 use DomainException;
+use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\TenantDatabaseManagers\MySQLDatabaseManager;
@@ -44,10 +46,27 @@ final class SafeMySqlDatabaseManager extends MySQLDatabaseManager
     {
         MySqlTenantIdentifier::assertDatabaseName($name);
 
-        return $this->database()->selectOne(
+        return $this->databaseForExistenceCheck()->selectOne(
             'SELECT 1 FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ? LIMIT 1',
             [$name],
         ) !== null;
+    }
+
+    private function databaseForExistenceCheck(): Connection
+    {
+        $templateConnection = config('tenancy.database.template_tenant_connection');
+        $provisioner = config('database.connections.tenant_provisioner');
+
+        if ($this->connection === $templateConnection
+            && is_array($provisioner)
+            && filled($provisioner['host'] ?? null)
+            && filled($provisioner['username'] ?? null)
+            && filled($provisioner['password'] ?? null)
+        ) {
+            return DB::connection('tenant_provisioner');
+        }
+
+        return $this->database();
     }
 
     public function makeConnectionConfig(array $baseConfig, string $databaseName): array

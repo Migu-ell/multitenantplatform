@@ -938,6 +938,47 @@
         @apply mx-auto max-w-7xl space-y-6;
     }
 
+    .workspace-panel {
+        @apply min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm;
+    }
+
+    .workspace-panel-title {
+        @apply text-base font-semibold leading-6 text-slate-950;
+    }
+
+    .workspace-panel-description {
+        @apply mt-1 text-sm leading-5 text-slate-600;
+    }
+
+    .metric-card {
+        @apply h-full min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
+    }
+
+    .metric-card-compact {
+        @apply p-3;
+    }
+
+    .metric-card-label {
+        @apply text-xs font-semibold uppercase leading-4 text-slate-600;
+    }
+
+    .metric-card-value {
+        @apply mt-2 text-2xl font-semibold leading-7 tabular-nums text-slate-950;
+        overflow-wrap: anywhere;
+    }
+
+    .metric-card-compact .metric-card-value {
+        @apply mt-1 text-xl leading-6;
+    }
+
+    .metric-card-icon {
+        @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm;
+    }
+
+    .staff-card > div:first-child {
+        @apply flex h-full flex-col;
+    }
+
     .page-heading {
         @apply text-2xl font-semibold tracking-tight text-slate-950;
     }
@@ -963,6 +1004,24 @@
     }
 
     .table-soft tbody tr {
+        @apply border-b border-slate-100 transition hover:bg-slate-50/80;
+    }
+
+    .inventory-table-gutter {
+        scrollbar-gutter: stable;
+    }
+
+    .inventory-table th,
+    .inventory-table td {
+        @apply px-3 py-3 text-sm align-middle;
+        overflow-wrap: anywhere;
+    }
+
+    .inventory-table th {
+        @apply border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-700;
+    }
+
+    .inventory-table tbody tr {
         @apply border-b border-slate-100 transition hover:bg-slate-50/80;
     }
 

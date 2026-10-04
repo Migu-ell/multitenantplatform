@@ -30,6 +30,7 @@ class AnalyticsController extends Controller
         try {
             if ($forecastEnabled) {
                 $response = Http::timeout(10)
+                    ->withHeaders(['X-ML-Token' => config('services.ml_service_token')])
                     ->get("{$this->mlServiceUrl}/products/{$tenantId}");
 
                 if ($response->successful()) {
@@ -75,6 +76,7 @@ class AnalyticsController extends Controller
 
         try {
             $response = Http::timeout(120)
+                ->withHeaders(['X-ML-Token' => config('services.ml_service_token')])
                 ->get("{$this->mlServiceUrl}/forecast/{$tenantId}/{$productId}");
 
             if ($response->failed()) {

@@ -8,20 +8,38 @@ use App\Http\Requests\Tenant\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockLog;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class ProductController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         Gate::authorize('viewAny', Product::class);
 
-        $products = Product::with('category')
-            ->latest()
-            ->paginate(15);
+        $perPage = $request->query('per_page');
+        $perPage = in_array($perPage, ['10', '15', '25', '50'], true) ? (int) $perPage : 10;
+        $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+        $search = trim((string) $request->query('q', ''));
 
-        return view('app.products.index', compact('products'));
+        $products = Product::with('category')
+            ->when($search !== '', function ($query) use ($search): void {
+                $term = '%'.$search.'%';
+                $query->where(function ($matches) use ($term): void {
+                    $matches->where('sku', 'like', $term)
+                        ->orWhere('name', 'like', $term)
+                        ->orWhereHas('category', fn ($category) => $category->where('name', 'like', $term));
+                });
+            })
+            ->latest()
+            ->paginate($perPage)
+            ->withQueryString();
+        $lowStockCount = Product::where('is_active', true)
+            ->whereColumn('stock', '<=', 'low_stock_threshold')
+            ->count();
+
+        return view('app.products.index', compact('products', 'lowStockCount', 'search'));
     }
 
     public function create()

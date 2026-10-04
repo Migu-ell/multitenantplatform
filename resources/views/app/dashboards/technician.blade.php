@@ -7,77 +7,77 @@
                     <h1 class="text-3xl font-semibold tracking-tight">Repair Workspace</h1>
                     <p class="max-w-2xl text-slate-200/90 text-sm sm:text-base">Review your assigned jobs, update progress, and keep repair handoffs clear.</p>
                 </div>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                        <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">New Assignments</p>
-                        <p class="mt-4 text-3xl font-semibold">{{ $newAssignmentsCount ?? 0 }}</p>
-                        <p class="mt-2 text-sm text-slate-300">Assigned in the last 24 hours</p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="flex min-h-24 flex-col justify-center rounded-xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+                        <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">New Assignments</p>
+                        <p class="mt-1 text-2xl font-semibold leading-7 tabular-nums">{{ $newAssignmentsCount ?? 0 }}</p>
+                        <p class="mt-1 text-xs text-slate-300">Assigned in the last 24 hours</p>
                     </div>
-                    <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                        <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Technician</p>
-                        <p class="mt-4 text-3xl font-semibold">{{ auth()->user()->name }}</p>
-                        <p class="mt-2 text-sm text-slate-300">Assigned repair queue</p>
+                    <div class="flex min-h-24 min-w-0 flex-col justify-center rounded-xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+                        <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">Technician</p>
+                        <p class="mt-1 break-words text-xl font-semibold leading-7">{{ auth()->user()->name }}</p>
+                        <p class="mt-1 text-xs text-slate-300">Assigned repair queue</p>
                     </div>
                 </div>
             </div>
         </section>
 
-        <section class="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
-            <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-2">
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+        <section class="space-y-4">
+            <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div class="metric-card">
                     <div class="flex items-start justify-between gap-4">
-                        <div>
-                            <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Assigned Jobs</p>
-                            <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianAssignedRepairs ?? 0 }}</p>
+                        <div class="min-w-0">
+                            <p class="metric-card-label">Assigned Jobs</p>
+                            <p class="metric-card-value">{{ $technicianAssignedRepairs ?? 0 }}</p>
                         </div>
-                        <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-100 text-[#0F172A] shadow-sm">
-                            <i class="fas fa-clipboard-list text-lg"></i>
+                        <div class="metric-card-icon bg-cyan-100 text-[#0F172A]">
+                            <i class="fas fa-clipboard-list"></i>
                         </div>
                     </div>
                 </div>
 
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="metric-card">
                     <div class="flex items-start justify-between gap-4">
-                        <div>
-                            <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">In Progress</p>
-                            <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianInProgressRepairs ?? 0 }}</p>
+                        <div class="min-w-0">
+                            <p class="metric-card-label">In Progress</p>
+                            <p class="metric-card-value">{{ $technicianInProgressRepairs ?? 0 }}</p>
                         </div>
-                        <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-800 shadow-sm">
-                            <i class="fas fa-tools text-lg"></i>
+                        <div class="metric-card-icon bg-blue-100 text-blue-800">
+                            <i class="fas fa-tools"></i>
                         </div>
                     </div>
                 </div>
 
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="metric-card">
                     <div class="flex items-start justify-between gap-4">
-                        <div>
-                            <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Ready for Pickup</p>
-                            <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianReadyPickupRepairs ?? 0 }}</p>
+                        <div class="min-w-0">
+                            <p class="metric-card-label">Ready for Pickup</p>
+                            <p class="metric-card-value">{{ $technicianReadyPickupRepairs ?? 0 }}</p>
                         </div>
-                        <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-100 text-[#0F172A] shadow-sm">
-                            <i class="fas fa-shipping-fast text-lg"></i>
+                        <div class="metric-card-icon bg-cyan-100 text-[#0F172A]">
+                            <i class="fas fa-shipping-fast"></i>
                         </div>
                     </div>
                 </div>
 
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="metric-card">
                     <div class="flex items-start justify-between gap-4">
-                        <div>
-                            <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Completed</p>
-                            <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $technicianCompletedRepairs ?? 0 }}</p>
+                        <div class="min-w-0">
+                            <p class="metric-card-label">Completed</p>
+                            <p class="metric-card-value">{{ $technicianCompletedRepairs ?? 0 }}</p>
                         </div>
-                        <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-green-100 text-green-800 shadow-sm">
-                            <i class="fas fa-check-circle text-lg"></i>
+                        <div class="metric-card-icon bg-green-100 text-green-800">
+                            <i class="fas fa-check-circle"></i>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+            <div class="workspace-panel p-5">
                 <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                     <div>
-                        <h2 class="text-lg font-semibold text-slate-900">Jobs by Status</h2>
-                        <p class="mt-1 text-sm text-slate-500">Status distribution for your assigned queue.</p>
+                        <h2 class="workspace-panel-title">Jobs by Status</h2>
+                        <p class="workspace-panel-description">Status distribution for your assigned queue.</p>
                     </div>
                     <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ array_sum($repairStatusCounts) ?? 0 }} total</span>
                 </div>
@@ -85,7 +85,7 @@
                 @php
                     $statusTotal = array_sum($repairStatusCounts) ?: 1;
                 @endphp
-                <div class="mt-6 space-y-4">
+                <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     @foreach (['pending' => 'Received', 'in_progress' => 'Under Repair', 'released' => 'Ready for Pickup', 'completed' => 'Completed'] as $statusKey => $label)
                         @php
                             $count = $repairStatusCounts[$statusKey] ?? 0;

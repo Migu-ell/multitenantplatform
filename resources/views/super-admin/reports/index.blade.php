@@ -32,26 +32,26 @@
         </section>
 
         <div class="grid shrink-0 gap-3 sm:grid-cols-3">
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Total Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-slate-950">{{ $totalTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Total Tenants</p>
+                <p class="metric-card-value">{{ $totalTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Active Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-emerald-700">{{ $activeTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Active Tenants</p>
+                <p class="metric-card-value text-emerald-700">{{ $activeTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Inactive Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-slate-700">{{ $inactiveTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Inactive Tenants</p>
+                <p class="metric-card-value text-slate-700">{{ $inactiveTenants }}</p>
             </div>
         </div>
 
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">
-            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section class="workspace-panel flex min-h-0 flex-col overflow-hidden">
                 <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                     <div>
-                        <h2 class="text-base font-semibold text-slate-950">Tenant Activity Timeline</h2>
-                        <p class="mt-1 text-sm text-slate-500">{{ $activityLogs->count() }} activity entries found.</p>
+                        <h2 class="workspace-panel-title">Tenant Activity Timeline</h2>
+                        <p class="workspace-panel-description">{{ $activityLogs->count() }} activity entries found.</p>
                     </div>
                     @if ($activeFilters)
                         <a href="{{ route('admin.reports.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Clear filters</a>
@@ -69,7 +69,7 @@
                                     default => 'bg-slate-100 text-slate-700 ring-slate-200',
                                 };
                             @endphp
-                            <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300">
+                            <article class="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-slate-300">
                                 <div class="flex gap-4">
                                     <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 {{ $toneClasses }}">
                                         <i class="fas {{ $log['icon'] }} text-sm"></i>
@@ -103,14 +103,14 @@
                 </div>
             </section>
 
-            <aside class="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:flex">
+            <aside class="workspace-panel hidden min-h-0 flex-col overflow-hidden xl:flex">
                 <div class="shrink-0 border-b border-slate-100 px-5 py-4">
-                    <h2 class="text-base font-semibold text-slate-950">Status Summary</h2>
-                    <p class="mt-1 text-sm text-slate-500">Tenant state distribution.</p>
+                    <h2 class="workspace-panel-title">Status Summary</h2>
+                    <p class="workspace-panel-description">Tenant state distribution.</p>
                 </div>
                 <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
                     @foreach($tenantsByStatus as $status)
-                        <div class="flex items-center justify-between rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+                        <div class="flex items-center justify-between rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
                             <span class="font-medium">{{ ucfirst($status->status) }}</span>
                             <span class="font-semibold text-slate-950">{{ $status->total }}</span>
                         </div>

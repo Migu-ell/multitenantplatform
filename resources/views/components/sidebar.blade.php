@@ -115,19 +115,21 @@
         </nav>
 
         <div class="border-t border-white/10 p-4">
-            @if ($showFooterProfile && $isAdmin && $user)
+            @if ($showFooterProfile && ($isAdmin || $user?->role === 'shop_admin') && $user)
                 <div class="mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 shadow-sm">
                     <div class="flex items-center gap-3">
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
-                            <i class="fas fa-user-shield text-sm"></i>
+                            <i class="fas {{ $isAdmin ? 'fa-user-shield' : 'fa-user' }} text-sm"></i>
                         </div>
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-semibold text-white">{{ $user->name }}</p>
                             <p class="mt-0.5 truncate text-xs font-medium text-cyan-200">{{ $roleLabel }}</p>
                         </div>
-                        <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
-                            <i class="fas fa-bell text-sm"></i>
-                        </button>
+                        @if ($isAdmin)
+                            <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                                <i class="fas fa-bell text-sm"></i>
+                            </button>
+                        @endif
                     </div>
                 </div>
             @endif
