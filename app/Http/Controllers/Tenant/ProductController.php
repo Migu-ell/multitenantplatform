@@ -11,6 +11,7 @@ use App\Models\StockLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -20,26 +21,47 @@ class ProductController extends Controller
 
         $perPage = $request->query('per_page');
         $perPage = in_array($perPage, ['10', '15', '25', '50'], true) ? (int) $perPage : 10;
-        $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+        $sortColumns = [
+            'sku' => 'products.sku',
+            'name' => 'products.name',
+            'category' => 'sort_categories.name',
+            'price' => 'products.price',
+            'cost' => 'products.cost',
+            'stock' => 'products.stock',
+            'uom' => 'products.uom',
+        ];
+        $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', 'string', Rule::in(array_keys($sortColumns))],
+            'direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
+        ]);
         $search = trim((string) $request->query('q', ''));
+        $sort = $request->query('sort');
+        $direction = $request->query('direction', 'asc');
 
         $products = Product::with('category')
+            ->select('products.*')
+            ->when($sort === 'category', fn ($query) => $query->leftJoin('categories as sort_categories', 'sort_categories.id', '=', 'products.category_id'))
             ->when($search !== '', function ($query) use ($search): void {
                 $term = '%'.$search.'%';
                 $query->where(function ($matches) use ($term): void {
-                    $matches->where('sku', 'like', $term)
-                        ->orWhere('name', 'like', $term)
+                    $matches->where('products.sku', 'like', $term)
+                        ->orWhere('products.name', 'like', $term)
                         ->orWhereHas('category', fn ($category) => $category->where('name', 'like', $term));
                 });
             })
-            ->latest()
+            ->when(
+                $sort !== null,
+                fn ($query) => $query->orderBy($sortColumns[$sort], $direction)->orderBy('products.id'),
+                fn ($query) => $query->orderByDesc('products.created_at')->orderByDesc('products.id'),
+            )
             ->paginate($perPage)
             ->withQueryString();
         $lowStockCount = Product::where('is_active', true)
             ->whereColumn('stock', '<=', 'low_stock_threshold')
             ->count();
 
-        return view('app.products.index', compact('products', 'lowStockCount', 'search'));
+        return view('app.products.index', compact('products', 'lowStockCount', 'search', 'sort', 'direction'));
     }
 
     public function create()

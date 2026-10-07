@@ -308,7 +308,7 @@
                 </div>
 
                 <div class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
-                    <div class="workspace-panel p-5">
+                    <div class="workspace-panel h-[26rem] p-5">
                         <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                             <div>
                                 <h2 class="workspace-panel-title">Sales Overview</h2>
@@ -321,7 +321,7 @@
                         </div>
                     </div>
 
-                    <div class="rounded-xl bg-slate-950 p-5 shadow-sm text-slate-100 ring-1 ring-slate-800">
+                    <div class="flex h-[26rem] min-h-0 flex-col rounded-xl bg-slate-950 p-5 shadow-sm text-slate-100 ring-1 ring-slate-800">
                         <div class="flex items-center justify-between">
                             <div>
                                 <h2 class="text-lg font-semibold">Low Stock Alerts</h2>
@@ -330,17 +330,17 @@
                             <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">{{ $lowStockProducts->count() }} items</span>
                         </div>
 
-                        <div class="mt-6 space-y-4">
+                        <div class="mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto pr-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300" tabindex="0" role="region" aria-label="Low stock products">
                             @forelse ($lowStockProducts as $product)
-                                <div class="rounded-2xl bg-slate-950/90 p-4">
+                                <div class="border-b border-white/10 px-1 py-3 last:border-b-0">
                                     <div class="flex items-center justify-between gap-3">
-                                        <div>
-                                            <p class="font-semibold text-white">{{ $product->name }}</p>
-                                            <p class="text-xs text-slate-400 mt-1">Category: {{ $product->category?->name ?? '–' }}</p>
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-semibold text-white">{{ $product->name }}</p>
+                                            <p class="mt-1 text-xs text-slate-400">Category: {{ $product->category?->name ?? '–' }}</p>
                                         </div>
-                                        <span class="rounded-2xl bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-200">{{ $product->stock }} left</span>
+                                        <span class="shrink-0 rounded-lg bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-200">{{ $product->stock }} left</span>
                                     </div>
-                                    <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
+                                    <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-400">
                                         <span>Reorder Threshold: {{ $product->low_stock_threshold }}</span>
                                         <span>Status: {{ $product->stock <= $product->low_stock_threshold ? 'Critical' : 'Watch' }}</span>
                                     </div>
@@ -349,8 +349,8 @@
                                 <div class="rounded-2xl bg-slate-950/90 p-5 text-sm text-slate-400">No low stock products at the moment. Inventory is healthy.</div>
                             @endforelse
                         </div>
-                        <div class="mt-6 flex justify-end">
-                            <a href="{{ route('app.products.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-cyan-400 px-4 py-3 text-sm font-semibold text-[#0F172A] hover:bg-cyan-300">
+                        <div class="mt-3 flex shrink-0 justify-end border-t border-white/10 pt-3">
+                            <a href="{{ route('app.products.index') }}" class="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-3 py-2 text-sm font-semibold text-[#0F172A] hover:bg-cyan-300">
                                 View Inventory
                                 <i class="fas fa-arrow-right text-xs"></i>
                             </a>

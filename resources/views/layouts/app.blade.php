@@ -19,8 +19,15 @@
 </head>
 @php
     $shopAdminHeaderless = auth()->user()?->role === 'shop_admin' && ! request()->routeIs('admin.*');
+    $tenantTheme = null;
+    if (tenancy()->initialized && ! request()->routeIs('admin.*')) {
+        $storedTheme = tenant('ui_theme');
+        $tenantTheme = array_key_exists($storedTheme, config('tenant_appearance.presets'))
+            ? $storedTheme
+            : config('tenant_appearance.default');
+    }
 @endphp
-<body class="{{ ($fixedViewport ?? false) ? 'h-[100dvh] overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
+<body @if ($tenantTheme) data-tenant-theme="{{ $tenantTheme }}" @endif class="{{ ($fixedViewport ?? false) ? 'h-[100dvh] overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
     <div x-data="{ sidebarOpen: false }">
         <x-sidebar :show-footer-profile="($sidebarFooterProfile ?? false) || $shopAdminHeaderless" />
 

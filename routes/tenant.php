@@ -104,6 +104,9 @@ Route::middleware(['auth:web', 'tenant.user'])->name('app.')->group(function ():
         Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
             ->name('analytics.forecast');
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
+            ->middleware('throttle:tenant-writes')
+            ->name('settings.appearance.update');
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function (): void {

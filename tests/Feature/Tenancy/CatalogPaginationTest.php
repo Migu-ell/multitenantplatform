@@ -11,15 +11,23 @@ test('shop admin inventory and sales lists paginate within their tenant', functi
 
     initializeTestTenant($tenant);
     $now = now();
+    $accessoriesId = DB::connection('tenant')->table('categories')->insertGetId([
+        'name' => 'Accessories', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $componentsId = DB::connection('tenant')->table('categories')->insertGetId([
+        'name' => 'Components', 'created_at' => $now, 'updated_at' => $now,
+    ]);
     $products = [];
     $sales = [];
     for ($number = 1; $number <= 21; $number++) {
         $products[] = [
             'sku' => 'PAGE-'.$number,
             'name' => 'Product '.$number,
-            'price' => 100,
-            'cost' => 50,
-            'stock' => 5,
+            'category_id' => $number % 2 === 0 ? $accessoriesId : $componentsId,
+            'price' => $number,
+            'cost' => $number / 2,
+            'stock' => $number,
+            'uom' => $number % 2 === 0 ? 'Box' : 'Piece',
             'low_stock_threshold' => 2,
             'created_at' => $now->copy()->addSeconds($number),
             'updated_at' => $now,
@@ -81,6 +89,33 @@ test('shop admin inventory and sales lists paginate within their tenant', functi
         ->get($baseUrl.'/products?per_page=500')
         ->assertOk()
         ->assertViewHas('products', fn ($page) => $page->perPage() === 10 && $page->count() === 10);
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'/products?sort=price&direction=desc&per_page=10&page=2')
+        ->assertOk()
+        ->assertViewHas('products', fn ($page) => $page->currentPage() === 2
+            && $page->first()->sku === 'PAGE-11' && $page->total() === 21)
+        ->assertSee('aria-sort="descending"', false)
+        ->assertSee('name="sort" value="price"', false)
+        ->assertSee('name="direction" value="desc"', false);
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'/products?q=Product%202&sort=category&direction=asc')
+        ->assertOk()
+        ->assertViewHas('products', fn ($page) => $page->total() === 3
+            && $page->first()->sku === 'PAGE-2')
+        ->assertSee('sort=category', false);
+
+    foreach (['sku', 'name', 'category', 'price', 'cost', 'stock', 'uom'] as $column) {
+        $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+            ->get($baseUrl.'/products?sort='.$column.'&direction=asc')
+            ->assertOk()
+            ->assertViewHas('products', fn ($page) => $page->count() === 10);
+    }
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'/products?sort=products.price&direction=asc')
+        ->assertSessionHasErrors('sort');
 
     $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->get($baseUrl.'/sales')

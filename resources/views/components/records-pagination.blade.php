@@ -5,6 +5,10 @@
         @if (request()->filled('q'))
             <input type="hidden" name="q" value="{{ request('q') }}">
         @endif
+        @if (request()->filled('sort'))
+            <input type="hidden" name="sort" value="{{ request('sort') }}">
+            <input type="hidden" name="direction" value="{{ request('direction', 'asc') }}">
+        @endif
         <label for="records-per-page" class="whitespace-nowrap">Rows per page</label>
         <select id="records-per-page" name="per_page" onchange="this.form.submit()"
                 class="rounded-lg border-slate-300 py-1.5 pl-2 pr-8 text-sm text-slate-900 focus:border-teal-600 focus:ring-teal-600">
