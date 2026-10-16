@@ -19,6 +19,10 @@ final class DestructiveTenantTestGuard
             throw new LogicException('Destructive tenant test operations require the testing environment and testing_ prefix.');
         }
 
+        if (config('database.default') !== 'central') {
+            throw new LogicException('Destructive tenant test operations require the central default connection.');
+        }
+
         foreach (['TEST_TOKEN', 'PARATEST', 'LARAVEL_PARALLEL_TESTING'] as $parallelVariable) {
             $value = getenv($parallelVariable);
             if ($value !== false && $value !== '') {

@@ -9,6 +9,7 @@ const OWNER_SESSION_KEY = 'magjp:offline-pos-owner';
 const ACTIVE_OWNER_STORAGE_KEY = 'magjp:offline-pos-active-owner';
 const AUTH_CONTEXT_STORAGE_KEY = 'magjp:offline-pos-auth-context';
 const WORKSTATION_STORAGE_KEY = 'magjp:offline-pos-workstation:v1';
+const MUTATION_STORAGE_KEY = 'magjp:offline-pos-changed';
 
 const STORES = {
     catalog: 'catalog',
@@ -17,6 +18,33 @@ const STORES = {
 };
 
 let databasePromise;
+const mutationChannel = typeof window.BroadcastChannel === 'function'
+    ? new window.BroadcastChannel(MUTATION_STORAGE_KEY)
+    : null;
+
+function announceMutation(ownerKey, broadcast = true) {
+    window.dispatchEvent(new CustomEvent(MUTATION_STORAGE_KEY, { detail: { ownerKey } }));
+    if (broadcast) {
+        try {
+            if (mutationChannel) {
+                mutationChannel.postMessage({ ownerKey });
+            } else {
+                window.localStorage.setItem(MUTATION_STORAGE_KEY, JSON.stringify({
+                    ownerKey,
+                    nonce: window.crypto?.randomUUID?.() ?? `${Date.now()}:${Math.random()}`,
+                }));
+            }
+        } catch {
+            // A notification failure cannot undo a committed cash sale.
+        }
+    }
+}
+
+mutationChannel?.addEventListener('message', ({ data }) => {
+    if (/^[a-f0-9]{64}$/.test(data?.ownerKey ?? '')) {
+        announceMutation(data.ownerKey, false);
+    }
+});
 
 function announceActiveOwner(ownerKey) {
     window.dispatchEvent(new CustomEvent('magjp:offline-owner-changed', {
@@ -28,12 +56,27 @@ window.addEventListener('storage', (event) => {
     if (event.key === ACTIVE_OWNER_STORAGE_KEY || event.key === null) {
         announceActiveOwner(event.key === null ? null : event.newValue);
     }
+    if (event.key === MUTATION_STORAGE_KEY && event.newValue) {
+        try {
+            const { ownerKey } = JSON.parse(event.newValue);
+            if (/^[a-f0-9]{64}$/.test(ownerKey ?? '')) {
+                announceMutation(ownerKey, false);
+            }
+        } catch { /* Ignore unrelated or malformed storage notifications. */ }
+    }
 });
 
 export class OfflinePosOwnershipError extends Error {
     constructor(message = 'Offline POS data belongs to a different signed-in account.') {
         super(message);
         this.name = 'OfflinePosOwnershipError';
+    }
+}
+
+export class OfflinePosCheckoutError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'OfflinePosCheckoutError';
     }
 }
 
@@ -437,38 +480,107 @@ export async function initializeOfflinePosOwner(ownerKey, { requireActive = fals
     return { purgedMismatchedData: false };
 }
 
-export async function saveCatalogSnapshot(ownerKey, products, meta = {}) {
-    const taxBasisPoints = catalogTaxBasisPoints(meta.tax_basis_points);
+// Every write decision reads shared owner/catalog/outbox state inside the same
+// transaction. Network requests must finish before opening this transaction.
+async function writeOwnedData(ownerKey, mutate) {
     const owned = await assertDatabaseOwner(ownerKey);
-    const transaction = owned.database.transaction(
-        [STORES.catalog, STORES.meta],
-        'readwrite',
-    );
-    const catalog = transaction.objectStore(STORES.catalog);
-    const metadata = transaction.objectStore(STORES.meta);
+    const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
+    const transaction = owned.database.transaction(Object.values(STORES), 'readwrite');
+    const completed = transactionComplete(transaction);
+    const stores = Object.fromEntries(Object.entries(STORES).map(([key, name]) => (
+        [key, transaction.objectStore(name)]
+    )));
+    const records = {};
+    let remaining = Object.keys(stores).length;
+    let rejectionReason;
+    let result;
 
-    catalog.clear();
-    products.forEach((product) => catalog.put({
-        ...product,
-        owner_key: owned.ownerKey,
-    }));
-    metadata.put({
-        key: 'catalog',
-        owner_key: owned.ownerKey,
-        generated_at: meta.generated_at ?? null,
-        version: meta.version ?? null,
-        tax_basis_points: taxBasisPoints,
-        saved_at: new Date().toISOString(),
+    Object.entries(stores).forEach(([key, store]) => {
+        const request = store.getAll();
+        request.addEventListener('success', () => {
+            records[key] = request.result;
+            remaining -= 1;
+            if (remaining !== 0) return;
+            try {
+                assertActiveOwner(owned.ownerKey);
+                assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
+                if (records.meta.find(({ key: metaKey }) => metaKey === OWNER_META_KEY)
+                    ?.owner_key !== owned.ownerKey
+                    || Object.values(records).some((rows) => rows.some((row) => (
+                        row.owner_key !== owned.ownerKey
+                    )))) {
+                    throw new OfflinePosOwnershipError();
+                }
+                result = mutate(stores, records, owned.ownerKey);
+            } catch (error) {
+                rejectionReason = error;
+                transaction.abort();
+            }
+        }, { once: true });
     });
 
-    await transactionComplete(transaction);
+    try {
+        await completed;
+    } catch (error) {
+        throw rejectionReason ?? error;
+    }
+    announceMutation(owned.ownerKey);
+    return result;
+}
+
+function sortOperations(operations) {
+    return [...operations].sort((left, right) => (
+        (left.queued_order ?? 0) - (right.queued_order ?? 0)
+        || left.created_at_local.localeCompare(right.created_at_local)
+        || left.client_operation_id.localeCompare(right.client_operation_id)
+    ));
+}
+
+export async function saveCatalogSnapshot(ownerKey, products, meta = {}, {
+    reconciledOperationIds = [],
+    expectedRevision,
+} = {}) {
+    const taxBasisPoints = catalogTaxBasisPoints(meta.tax_basis_points);
+    return writeOwnedData(ownerKey, (stores, records, normalizedOwnerKey) => {
+        const currentMeta = records.meta.find(({ key }) => key === 'catalog');
+        if (expectedRevision !== undefined && expectedRevision !== (currentMeta?.revision ?? 0)) {
+            throw new OfflinePosCheckoutError('The saved catalog changed. Refresh it again before continuing.');
+        }
+        const reconciledIds = new Set(reconciledOperationIds);
+        for (const operation of records.outbox) {
+            if (reconciledIds.has(operation.client_operation_id)
+                && operation.state !== 'synced-awaiting-catalog') {
+                throw new Error('Only accepted sales can be reconciled with a fresh catalog.');
+            }
+        }
+        stores.catalog.clear();
+        products.forEach((product) => stores.catalog.put({
+            ...product,
+            owner_key: normalizedOwnerKey,
+        }));
+        stores.meta.put({
+            key: 'catalog',
+            owner_key: normalizedOwnerKey,
+            generated_at: meta.generated_at ?? null,
+            version: meta.version ?? null,
+            tax_basis_points: taxBasisPoints,
+            revision: (currentMeta?.revision ?? 0) + 1,
+            saved_at: new Date().toISOString(),
+        });
+        records.outbox.forEach((operation) => {
+            if (reconciledIds.has(operation.client_operation_id)) {
+                stores.outbox.delete(operation.client_operation_id);
+            }
+        });
+        return reconciledIds.size;
+    });
 }
 
 export async function readCatalogSnapshot(ownerKey) {
     const owned = await assertDatabaseOwner(ownerKey);
     const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
     const transaction = owned.database.transaction(
-        [STORES.catalog, STORES.meta],
+        Object.values(STORES),
         'readonly',
     );
     const catalog = transaction.objectStore(STORES.catalog);
@@ -476,11 +588,16 @@ export async function readCatalogSnapshot(ownerKey) {
     const ownedCountRequest = catalog.index('owner_key').count(owned.ownerKey);
     const allCountRequest = catalog.count();
     const metaRequest = transaction.objectStore(STORES.meta).get('catalog');
-    const [products, ownedCount, allCount, meta] = await Promise.all([
+    const outbox = transaction.objectStore(STORES.outbox);
+    const operationsRequest = outbox.index('owner_key').getAll(owned.ownerKey);
+    const allOperationsRequest = outbox.count();
+    const [products, ownedCount, allCount, meta, operations, allOperations] = await Promise.all([
         requestResult(productsRequest),
         requestResult(ownedCountRequest),
         requestResult(allCountRequest),
         requestResult(metaRequest),
+        requestResult(operationsRequest),
+        requestResult(allOperationsRequest),
         transactionComplete(transaction),
     ]);
 
@@ -488,6 +605,7 @@ export async function readCatalogSnapshot(ownerKey) {
         ownedCount !== allCount
         || (allCount > 0 && !meta)
         || (meta && meta.owner_key !== owned.ownerKey)
+        || operations.length !== allOperations
     ) {
         throw new OfflinePosOwnershipError('Offline catalog ownership could not be verified.');
     }
@@ -498,44 +616,91 @@ export async function readCatalogSnapshot(ownerKey) {
     return {
         products: (Array.isArray(products) ? products : []).map(({ owner_key, ...product }) => product),
         meta: meta ? { ...meta, tax_basis_points: catalogTaxBasisPoints(meta.tax_basis_points) } : null,
+        operations: sortOperations(operations).map(({ owner_key, ...operation }) => operation),
     };
 }
 
-export async function enqueueOfflineSale(ownerKey, operation) {
-    const owned = await assertDatabaseOwner(ownerKey);
-    const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
-    const transaction = owned.database.transaction([STORES.meta, STORES.outbox], 'readwrite');
-    let rejectionReason = null;
-    const ownerRequest = transaction.objectStore(STORES.meta).get(OWNER_META_KEY);
-    ownerRequest.addEventListener('success', () => {
-        try {
-            assertActiveOwner(owned.ownerKey);
-            assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
-            if (ownerRequest.result?.owner_key !== owned.ownerKey) {
-                throw new OfflinePosOwnershipError();
-            }
-            transaction.objectStore(STORES.outbox).add({
-                ...operation,
-                owner_key: owned.ownerKey,
-                state: 'pending',
-                attempts: 0,
-                last_error: null,
-                review_code: null,
-                created_at_local: new Date().toISOString(),
-                queued_order: window.performance.timeOrigin + window.performance.now(),
-                updated_at_local: new Date().toISOString(),
-            });
-        } catch (error) {
-            rejectionReason = error;
-            transaction.abort();
-        }
-    }, { once: true });
+function priceInCents(value) {
+    const match = String(value ?? '').match(/^(0|[1-9][0-9]*)(?:\.([0-9]{1,2}))?$/);
+    if (!match) return null;
+    const cents = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+    return Number.isSafeInteger(cents) ? cents : null;
+}
 
-    try {
-        await transactionComplete(transaction);
-    } catch (error) {
-        throw rejectionReason ?? error;
-    }
+export async function enqueueOfflineSale(ownerKey, operation, localMetadata = {}) {
+    return writeOwnedData(ownerKey, (stores, records, normalizedOwnerKey) => {
+        const catalogMeta = records.meta.find(({ key }) => key === 'catalog');
+        if (!catalogMeta) {
+            throw new OfflinePosCheckoutError('Save a verified catalog before completing an offline sale.');
+        }
+        if (catalogTaxBasisPoints(operation.expected_tax_basis_points)
+            !== catalogTaxBasisPoints(catalogMeta.tax_basis_points)) {
+            throw new OfflinePosCheckoutError('The shop tax setting changed in another tab. Refresh the catalog and review the total. Your cart is retained.');
+        }
+        const catalog = new Map(records.catalog.map((product) => [Number(product.id), product]));
+        const reservations = new Map();
+        records.outbox.forEach((saved) => saved.cart_items.forEach((item) => {
+            const id = Number(item.id);
+            if (catalog.get(id)?.tracks_stock === false) {
+                return;
+            }
+            reservations.set(id, (reservations.get(id) ?? 0) + Number(item.quantity));
+        }));
+        if (!Array.isArray(operation.cart_items) || operation.cart_items.length === 0) {
+            throw new OfflinePosCheckoutError('Add at least one product before completing the sale.');
+        }
+        const quantities = new Map();
+        operation.cart_items.forEach((item) => {
+            const id = Number(item.id);
+            const product = catalog.get(id);
+            if (!product || !Number.isInteger(item.quantity) || item.quantity < 1) {
+                throw new OfflinePosCheckoutError('A cart product or quantity is no longer valid. Refresh the catalog and review your retained cart.');
+            }
+            if (priceInCents(item.expected_unit_price) === null
+                || priceInCents(item.expected_unit_price) !== priceInCents(product.price)) {
+                throw new OfflinePosCheckoutError(`The saved price for ${product.name} changed in another tab. Refresh the catalog and review your retained cart.`);
+            }
+            if (!/^v1:[a-f0-9]{64}$/.test(item.expected_identity_version ?? '')
+                || item.expected_identity_version !== product.identity_version) {
+                throw new OfflinePosCheckoutError(`The name or selling unit for ${product.name} could not be verified. Reconnect, refresh the catalog and review your retained cart.`);
+            }
+            quantities.set(id, (quantities.get(id) ?? 0) + item.quantity);
+        });
+        quantities.forEach((quantity, id) => {
+            if (quantity > 100000) {
+                throw new OfflinePosCheckoutError('A product quantity exceeds the supported limit. Your cart is retained.');
+            }
+            const product = catalog.get(id);
+            if (product.tracks_stock === false) {
+                return;
+            }
+            const available = Number(product.stock) - (reservations.get(id) ?? 0);
+            if (!Number.isSafeInteger(available) || quantity > available) {
+                throw new OfflinePosCheckoutError(`${product.name} has only ${Math.max(0, available || 0)} available after saved sales. Another tab may have sold it. Your cart is retained.`);
+            }
+        });
+        const now = new Date().toISOString();
+        stores.outbox.add({
+            ...operation,
+            local_metadata: {
+                lines: operation.cart_items.map((item) => {
+                    const product = catalog.get(Number(item.id));
+                    const supplied = localMetadata.lines?.find((line) => Number(line.id) === Number(item.id));
+                    return { id: item.id, name: String(supplied?.name ?? product.name ?? ''), sku: String(supplied?.sku ?? product.sku ?? ''), uom: String(supplied?.uom ?? product.uom ?? '') };
+                }),
+            },
+            owner_key: normalizedOwnerKey,
+            state: 'pending',
+            attempts: 0,
+            recovery_attempts: 0,
+            recovery_history: [],
+            last_error: null,
+            review_code: null,
+            created_at_local: now,
+            queued_order: window.performance.timeOrigin + window.performance.now(),
+            updated_at_local: now,
+        });
+    });
 }
 
 export async function listOfflineSales(ownerKey, requireActive = true) {
@@ -564,81 +729,81 @@ export async function listOfflineSales(ownerKey, requireActive = true) {
         assertUnchangedAuthContext(owned.ownerKey, initialAuthContext);
     }
 
-    return (Array.isArray(operations) ? operations : [])
-        .map(({ owner_key, ...operation }) => operation)
-        .sort((left, right) => (
-            (left.queued_order ?? 0) - (right.queued_order ?? 0)
-            || left.created_at_local.localeCompare(right.created_at_local)
-            || left.client_operation_id.localeCompare(right.client_operation_id)
-        ));
+    return sortOperations(Array.isArray(operations) ? operations : [])
+        .map(({ owner_key, ...operation }) => operation);
 }
 
 export async function updateOfflineSale(ownerKey, clientOperationId, changes) {
-    const owned = await assertDatabaseOwner(ownerKey);
-    const transaction = owned.database.transaction(STORES.outbox, 'readwrite');
-    const completed = transactionComplete(transaction);
-    const store = transaction.objectStore(STORES.outbox);
-    const existing = await requestResult(store.get(clientOperationId));
-
-    if (existing && existing.owner_key !== owned.ownerKey) {
-        transaction.abort();
-        await completed.catch(() => {});
-        throw new OfflinePosOwnershipError(
-            'Queued sale ownership could not be verified. Saved data is preserved.',
-        );
+    const permittedFields = new Set([
+        'state', 'attempts', 'last_error', 'review_code', 'conflicts',
+        'synced_at_local', 'server_receipt', 'server_sale_id',
+    ]);
+    if (Object.keys(changes).some((key) => !permittedFields.has(key))) {
+        throw new Error('Saved sale details are immutable. Retry the original operation after correcting its cause.');
     }
-
-    if (existing) {
-        store.put({
+    return writeOwnedData(ownerKey, (stores, records, normalizedOwnerKey) => {
+        const existing = records.outbox.find(({ client_operation_id }) => client_operation_id === clientOperationId);
+        if (!existing) return;
+        if (existing.state === 'synced-awaiting-catalog') {
+            throw new Error('An accepted sale must be reconciled with a fresh catalog.');
+        }
+        if (changes.state === 'pending') {
+            throw new Error('Use the supported recovery action to retry a saved sale.');
+        }
+        stores.outbox.put({
             ...existing,
             ...changes,
-            owner_key: owned.ownerKey,
             updated_at_local: new Date().toISOString(),
         });
-    }
-
-    await completed;
+        if (changes.state === 'synced-awaiting-catalog') {
+            const catalogMeta = records.meta.find(({ key }) => key === 'catalog');
+            stores.meta.put({
+                ...catalogMeta,
+                key: 'catalog',
+                owner_key: normalizedOwnerKey,
+                revision: (catalogMeta?.revision ?? 0) + 1,
+            });
+        }
+    });
 }
 
 export async function removeOfflineSale(ownerKey, clientOperationId) {
-    const owned = await assertDatabaseOwner(ownerKey);
-    const transaction = owned.database.transaction(STORES.outbox, 'readwrite');
-    const completed = transactionComplete(transaction);
-    const store = transaction.objectStore(STORES.outbox);
-    const existing = await requestResult(store.get(clientOperationId));
-
-    if (existing && existing.owner_key !== owned.ownerKey) {
-        transaction.abort();
-        await completed.catch(() => {});
-        throw new OfflinePosOwnershipError(
-            'Queued sale ownership could not be verified. Saved data is preserved.',
-        );
-    }
-
-    if (existing) {
-        store.delete(clientOperationId);
-    }
-
-    await completed;
+    return writeOwnedData(ownerKey, (_stores, records) => {
+        if (records.outbox.some(({ client_operation_id }) => client_operation_id === clientOperationId)) {
+            throw new Error('Saved cash sales cannot be removed. Retry the original sale or reconcile its accepted receipt with a fresh catalog.');
+        }
+    });
 }
 
-export async function finalizeSyncedOfflineSales(ownerKey) {
-    const operations = await listOfflineSales(ownerKey);
-    const completedIds = [];
+export async function finalizeSyncedOfflineSales() {
+    throw new Error('Accepted sales must be reconciled atomically when saving a fresh catalog.');
+}
 
-    for (const operation of operations) {
-        if (operation.state !== 'synced-awaiting-catalog') {
-            break;
+export async function retryOfflineSale(ownerKey, clientOperationId) {
+    return writeOwnedData(ownerKey, (stores, records) => {
+        const operation = sortOperations(records.outbox)[0];
+        if (!operation || operation.client_operation_id !== clientOperationId
+            || !['review', 'blocked'].includes(operation.state)) {
+            throw new Error('Only the first sale requiring review or restored permission can be retried.');
         }
-
-        completedIds.push(operation.client_operation_id);
-    }
-
-    for (const clientOperationId of completedIds) {
-        await removeOfflineSale(ownerKey, clientOperationId);
-    }
-
-    return completedIds.length;
+        const now = new Date().toISOString();
+        stores.outbox.put({
+            ...operation,
+            state: 'pending',
+            recovery_attempts: Number(operation.recovery_attempts ?? 0) + 1,
+            recovery_history: [...(operation.recovery_history ?? []), {
+                retried_at_local: now,
+                previous_state: operation.state,
+                review_code: operation.review_code ?? null,
+                last_error: operation.last_error ?? null,
+                conflicts: operation.conflicts ?? [],
+            }],
+            review_code: null,
+            conflicts: [],
+            last_error: null,
+            updated_at_local: now,
+        });
+    });
 }
 
 export async function summarizeOfflineSales(ownerKey) {
@@ -679,7 +844,7 @@ export async function purgeOfflinePosData(ownerKey) {
             await transactionComplete(transaction);
         } catch (error) {
             if (hasPendingSales) {
-                throw new Error('Offline sales must be synced or reviewed before cleanup.');
+                throw new Error('Offline sales must be synced and reconciled before cleanup.');
             }
             throw error;
         }

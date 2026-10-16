@@ -9,7 +9,7 @@
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Monitoring</p>
                     <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Activity Logs</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Monitor tenant registrations, status changes, and profile updates from one focused activity timeline.</p>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Review tenant registrations, status changes, and account updates.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
                     <button type="button"
@@ -25,40 +25,40 @@
                     </button>
                     <x-button href="{{ route('admin.reports.export') }}" variant="primary">
                         <i class="fas fa-file-export"></i>
-                        Export
+                        Export unavailable
                     </x-button>
                 </div>
             </div>
         </section>
 
         <div class="grid shrink-0 gap-3 sm:grid-cols-3">
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Total Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-slate-950">{{ $totalTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Total Tenants</p>
+                <p class="metric-card-value">{{ $totalTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Active Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-emerald-700">{{ $activeTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Active Tenants</p>
+                <p class="metric-card-value text-emerald-700">{{ $activeTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Inactive Tenants</p>
-                <p class="mt-2 text-2xl font-semibold text-slate-700">{{ $inactiveTenants }}</p>
+            <div class="metric-card">
+                <p class="metric-card-label">Inactive Tenants</p>
+                <p class="metric-card-value text-slate-700">{{ $inactiveTenants }}</p>
             </div>
         </div>
 
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[1fr_320px]">
-            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section class="workspace-panel flex min-h-0 flex-col overflow-hidden">
                 <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                     <div>
-                        <h2 class="text-base font-semibold text-slate-950">Tenant Activity Timeline</h2>
-                        <p class="mt-1 text-sm text-slate-500">{{ $activityLogs->count() }} activity entries found.</p>
+                        <h2 id="tenant-activity-heading" class="workspace-panel-title">Tenant Activity</h2>
+                        <p class="workspace-panel-description">{{ $activityLogs->count() }} activity entries found.</p>
                     </div>
                     @if ($activeFilters)
                         <a href="{{ route('admin.reports.index') }}" class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Clear filters</a>
                     @endif
                 </div>
 
-                <div class="min-h-0 flex-1 overflow-y-auto p-5">
+                <div class="min-h-0 flex-1 overflow-y-auto p-5" role="region" aria-labelledby="tenant-activity-heading" tabindex="0">
                     <div class="space-y-3">
                         @forelse ($activityLogs as $log)
                             @php
@@ -69,7 +69,7 @@
                                     default => 'bg-slate-100 text-slate-700 ring-slate-200',
                                 };
                             @endphp
-                            <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300">
+                            <article class="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-slate-300">
                                 <div class="flex gap-4">
                                     <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 {{ $toneClasses }}">
                                         <i class="fas {{ $log['icon'] }} text-sm"></i>
@@ -103,14 +103,14 @@
                 </div>
             </section>
 
-            <aside class="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:flex">
+            <aside class="workspace-panel hidden min-h-0 flex-col overflow-hidden xl:flex">
                 <div class="shrink-0 border-b border-slate-100 px-5 py-4">
-                    <h2 class="text-base font-semibold text-slate-950">Status Summary</h2>
-                    <p class="mt-1 text-sm text-slate-500">Tenant state distribution.</p>
+                    <h2 id="status-summary-heading" class="workspace-panel-title">Status Summary</h2>
+                    <p class="workspace-panel-description">Tenants by account status.</p>
                 </div>
-                <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+                <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5" role="region" aria-labelledby="status-summary-heading" tabindex="0">
                     @foreach($tenantsByStatus as $status)
-                        <div class="flex items-center justify-between rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+                        <div class="flex items-center justify-between rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
                             <span class="font-medium">{{ ucfirst($status->status) }}</span>
                             <span class="font-semibold text-slate-950">{{ $status->total }}</span>
                         </div>
@@ -126,7 +126,7 @@
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Activity Filters</p>
                     <h2 class="mt-1 text-xl font-semibold text-slate-950">Find tenant activity</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-500">Search a tenant, choose a specific workspace, or filter logs by tenant status.</p>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">Search activity or filter by tenant and status.</p>
                 </div>
                 <button type="button" x-data @click="$dispatch('close-modal', 'activity-filter')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close filter modal">
                     <i class="fas fa-times text-sm"></i>

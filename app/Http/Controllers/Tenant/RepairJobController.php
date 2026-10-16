@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\StoreRepairJobRequest;
 use App\Models\Customer;
 use App\Models\RepairJob;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
@@ -16,21 +19,38 @@ class RepairJobController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
     {
         Gate::authorize('viewAny', RepairJob::class);
+        $status = $request->input('status');
+        $status = in_array($status, ['pending', 'in_progress', 'completed', 'released'], true) ? $status : null;
+        $sort = $request->input('sort');
+        $sort = in_array($sort, ['newest', 'oldest', 'name_asc', 'name_desc'], true) ? $sort : 'newest';
+        $perPage = $request->input('per_page', 15);
+        $perPage = is_scalar($perPage) ? (int) $perPage : 15;
+        $perPage = in_array($perPage, [10, 15, 25, 50], true) ? $perPage : 15;
         $repairJobsQuery = RepairJob::with('customer')
-            ->when(request('status'), function ($query, $status) {
-                $query->where('status', $status);
+            ->when($status, function ($query) use ($status): void {
+                $query->where('repair_jobs.status', $status);
             });
 
         if (auth()->user()->role === 'technician') {
-            $repairJobsQuery->where('technician_id', auth()->id());
+            $repairJobsQuery->where('repair_jobs.technician_id', auth()->id());
         }
 
-        $repairJobs = $repairJobsQuery->latest()->paginate(15);
+        if (in_array($sort, ['name_asc', 'name_desc'], true)) {
+            $repairJobsQuery->leftJoin('customers', 'customers.id', '=', 'repair_jobs.customer_id')
+                ->select('repair_jobs.*')
+                ->orderBy('customers.name', $sort === 'name_asc' ? 'asc' : 'desc');
+        } else {
+            $repairJobsQuery->orderBy('repair_jobs.created_at', $sort === 'oldest' ? 'asc' : 'desc');
+        }
 
-        return view('app.repair-jobs.index', compact('repairJobs'));
+        $repairJobs = $repairJobsQuery->orderBy('repair_jobs.id', 'desc')->paginate($perPage)->withQueryString();
+
+        $pageSummary = $buildPageSummary->forPage('repairs', $request->user());
+
+        return view('app.repair-jobs.index', compact('repairJobs', 'sort', 'perPage', 'status', 'pageSummary'));
     }
 
     /**
@@ -42,7 +62,7 @@ class RepairJobController extends Controller
 
         $customers = Customer::orderBy('name')
             ->get();
-        $technicians = User::where('role', 'technician')
+        $technicians = User::where('role', 'technician')->where('is_active', true)
             ->orderBy('name')
             ->get();
 
@@ -56,35 +76,28 @@ class RepairJobController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(StoreRepairJobRequest $request)
     {
-        Gate::authorize('create', RepairJob::class);
-
-        $technicianRule = Rule::exists(User::class, 'id')
-            ->where('role', 'technician');
-
-        $customerRule = Rule::exists(Customer::class, 'id');
-
-        $validated = $request->validate([
-            'customer_id' => ['nullable', $customerRule],
-            'technician_id' => auth()->user()->role === 'technician'
-                ? ['nullable', $technicianRule]
-                : ['required', $technicianRule],
-            'device' => 'required|string|max:150',
-            'issue_description' => 'nullable|string',
-            'status' => 'required|in:pending,in_progress,completed,released',
-            'estimated_cost' => 'nullable|numeric|min:0',
-        ]);
-
-        if (auth()->user()->role === 'technician') {
-            $validated['technician_id'] = auth()->id();
-        }
+        $validated = $request->validated();
+        $jobAttributes = collect($validated)->only(['customer_id', 'technician_id', 'device', 'issue_description', 'status', 'estimated_cost'])->all();
 
         if (in_array($validated['status'], ['completed', 'released'], true)) {
-            $validated['completed_at'] = Carbon::now();
+            $jobAttributes['completed_at'] = Carbon::now();
         }
 
-        RepairJob::create($validated);
+        DB::connection('tenant')->transaction(function () use ($validated, $jobAttributes): void {
+            if (empty($validated['customer_id'])) {
+                $customer = Customer::create([
+                    'name' => $validated['new_customer_name'],
+                    'contact_number' => $validated['new_customer_contact_number'] ?? null,
+                    'email' => $validated['new_customer_email'] ?? null,
+                    'address' => $validated['new_customer_address'] ?? null,
+                ]);
+                $jobAttributes['customer_id'] = $customer->id;
+            }
+
+            RepairJob::create($jobAttributes);
+        });
 
         return redirect()->route('app.repair-jobs.index')
             ->with('success', 'Repair job created successfully.');
@@ -103,7 +116,7 @@ class RepairJobController extends Controller
      */
     public function edit(string $id)
     {
-        $repairJob = RepairJob::findOrFail($id);
+        $repairJob = RepairJob::with('customer')->findOrFail($id);
         Gate::authorize('update', $repairJob);
 
         if (auth()->user()->role === 'technician') {
@@ -120,6 +133,9 @@ class RepairJobController extends Controller
         $customers = Customer::orderBy('name')
             ->get();
         $technicians = User::where('role', 'technician')
+            ->where(function ($query) use ($repairJob): void {
+                $query->where('is_active', true)->orWhereKey($repairJob->technician_id);
+            })
             ->orderBy('name')
             ->get();
 
@@ -161,18 +177,12 @@ class RepairJobController extends Controller
 
         $validated = $request->validate([
             'customer_id' => ['nullable', $customerRule],
-            'technician_id' => auth()->user()->role === 'technician'
-                ? ['nullable', $technicianRule]
-                : ['required', $technicianRule],
+            'technician_id' => ['nullable', $technicianRule],
             'device' => 'required|string|max:150',
             'issue_description' => 'nullable|string',
             'status' => 'required|in:pending,in_progress,completed,released',
             'estimated_cost' => 'nullable|numeric|min:0',
         ]);
-
-        if (auth()->user()->role === 'technician') {
-            $validated['technician_id'] = auth()->id();
-        }
 
         if (in_array($validated['status'], ['completed', 'released'], true) && ! $repairJob->completed_at) {
             $validated['completed_at'] = Carbon::now();

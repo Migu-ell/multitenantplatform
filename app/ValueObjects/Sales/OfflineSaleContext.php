@@ -54,7 +54,13 @@ final readonly class OfflineSaleContext
         public string $payloadHash,
         public int $expectedTaxBasisPoints,
         private array $expectedUnitPriceCents,
+        private array $expectedIdentityVersions = [],
     ) {}
+
+    public function expectedIdentityVersion(int $productId): ?string
+    {
+        return $this->expectedIdentityVersions[$productId] ?? null;
+    }
 
     public function expectedUnitPriceCents(int $productId): int
     {

@@ -8,8 +8,10 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\Support\Sales\ProductSaleIdentity;
 use App\Support\Sales\TenantSalesTax;
 use App\ValueObjects\Sales\OfflineSaleContext;
+use App\ValueObjects\Sales\QuotationSaleContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +29,17 @@ class RecordSaleAction
         array $validated,
         User $cashier,
         ?OfflineSaleContext $offlineContext = null,
+        ?QuotationSaleContext $quotationContext = null,
     ): Sale {
+        if ($offlineContext !== null && $quotationContext !== null) {
+            throw ValidationException::withMessages(['quotation' => 'Quotation conversion requires an online connection.']);
+        }
+        if (($validated['payment_method'] ?? null) !== 'cash') {
+            throw ValidationException::withMessages([
+                'payment_method' => 'This pilot accepts cash payments only.',
+            ]);
+        }
+
         $occurredAt = $offlineContext === null
             ? CarbonImmutable::now('UTC')
             : OfflineSaleContext::parseOccurredAt($validated['occurred_at'] ?? null);
@@ -47,6 +59,7 @@ class RecordSaleAction
             $quantities,
             $offlineContext,
             $occurredAt,
+            $quotationContext,
         ): Sale {
             $taxBasisPoints = $this->tenantSalesTax->currentBasisPoints();
             $products = Product::query()
@@ -72,13 +85,31 @@ class RecordSaleAction
                 throw ValidationException::withMessages(['cart_items' => 'One or more cart items are unavailable.']);
             }
 
+            if ($quotationContext !== null) {
+                if ($quotationContext->expectedTaxBasisPoints !== $taxBasisPoints) {
+                    throw ValidationException::withMessages(['quotation' => 'This quotation includes a historical tax calculation. Create a new quotation before recording the sale.']);
+                }
+                if (count($quotationContext->lines) !== $quantities->count()) {
+                    throw ValidationException::withMessages(['quotation' => 'The quotation no longer matches the current catalog. Create a revised quotation before converting it.']);
+                }
+                foreach ($products as $product) {
+                    $line = $quotationContext->lines[$product->id] ?? null;
+                    if ($line === null
+                        || $line['unitPriceCents'] !== $this->moneyToCents($product->price, 'quotation')
+                        || ! hash_equals($line['identityVersion'], ProductSaleIdentity::version($product))
+                        || $line['tracksStock'] !== (bool) $product->tracks_stock) {
+                        throw ValidationException::withMessages(['quotation' => 'A quoted item changed. Create a revised quotation before converting it.']);
+                    }
+                }
+            }
+
             $subtotalCents = 0;
             $items = [];
 
             foreach ($quantities as $productId => $quantity) {
                 $product = $products->get($productId);
 
-                if (! $product->is_active || $product->stock < $quantity) {
+                if (! $product->is_active || ($product->tracks_stock && $product->stock < $quantity)) {
                     throw ValidationException::withMessages(['cart_items' => 'One or more cart items are unavailable or out of stock.']);
                 }
 
@@ -112,7 +143,11 @@ class RecordSaleAction
                 throw ValidationException::withMessages(['discount' => 'The discount may not exceed the subtotal.']);
             }
 
-            $taxBaseCents = $subtotalCents - $discountCents;
+            $laborCents = $quotationContext?->laborCents ?? 0;
+            if ($laborCents < 0 || $laborCents > self::MAX_MONEY_CENTS - ($subtotalCents - $discountCents)) {
+                throw ValidationException::withMessages(['quotation' => 'The sale total exceeds the supported limit.']);
+            }
+            $taxBaseCents = $subtotalCents - $discountCents + $laborCents;
             $vatCents = intdiv(($taxBaseCents * $taxBasisPoints) + 5_000, 10_000);
             if ($vatCents > self::MAX_MONEY_CENTS - $taxBaseCents) {
                 throw ValidationException::withMessages(['cart_items' => 'The sale total exceeds the supported limit.']);
@@ -120,20 +155,21 @@ class RecordSaleAction
 
             $totalCents = $taxBaseCents + $vatCents;
             $submittedPaidCents = $this->moneyToCents($validated['amount_paid'], 'amount_paid');
-            $isCash = $validated['payment_method'] === 'cash';
-
-            if ($isCash && $submittedPaidCents < $totalCents) {
+            if ($submittedPaidCents < $totalCents) {
                 throw ValidationException::withMessages(['amount_paid' => 'The amount paid is insufficient.']);
             }
 
-            $amountPaidCents = $isCash ? $submittedPaidCents : $totalCents;
-            $changeCents = $isCash ? $amountPaidCents - $totalCents : 0;
+            $amountPaidCents = $submittedPaidCents;
+            $changeCents = $amountPaidCents - $totalCents;
 
             $sale = Sale::create([
                 'cashier_id' => $cashier->id,
-                'customer_id' => null,
+                'customer_id' => $quotationContext?->customerId,
+                'purchaser_name' => trim((string) ($validated['customer_name'] ?? '')) ?: 'Walk-in',
+                'quotation_id' => $quotationContext?->quotationId,
                 'subtotal' => $this->centsToMoney($subtotalCents),
                 'discount_amount' => $this->centsToMoney($discountCents),
+                'labor_amount' => $this->centsToMoney($laborCents),
                 'vat_amount' => $this->centsToMoney($vatCents),
                 'total_amount' => $this->centsToMoney($totalCents),
                 'amount_paid' => $this->centsToMoney($amountPaidCents),
@@ -147,24 +183,31 @@ class RecordSaleAction
             foreach ($items as $item) {
                 /** @var Product $product */
                 $product = $item['product'];
-                $newStock = $product->stock - $item['quantity'];
+                $snapshot = $quotationContext?->lines[$product->id] ?? null;
 
                 SaleItem::create([
                     'sale_id' => $sale->id,
                     'product_id' => $product->id,
-                    'name' => $product->name,
-                    'uom' => $product->uom,
+                    'name' => $snapshot['name'] ?? $product->name,
+                    'uom' => $snapshot['uom'] ?? $product->uom,
                     'quantity' => $item['quantity'],
                     'unit_price' => $this->centsToMoney($item['unitPriceCents']),
                     'line_total' => $this->centsToMoney($item['lineTotalCents']),
+                    'warranty_days' => (int) $product->warranty_days,
                 ]);
 
+                if (! $product->tracks_stock) {
+                    continue;
+                }
+
+                $oldStock = (int) $product->stock;
+                $newStock = $oldStock - $item['quantity'];
                 $product->update(['stock' => $newStock]);
 
                 StockLog::create([
                     'product_id' => $product->id,
                     'action_by' => $cashier->id,
-                    'old_stock' => $product->stock + $item['quantity'],
+                    'old_stock' => $oldStock,
                     'new_stock' => $newStock,
                     'qty_changed' => -$item['quantity'],
                     'action_type' => 'sale',
@@ -204,6 +247,17 @@ class RecordSaleAction
             $expectedUnitPriceCents = $context->expectedUnitPriceCents((int) $productId);
             $currentUnitPriceCents = $this->moneyToCents($product->price, 'cart_items');
 
+            $expectedIdentity = $context->expectedIdentityVersion((int) $productId);
+            if ($expectedIdentity === null || ! hash_equals(ProductSaleIdentity::version($product), $expectedIdentity)) {
+                $conflicts[] = [
+                    'type' => $expectedIdentity === null ? 'identity_unverified' : 'identity_changed',
+                    'product_id' => (int) $productId,
+                    'message' => $expectedIdentity === null
+                        ? 'This older saved sale has no verified product name/unit snapshot. Keep it saved and export it for manager reconciliation.'
+                        : 'The product name, selling unit, or warranty changed after checkout. Keep the original sale saved for review.',
+                ];
+            }
+
             if ($expectedUnitPriceCents !== $currentUnitPriceCents) {
                 $conflicts[] = [
                     'type' => 'price_changed',
@@ -221,7 +275,7 @@ class RecordSaleAction
                 ];
             }
 
-            if ($product->stock < $quantity) {
+            if ($product->tracks_stock && $product->stock < $quantity) {
                 $conflicts[] = [
                     'type' => 'insufficient_stock',
                     'product_id' => (int) $productId,

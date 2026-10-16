@@ -35,16 +35,16 @@
         <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
             <div class="grid gap-5 lg:grid-cols-[1.3fr_auto] lg:items-center">
                 <div>
-                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Super Admin Workspace</p>
-                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenant Management</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops quickly, review tenant status, and keep platform account details tidy.</p>
+                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Platform Admin</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenants</h1>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops, check account status, and update tenant details.</p>
                 </div>
                 <div class="grid gap-3 lg:min-w-[440px]">
                     <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
-                        <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                            <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Visible Tenants</p>
-                            <div class="mt-2 flex items-end justify-between gap-3">
-                                <p class="text-3xl font-semibold">{{ $tenants->total() }}</p>
+                        <div class="rounded-xl bg-white/[0.06] px-4 py-3 ring-1 ring-white/10">
+                            <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">Visible Tenants</p>
+                            <div class="mt-1 flex items-end justify-between gap-3">
+                                <p class="text-2xl font-semibold leading-7 tabular-nums">{{ $tenants->total() }}</p>
                                 <p class="pb-1 text-xs font-medium text-slate-300">{{ $activeFilters ? 'Filtered' : 'All tenants' }}</p>
                             </div>
                         </div>
@@ -95,12 +95,12 @@
             </div>
         </section>
 
-        <div class="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600" x-bind:aria-busy="inFlight.toString()">
+        <div class="workspace-panel flex shrink-0 items-center justify-between gap-3 px-4 py-2 text-xs text-slate-600" x-bind:aria-busy="inFlight.toString()">
             <span x-text="freshnessText()">Provisioning status loaded with this page.</span>
             <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" class="font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">Refresh status</button>
         </div>
 
-        <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section class="workspace-panel flex min-h-0 flex-1 flex-col overflow-hidden">
             <div class="min-h-0 flex-1 overflow-auto">
                 <table class="table-soft w-full min-w-[980px]">
                     <thead class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -136,57 +136,121 @@
                                             x-data
                                             @click="$dispatch('open-modal', 'tenant-actions-{{ $tenant->id }}')"
                                             class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
-                                            aria-label="Open actions for {{ $tenant->shop_name }}"
-                                            title="Tenant actions">
+                                            aria-label="View details for {{ $tenant->shop_name }}"
+                                            title="Tenant details">
                                         <i class="fas fa-ellipsis-h text-sm"></i>
                                     </button>
 
-                                    <x-modal name="tenant-actions-{{ $tenant->id }}" maxWidth="md">
-                                        <div class="p-6">
-                                            <div class="flex items-start justify-between gap-4">
-                                                <div class="flex items-center gap-3">
-                                                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
-                                                        <i class="fas fa-store text-base"></i>
+                                    <x-modal name="tenant-actions-{{ $tenant->id }}" maxWidth="2xl" labelledby="tenant-details-title-{{ $tenant->id }}">
+                                        <article aria-labelledby="tenant-details-title-{{ $tenant->id }}">
+                                            <header class="border-b border-slate-200 bg-slate-50 px-5 py-5 sm:px-6">
+                                                <div class="flex items-start justify-between gap-4">
+                                                    <div class="flex min-w-0 items-center gap-3">
+                                                        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-cyan-300 shadow-sm">
+                                                            <i class="fas fa-store text-base"></i>
+                                                        </div>
+                                                        <div class="min-w-0">
+                                                            <div class="flex flex-wrap items-center gap-2">
+                                                                <h3 id="tenant-details-title-{{ $tenant->id }}" class="truncate text-lg font-semibold text-slate-950">{{ $tenant->shop_name }}</h3>
+                                                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
+                                                                    x-bind:class='statusClassMap(tenant(@json((string) $tenant->getTenantKey())).status)'
+                                                                    x-text='statusLabel(tenant(@json((string) $tenant->getTenantKey())).status)'>{{ ucfirst($tenant->status) }}</span>
+                                                            </div>
+                                                            <p class="mt-1 truncate text-sm text-slate-500">Shop and account details</p>
+                                                        </div>
                                                     </div>
-                                                    <div>
-                                                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Tenant Actions</p>
-                                                        <h3 class="mt-1 text-lg font-semibold text-slate-950">{{ $tenant->shop_name }}</h3>
-                                                        <p class="mt-1 text-sm text-slate-500">{{ $tenant->email }}</p>
-                                                    </div>
-                                                </div>
-                                                <button type="button"
-                                                        x-data
-                                                        @click="$dispatch('close-modal', 'tenant-actions-{{ $tenant->id }}')"
-                                                        class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                                                        aria-label="Close actions modal">
-                                                    <i class="fas fa-times text-sm"></i>
-                                                </button>
-                                            </div>
-
-                                            <div class="mt-6 grid gap-3 sm:grid-cols-3">
-                                                <a href="{{ route('admin.tenants.show', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50">
-                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100 transition group-hover:bg-white"><i class="fas fa-eye text-sm"></i></span>
-                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">View</span>
-                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Open tenant profile.</span>
-                                                </a>
-
-                                                <a href="{{ route('admin.tenants.edit', $tenant) }}" class="group rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50">
-                                                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 transition group-hover:bg-white"><i class="fas fa-pen text-sm"></i></span>
-                                                    <span class="mt-4 block text-sm font-semibold text-slate-950">Edit</span>
-                                                    <span class="mt-1 block text-xs leading-5 text-slate-500">Update tenant details.</span>
-                                                </a>
-
-                                                <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Deactivate this tenant? Access will be revoked, but its database will be retained.');">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="group h-full w-full rounded-xl border border-red-200 bg-white p-4 text-left shadow-sm transition hover:bg-red-50">
-                                                        <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-red-700 ring-1 ring-red-100 transition group-hover:bg-white"><i class="fas fa-trash-alt text-sm"></i></span>
-                                                        <span class="mt-4 block text-sm font-semibold text-red-700">Delete</span>
-                                                        <span class="mt-1 block text-xs leading-5 text-red-500">Remove this tenant.</span>
+                                                    <button type="button"
+                                                            x-data
+                                                            @click="$dispatch('close-modal', 'tenant-actions-{{ $tenant->id }}')"
+                                                            class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white hover:text-slate-700 focus:outline-none focus:ring-4 focus:ring-cyan-500/10"
+                                                            aria-label="Close tenant details">
+                                                        <i class="fas fa-times text-sm"></i>
                                                     </button>
-                                                </form>
+                                                </div>
+                                            </header>
+
+                                            <div class="max-h-[62vh] overflow-y-auto px-5 py-5 sm:px-6">
+                                                <div class="grid gap-5 md:grid-cols-2">
+                                                    <section>
+                                                        <div class="mb-3 flex items-center gap-2">
+                                                            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-50 text-cyan-700"><i class="fas fa-building text-xs"></i></span>
+                                                            <h4 class="text-sm font-semibold text-slate-950">Business information</h4>
+                                                        </div>
+                                                        <dl class="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white px-4">
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[120px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Owner</dt>
+                                                                <dd class="break-words text-sm font-medium text-slate-900">{{ $tenant->owner_name }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[120px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Email</dt>
+                                                                <dd class="break-all text-sm text-slate-900">{{ $tenant->email }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[120px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Contact number</dt>
+                                                                <dd class="break-words text-sm text-slate-900">{{ $tenant->phone_number ?? 'Not provided' }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[120px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Address</dt>
+                                                                <dd class="break-words text-sm text-slate-900">{{ $tenant->business_address ?? 'Not provided' }}</dd>
+                                                            </div>
+                                                        </dl>
+                                                    </section>
+
+                                                    <section>
+                                                        <div class="mb-3 flex items-center gap-2">
+                                                            <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><i class="fas fa-shield-alt text-xs"></i></span>
+                                                            <h4 class="text-sm font-semibold text-slate-950">Account access</h4>
+                                                        </div>
+                                                        <dl class="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white px-4">
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[100px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Tenant ID</dt>
+                                                                <dd class="break-all font-mono text-xs text-slate-900">{{ $tenant->id }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[100px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Username</dt>
+                                                                <dd class="break-words text-sm text-slate-900">{{ $tenant->username ?? 'Not provided' }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[100px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Domain</dt>
+                                                                <dd class="break-all text-sm text-slate-900">{{ $tenant->domains->first()?->domain ?? 'Not assigned' }}</dd>
+                                                            </div>
+                                                            <div class="grid gap-1 py-3 sm:grid-cols-[100px_1fr] sm:gap-3">
+                                                                <dt class="text-xs font-medium text-slate-500">Created</dt>
+                                                                <dd class="text-sm text-slate-900">{{ $tenant->created_at->format('M d, Y \a\t g:i A') }}</dd>
+                                                            </div>
+                                                        </dl>
+                                                    </section>
+                                                </div>
+
+                                                <div class="mt-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+                                                    <p class="font-medium text-slate-900" x-text='statusHeading(tenant(@json((string) $tenant->getTenantKey())))'>{{ ucfirst($tenant->status) }}</p>
+                                                    <p class="mt-1 text-slate-600" x-text='statusSummary(tenant(@json((string) $tenant->getTenantKey())))'></p>
+                                                    <p class="mt-1 text-blue-700" x-text='stageText(tenant(@json((string) $tenant->getTenantKey())))'></p>
+                                                    <p class="mt-1 text-red-700" x-text='errorText(tenant(@json((string) $tenant->getTenantKey())))'></p>
+                                                </div>
                                             </div>
-                                        </div>
+
+                                            <footer class="flex flex-col-reverse gap-2 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                                                <a href="{{ route('admin.tenants.show', $tenant) }}" class="inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">
+                                                    <i class="fas fa-external-link-alt text-xs"></i>
+                                                            View tenant details
+                                                </a>
+                                                <div class="flex flex-col-reverse gap-2 sm:flex-row">
+                                                    <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Deactivate this tenant? Access will be revoked, but its database will be retained.');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus:outline-none focus:ring-4 focus:ring-red-500/10 sm:w-auto">
+                                                            <i class="fas fa-trash-alt text-xs"></i>
+                                                            Deactivate tenant
+                                                        </button>
+                                                    </form>
+                                                    <a href="{{ route('admin.tenants.edit', $tenant) }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-950/15">
+                                                        <i class="fas fa-pen text-xs"></i>
+                                                        Edit tenant
+                                                    </a>
+                                                </div>
+                                            </footer>
+                                        </article>
                                     </x-modal>
                                 </td>
                             </tr>
@@ -218,8 +282,8 @@
                     </div>
                     <div>
                         <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Onboarding</p>
-                        <h2 class="mt-1 text-xl font-semibold text-slate-950">Create new tenant</h2>
-                        <p class="mt-1 text-sm leading-6 text-slate-500">Add a shop workspace and configure the primary owner account.</p>
+                        <h2 class="mt-1 text-xl font-semibold text-slate-950">Create tenant</h2>
+                        <p class="mt-1 text-sm leading-6 text-slate-500">Add a shop and its owner account.</p>
                     </div>
                 </div>
                 <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close create tenant modal">
@@ -262,11 +326,6 @@
                     <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
                 </div>
 
-                <div>
-                    <x-input-label for="username" value="Username" />
-                    <x-text-input id="username" name="username" value="{{ old('username') }}" class="mt-2 block w-full" placeholder="admin username" required />
-                    <x-input-error :messages="$errors->get('username')" class="mt-2" />
-                </div>
 
                 <div>
                     <x-input-label for="password" value="Password" />
@@ -288,7 +347,7 @@
                 <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Cancel</button>
                 <x-primary-button>
                     <i class="fas fa-save"></i>
-                    Save tenant
+                    Create tenant
                 </x-primary-button>
             </div>
         </form>
@@ -298,8 +357,8 @@
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Filters</p>
-                    <h2 class="mt-1 text-xl font-semibold text-slate-950">Refine tenant list</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by business name, narrow by status, and choose how tenants are sorted.</p>
+                    <h2 class="mt-1 text-xl font-semibold text-slate-950">Filter tenants</h2>
+                    <p class="mt-2 text-sm leading-6 text-slate-500">Search by shop name, filter by status, or change the sort order.</p>
                 </div>
                 <button type="button" x-data @click="$dispatch('close-modal', 'tenant-filter')" class="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close filter modal">
                     <i class="fas fa-times text-sm"></i>

@@ -75,10 +75,10 @@ test('sale action normalizes duplicates uses database prices and records exact l
 
     expect($sale->subtotal)->toBe('59.97')
         ->and($sale->discount_amount)->toBe('0.01')
-        ->and($sale->vat_amount)->toBe('7.20')
-        ->and($sale->total_amount)->toBe('67.16')
+        ->and($sale->vat_amount)->toBe('0.00')
+        ->and($sale->total_amount)->toBe('59.96')
         ->and($sale->amount_paid)->toBe('100.00')
-        ->and($sale->change_amount)->toBe('32.84')
+        ->and($sale->change_amount)->toBe('40.04')
         ->and($item->quantity)->toBe(3)
         ->and($item->unit_price)->toBe('19.99')
         ->and($item->line_total)->toBe('59.97')
@@ -115,7 +115,7 @@ test('a tenant with zero sales tax records no VAT and exact cash change', functi
         ->and($product->fresh()->stock)->toBe(1);
 });
 
-test('percentage discounts round to cents before tax and reject rates above one hundred', function (): void {
+test('percentage discounts round to cents and reject rates above one hundred', function (): void {
     [$tenant, $admin] = provisionTestTenant(saleTenantId('percent'), saleDomain('percent'));
     initializeTestTenant($tenant);
     $product = Product::query()->create(saleProductAttributes('Percentage product', ['price' => '19.99', 'stock' => 5]));
@@ -135,9 +135,9 @@ test('percentage discounts round to cents before tax and reject rates above one 
     $sale = $action->execute($payload, $admin);
     expect($sale->subtotal)->toBe('39.98')
         ->and($sale->discount_amount)->toBe('4.00')
-        ->and($sale->vat_amount)->toBe('4.32')
-        ->and($sale->total_amount)->toBe('40.30')
-        ->and($sale->change_amount)->toBe('9.70');
+        ->and($sale->vat_amount)->toBe('0.00')
+        ->and($sale->total_amount)->toBe('35.98')
+        ->and($sale->change_amount)->toBe('14.02');
 });
 
 test('discount and insufficient cash failures roll back without partial ledger writes', function (): void {
@@ -165,7 +165,7 @@ test('discount and insufficient cash failures roll back without partial ledger w
     try {
         $action->execute([
             'payment_method' => 'cash',
-            'amount_paid' => '11.19',
+            'amount_paid' => '9.99',
             'discount' => '0.00',
             'cart_items' => [['id' => $product->id, 'quantity' => 1]],
         ], $admin);
@@ -193,7 +193,6 @@ test('sale monetary values are parsed exactly and decimal overflow is rejected b
     foreach ([
         ['amount_paid' => '100000000.00', 'discount' => '0.00'],
         ['amount_paid' => '99999999.99', 'discount' => '0.001'],
-        ['amount_paid' => '99999999.99', 'discount' => '0.00'],
     ] as $payload) {
         try {
             $action->execute($payload + [
@@ -202,7 +201,7 @@ test('sale monetary values are parsed exactly and decimal overflow is rejected b
             ], $admin);
             $this->fail('An overflowing or imprecise monetary value was accepted.');
         } catch (ValidationException) {
-            // Expected: request money, precision, or VAT-adjusted total is out of range.
+            // Expected: request money or precision is out of range.
         }
     }
 
@@ -214,13 +213,13 @@ test('sale monetary values are parsed exactly and decimal overflow is rejected b
     $sale = $action->execute([
         'payment_method' => 'cash',
         'amount_paid' => '99999999.99',
-        'discount' => '10714285.71',
+        'discount' => '0.00',
         'cart_items' => [['id' => $product->id, 'quantity' => 1]],
     ], $admin);
 
     expect($sale->subtotal)->toBe('99999999.99')
-        ->and($sale->discount_amount)->toBe('10714285.71')
-        ->and($sale->vat_amount)->toBe('10714285.71')
+        ->and($sale->discount_amount)->toBe('0.00')
+        ->and($sale->vat_amount)->toBe('0.00')
         ->and($sale->total_amount)->toBe('99999999.99')
         ->and($sale->amount_paid)->toBe('99999999.99')
         ->and($sale->change_amount)->toBe('0.00')

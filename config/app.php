@@ -15,6 +15,8 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    'public_name' => env('APP_PUBLIC_NAME', 'Multi Tenant Platform'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

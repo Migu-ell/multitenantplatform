@@ -14,12 +14,9 @@ use App\Exceptions\Imports\InventoryImportWorkflowException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\ConfirmInventoryImportRequest;
 use App\Http\Requests\Tenant\ImportProductsRequest;
-use App\Http\Requests\Tenant\PrepareInventoryImportRequest;
-use App\Http\Requests\Tenant\ShowInventoryImportMappingRequest;
 use App\Models\InventoryImportBatch;
-use App\Services\Imports\InventoryHeaderAliasMapper;
 use App\Services\Imports\InventoryImportPresenter;
-use App\Services\Imports\InventoryImportSourceInspector;
+use App\Services\Imports\ProductImportTemplate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +41,7 @@ final class ImportController extends Controller
         return view('app.products.import', [
             'recentBatches' => $recentBatches,
             'uploadToken' => (string) Str::uuid(),
+            'formatFields' => $this->mappingFields(),
             'maximumMegabytes' => (int) ceil(
                 (int) config('imports.inventory.max_file_bytes', 10 * 1024 * 1024) / 1024 / 1024,
             ),
@@ -53,16 +51,35 @@ final class ImportController extends Controller
     public function import(
         ImportProductsRequest $request,
         UploadInventoryImportAction $uploadInventory,
+        PrepareInventoryImportAction $prepareInventory,
+        ProductImportTemplate $template,
     ): RedirectResponse {
+        $batch = null;
         try {
+            $format = $template->inspect($request->file('inventory_file'));
             $batch = $uploadInventory->execute(
                 $request->file('inventory_file'),
                 $request->user(),
                 $request->string('upload_token')->value(),
             );
 
-            return redirect()->route('app.products.import.mapping', $batch);
+            if ($batch->status === InventoryImportBatchStatus::Uploaded) {
+                $batch = $prepareInventory->prepareExisting(
+                    $batch,
+                    InventoryImportDuplicateStrategy::Fail,
+                    $format['mapping'],
+                    $format['worksheet'],
+                    (int) $batch->version,
+                );
+            }
+
+            return redirect()->route('app.products.import.show', $batch);
         } catch (InventoryImportException|InventoryImportWorkflowException $exception) {
+            if ($batch instanceof InventoryImportBatch) {
+                return redirect()->route('app.products.import.show', $batch)
+                    ->with('error', $exception->getMessage());
+            }
+
             return back()->withInput()->with('error', $exception->getMessage());
         } catch (Throwable $exception) {
             $this->reportFailure($request, $exception, 'upload_failed');
@@ -75,67 +92,18 @@ final class ImportController extends Controller
     }
 
     public function mapping(
-        ShowInventoryImportMappingRequest $request,
         InventoryImportBatch $batch,
-        InventoryImportSourceInspector $inspector,
-        InventoryHeaderAliasMapper $headerMapper,
-    ): View|RedirectResponse {
+    ): RedirectResponse {
         Gate::authorize('view', $batch);
-        if ($batch->status !== InventoryImportBatchStatus::Uploaded) {
-            return redirect()->route('app.products.import.show', $batch);
-        }
 
-        try {
-            $inspection = $inspector->inspect(
-                $batch,
-                $request->string('worksheet')->trim()->value() ?: null,
-            );
-            $suggestedMapping = [];
-            if (! $inspection['read_only_mapping']) {
-                $mapped = $headerMapper->map($inspection['headers']);
-                foreach ($mapped->columns as $field => $column) {
-                    $suggestedMapping[$field] = $inspection['headers'][$column];
-                }
-            }
-
-            return view('app.products.import-mapping', [
-                'batch' => $batch,
-                'inspection' => $inspection,
-                'mappingFields' => $this->mappingFields(),
-                'suggestedMapping' => $suggestedMapping,
-            ]);
-        } catch (InventoryImportException|InventoryImportWorkflowException $exception) {
-            return redirect()->route('app.products.import.form')->with('error', $exception->getMessage());
-        }
+        return redirect()->route('app.products.import.show', $batch);
     }
 
     public function prepare(
-        PrepareInventoryImportRequest $request,
         InventoryImportBatch $batch,
-        PrepareInventoryImportAction $prepareInventory,
-    ): RedirectResponse {
+    ): void {
         Gate::authorize('update', $batch);
-
-        try {
-            $prepareInventory->prepareExisting(
-                $batch,
-                InventoryImportDuplicateStrategy::Fail,
-                $request->validatedMapping(),
-                $request->string('worksheet')->trim()->value() ?: null,
-                $request->integer('batch_version'),
-            );
-
-            return redirect()->route('app.products.import.show', $batch)
-                ->with('success', 'The file passed validation. Review the summary before importing.');
-        } catch (InventoryImportException|InventoryImportWorkflowException $exception) {
-            return redirect()->route('app.products.import.show', $batch)
-                ->with('error', $exception->getMessage());
-        } catch (Throwable $exception) {
-            $this->reportFailure($request, $exception, 'prepare_failed', $batch);
-
-            return redirect()->route('app.products.import.show', $batch)
-                ->with('error', 'The inventory file could not be prepared safely.');
-        }
+        abort(404);
     }
 
     public function show(
@@ -165,6 +133,7 @@ final class ImportController extends Controller
             );
             $result = $confirmInventory->execute(
                 (string) $batch->getKey(),
+                $request->user(),
                 $strategy,
                 $request->integer('batch_version'),
                 $request->string('confirmation_token')->value(),
@@ -254,13 +223,10 @@ final class ImportController extends Controller
                 return;
             }
 
+            fputcsv($stream, ProductImportTemplate::HEADERS);
             fputcsv($stream, [
-                'sku', 'name', 'price', 'category', 'cost', 'opening_stock',
-                'low_stock_threshold', 'uom', 'alt_uom', 'alt_factor', 'alt_price',
-            ]);
-            fputcsv($stream, [
-                'ITEM-001', 'Sample item', '100.00', 'General', '70.00', '10',
-                '3', 'piece', '', '', '',
+                'ITEM-001', 'Sample item', '100.00', 'General', '10',
+                '3', 'piece',
             ]);
             fclose($stream);
         }, 'magjp-inventory-template.csv', [
@@ -275,15 +241,11 @@ final class ImportController extends Controller
         return [
             'sku' => ['label' => 'SKU', 'help' => 'Unique product or item code.', 'required' => true],
             'name' => ['label' => 'Product name', 'help' => 'Name shown in inventory and POS.', 'required' => true],
-            'price' => ['label' => 'Selling price', 'help' => 'Non-negative amount with up to two decimals.', 'required' => true],
+            'price' => ['label' => 'Selling price', 'help' => 'Selling price per base unit, up to two decimals (nonnegative).', 'required' => true],
             'category' => ['label' => 'Category', 'help' => 'Existing or new category name.', 'required' => false],
-            'cost' => ['label' => 'Cost', 'help' => 'Defaults to 0.00 when blank.', 'required' => false],
-            'opening_stock' => ['label' => 'Opening stock', 'help' => 'Applied only when a new product is created.', 'required' => false],
+            'opening_stock' => ['label' => 'Opening stock', 'help' => 'Starting quantity in the base unit, used only for new products. Defaults to 0 when blank.', 'required' => false],
             'low_stock_threshold' => ['label' => 'Low-stock threshold', 'help' => 'Defaults to 10 when blank.', 'required' => false],
-            'uom' => ['label' => 'Unit of measure', 'help' => 'For example, piece or box.', 'required' => false],
-            'alt_uom' => ['label' => 'Alternate unit', 'help' => 'Optional secondary unit.', 'required' => false],
-            'alt_factor' => ['label' => 'Alternate factor', 'help' => 'Defaults to 1.00 when blank.', 'required' => false],
-            'alt_price' => ['label' => 'Alternate price', 'help' => 'Optional secondary-unit price.', 'required' => false],
+            'uom' => ['label' => 'Unit of measure', 'help' => 'Base selling unit, for example piece.', 'required' => false],
         ];
     }
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\Imports\InventoryImportException;
+use App\Http\Requests\Tenant\ImportProductsRequest;
 use App\Services\Imports\Adapters\CessnetSqlInventoryImportAdapter;
 use App\Services\Imports\Adapters\XlsxInventoryImportAdapter;
 use App\Services\Imports\CanonicalInventoryDatasetFactory;
@@ -9,7 +10,9 @@ use App\Services\Imports\Readers\SafeCsvInventoryReader;
 use App\Services\Imports\Readers\SafeXlsxInventoryReader;
 use App\ValueObjects\Imports\InventoryImportSource;
 use App\ValueObjects\Imports\TabularImportData;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -66,6 +69,47 @@ test('csv reader rejects header-only invalid encoding and configured bounds', fu
     $tooWide = csvSource($this->fixtureRoot, "sku,name,price\nA,".str_repeat('x', 30).",1.00\n", 'wide.csv');
     expect(fn () => app(SafeCsvInventoryReader::class)->read($tooWide))
         ->toThrow(InventoryImportException::class, 'cell exceeds');
+});
+
+test('pilot csv row boundary accepts 500 records and rejects the next record', function (): void {
+    config()->set('imports.inventory.max_rows', 500);
+    $csv = "sku,name,price\n";
+    for ($row = 1; $row <= 500; $row++) {
+        $csv .= "PILOT-{$row},Synthetic item {$row},1.00\n";
+    }
+    expect(app(SafeCsvInventoryReader::class)->read(csvSource($this->fixtureRoot, $csv, 'limit.csv'))->rows)
+        ->toHaveCount(500);
+    expect(fn () => app(SafeCsvInventoryReader::class)->read(csvSource(
+        $this->fixtureRoot, $csv."PILOT-501,Synthetic extra,1.00\n", 'over.csv',
+    )))->toThrow(InventoryImportException::class, 'more rows');
+});
+
+test('pilot upload and parser enforce the same two megabyte bound with accurate feedback', function (): void {
+    config()->set('imports.inventory.max_file_bytes', 2 * 1024 * 1024);
+    $contents = "sku,name,price\n".str_repeat('x', 2 * 1024 * 1024);
+    $request = new ImportProductsRequest;
+    $validator = Validator::make([
+        'upload_token' => (string) Str::uuid(),
+        'inventory_file' => UploadedFile::fake()->createWithContent('oversize.csv', $contents),
+    ], $request->rules(), $request->messages());
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->get('inventory_file'))->toContain('The inventory file must not be larger than 2 MB.');
+    expect(fn () => app(SafeCsvInventoryReader::class)->read(csvSource($this->fixtureRoot, $contents)))
+        ->toThrow(InventoryImportException::class, 'supported size limit');
+});
+
+test('pilot xlsx archive expansion is bounded before worksheet loading', function (): void {
+    config()->set('imports.inventory.xlsx.max_uncompressed_bytes', 8 * 1024 * 1024);
+    config()->set('imports.inventory.xlsx.max_compression_ratio', 10_000);
+    $path = $this->fixtureRoot.'/expansion.xlsx';
+    createWorkbook($path, ['Inventory' => [['sku', 'name', 'price'], ['PILOT-1', 'Synthetic', '1.00']]]);
+    $archive = new ZipArchive;
+    expect($archive->open($path))->toBeTrue();
+    $archive->addFromString('xl/pilot-padding.bin', str_repeat('x', 8 * 1024 * 1024));
+    $archive->close();
+    expect(fn () => app(SafeXlsxInventoryReader::class)->read(
+        new InventoryImportSource($path, 'expansion.xlsx', $this->fixtureRoot),
+    ))->toThrow(InventoryImportException::class, 'security check');
 });
 
 test('source requires a confined regular file with matching extension mime and signature', function (): void {

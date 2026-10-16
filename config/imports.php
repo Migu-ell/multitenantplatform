@@ -1,9 +1,28 @@
 <?php
 
 return [
-    'inventory' => [
+    'history' => [
+        'enabled' => (bool) env('HISTORICAL_IMPORTS_ENABLED', false),
         'max_file_bytes' => 10 * 1024 * 1024,
-        'max_rows' => 5_000,
+        'max_rows' => 10_000,
+        'max_records' => 5_000,
+        'max_columns' => 32,
+        'max_cell_characters' => 4_096,
+        'max_line_bytes' => 65_536,
+        'batch_ttl_hours' => 24,
+        'queue_threshold_records' => 200,
+        'source_retention_hours' => 24,
+        'xlsx' => [
+            'max_zip_entries' => 1_024,
+            'max_uncompressed_bytes' => 8 * 1024 * 1024,
+            'max_compression_ratio' => 100,
+            'max_worksheets' => 32,
+            'max_loaded_cells' => 16_000,
+        ],
+    ],
+    'inventory' => [
+        'max_file_bytes' => (int) env('INVENTORY_IMPORT_MAX_FILE_BYTES', 10 * 1024 * 1024),
+        'max_rows' => (int) env('INVENTORY_IMPORT_MAX_ROWS', 5_000),
         'max_columns' => 32,
         'max_cell_characters' => 4_096,
         'max_line_bytes' => 64 * 1024,
@@ -23,7 +42,7 @@ return [
         'decimal_separator' => '.',
         'xlsx' => [
             'max_zip_entries' => 1_024,
-            'max_uncompressed_bytes' => 64 * 1024 * 1024,
+            'max_uncompressed_bytes' => (int) env('INVENTORY_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES', 64 * 1024 * 1024),
             'max_compression_ratio' => 100,
             'max_worksheets' => 32,
         ],

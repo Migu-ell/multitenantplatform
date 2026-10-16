@@ -28,6 +28,8 @@ class UpdateProductRequest extends FormRequest
         $product = $this->route('product');
 
         return [
+            'stock' => ['prohibited'],
+            'tracks_stock' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists(Category::class, 'id')],
             'sku' => [
@@ -47,6 +49,7 @@ class UpdateProductRequest extends FormRequest
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'cost' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'low_stock_threshold' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'warranty_days' => ['prohibited'],
             'uom' => ['nullable', 'string', 'max:50'],
             'alt_uom' => ['nullable', 'string', 'max:50'],
             'alt_factor' => ['nullable', 'decimal:0,2', 'min:0', 'max:999999.99'],

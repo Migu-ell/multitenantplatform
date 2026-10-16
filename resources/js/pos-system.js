@@ -1,17 +1,17 @@
 import {
     enqueueOfflineSale,
-    finalizeSyncedOfflineSales,
     initializeOfflinePosOwner,
     listOfflineSales,
     readCatalogSnapshot,
-    removeOfflineSale,
+    retryOfflineSale,
     saveCatalogSnapshot,
     saveOfflineWorkstation,
 } from './offline-pos-db';
-import { syncOfflineSales } from './offline-pos-sync';
+import { refreshOfflineSession, syncOfflineSales, withOfflinePosSyncLock } from './offline-pos-sync';
+import { confirmDecision } from './decision-confirmation';
 
 const MAX_MONEY_CENTS = 9_999_999_999;
-const SUPPORTED_PAYMENT_METHODS = new Set(['cash', 'gcash', 'card']);
+const SUPPORTED_PAYMENT_METHODS = new Set(['cash']);
 const currencyFormatter = new Intl.NumberFormat('en-PH', {
     style: 'currency',
     currency: 'PHP',
@@ -44,11 +44,11 @@ function centsToInput(cents) {
 }
 
 function normalizeTaxBasisPoints(value) {
-    const rate = Number(value ?? 1200);
+    const rate = Number(value ?? 0);
     if (!Number.isInteger(rate) || rate < 0 || rate > 10_000) {
         throw new Error('The shop tax setting could not be verified.');
     }
-    return rate;
+    return 0;
 }
 
 function createOperationId() {
@@ -86,7 +86,11 @@ function normalizeProducts(products) {
                 id,
                 name: String(product?.name ?? 'Unnamed product'),
                 sku: product?.sku == null ? '' : String(product.sku),
+                uom: product?.uom == null ? '' : String(product.uom),
+                identityVersion: product?.identity_version ?? null,
+                warrantyDays: Math.max(0, Math.trunc(Number(product?.warranty_days) || 0)),
                 priceCents,
+                tracksStock: product?.tracks_stock !== false,
                 stock,
                 updatedAt: product?.updated_at == null
                     ? null
@@ -101,8 +105,12 @@ function catalogProductsForStorage(products) {
         id: product.id,
         name: product.name,
         sku: product.sku,
+        uom: product.uom,
+        identity_version: product.identityVersion,
         price: centsToInput(product.priceCents),
         stock: product.stock,
+        tracks_stock: product.tracksStock,
+        warranty_days: product.warrantyDays,
         updated_at: product.updatedAt,
     }));
 }
@@ -124,7 +132,7 @@ function restoreCart(initialCart, products) {
             return;
         }
 
-        quantities.set(id, Math.min(product.stock, (quantities.get(id) ?? 0) + quantity));
+        quantities.set(id, Math.min(product.tracksStock ? product.stock : 100000, (quantities.get(id) ?? 0) + quantity));
     });
 
     return Array.from(quantities.entries())
@@ -149,6 +157,7 @@ export default function posSystem(config = {}) {
         cart: restoreCart(config.initialCart, products),
         discount: String(config.discount ?? ''),
         discountType: config.discountType === 'percent' ? 'percent' : 'amount',
+        customerName: String(config.customerName ?? ''),
         paymentMethod: SUPPORTED_PAYMENT_METHODS.has(config.paymentMethod)
             ? config.paymentMethod
             : 'cash',
@@ -165,15 +174,18 @@ export default function posSystem(config = {}) {
         queueOpen: false,
         queueOpener: null,
         syncing: false,
+        exporting: false,
         syncState: window.navigator.onLine ? 'online' : 'offline',
         syncMessage: '',
         queuedReference: '',
+        lastCashReceipt: null,
         retryTimer: null,
         onlineListener: null,
         offlineListener: null,
         visibilityListener: null,
         logoutBlockedListener: null,
         ownerChangedListener: null,
+        localChangedListener: null,
 
         async init() {
             this.ownerChangedListener = (event) => {
@@ -189,6 +201,7 @@ export default function posSystem(config = {}) {
                 this.amountPaid = '';
                 this.discount = '';
                 this.discountType = 'amount';
+                this.customerName = '';
                 this.catalogCartNotice = '';
                 this.clientError = '';
                 this.catalogLastSyncedAt = null;
@@ -201,18 +214,17 @@ export default function posSystem(config = {}) {
                 this.cancelScheduledRetry();
                 this.online = true;
                 this.syncState = 'online';
-                if (this.offlineShell) {
-                    this.syncState = 'auth-required';
-                    this.syncMessage = 'Connection restored. Open the online POS or sign in to sync saved sales. Pending sales stay on this PC.';
-                    return;
-                }
                 if (!this.storageReady) {
                     this.syncMessage = 'Offline storage is unavailable. Reload before saving or syncing offline sales.';
                     return;
                 }
 
                 this.syncMessage = 'Connection restored. Checking the catalog and queued sales.';
-                this.refreshCatalog().then(() => this.syncQueue());
+                if (this.offlineShell) {
+                    this.recoverOfflineShell();
+                } else {
+                    this.refreshCatalog().then(() => this.syncQueue());
+                }
             };
             this.offlineListener = () => {
                 this.cancelScheduledRetry();
@@ -232,10 +244,18 @@ export default function posSystem(config = {}) {
                 this.syncMessage = 'Resolve every queued sale before logging out.';
                 this.openQueue(event.detail?.opener);
             };
+            this.localChangedListener = (event) => {
+                if (event.detail?.ownerKey === this.ownerKey && this.storageReady) {
+                    this.refreshLocalSnapshot().catch(() => {
+                        this.syncMessage = 'Saved sales changed in another tab. Reload the POS to verify local stock.';
+                    });
+                }
+            };
 
             window.addEventListener('online', this.onlineListener);
             window.addEventListener('offline', this.offlineListener);
             window.addEventListener('magjp:offline-owner-changed', this.ownerChangedListener);
+            window.addEventListener('magjp:offline-pos-changed', this.localChangedListener);
             document.addEventListener('visibilitychange', this.visibilityListener);
             window.addEventListener(
                 'magjp:offline-logout-blocked',
@@ -261,11 +281,8 @@ export default function posSystem(config = {}) {
                     ?? snapshot.meta?.saved_at
                     ?? null;
                 this.catalogVersion = snapshot.meta?.version ?? null;
-                if (this.offlineShell) {
+                if (snapshot.meta) {
                     this.taxBasisPoints = normalizeTaxBasisPoints(snapshot.meta?.tax_basis_points);
-                }
-
-                if (this.products.length === 0 && snapshot.products.length > 0) {
                     this.products = normalizeProducts(snapshot.products);
                 }
             } catch (error) {
@@ -280,13 +297,33 @@ export default function posSystem(config = {}) {
                 this.rebindCartToCatalog(this.products);
             }
 
-            if (this.online && this.storageReady && !this.offlineShell) {
-                await this.refreshCatalog();
-                await this.syncQueue();
-            } else if (this.online && this.storageReady && this.offlineShell) {
-                this.syncState = 'auth-required';
-                this.syncMessage = 'Open the online POS or sign in to sync saved sales. Pending sales stay on this PC.';
+            if (this.online && this.storageReady) {
+                if (this.offlineShell) {
+                    await this.recoverOfflineShell();
+                } else {
+                    await this.refreshCatalog();
+                    await this.syncQueue();
+                }
             }
+        },
+
+        async recoverOfflineShell() {
+            if (!this.online || !this.storageReady || !this.syncUrl) return;
+            if (this.canSyncHead) {
+                await this.syncQueue();
+                return;
+            }
+            const session = await refreshOfflineSession({ ownerKey: this.ownerKey, url: this.syncUrl });
+            if (!this.storageReady) return;
+            if (session.status !== 'ready') {
+                this.syncState = session.status;
+                this.syncMessage = session.message ?? (session.status === 'auth-required'
+                    ? 'Sign in again before catalog or saved sales can sync.'
+                    : 'The connection is unavailable. Saved sales remain on this device.');
+                if (session.status === 'transient') this.scheduleRetry(session.retryAfterSeconds ?? null);
+                return;
+            }
+            await this.refreshCatalog();
         },
 
         destroy() {
@@ -294,6 +331,7 @@ export default function posSystem(config = {}) {
             window.removeEventListener('online', this.onlineListener);
             window.removeEventListener('offline', this.offlineListener);
             window.removeEventListener('magjp:offline-owner-changed', this.ownerChangedListener);
+            window.removeEventListener('magjp:offline-pos-changed', this.localChangedListener);
             document.removeEventListener('visibilitychange', this.visibilityListener);
             window.removeEventListener(
                 'magjp:offline-logout-blocked',
@@ -348,10 +386,6 @@ export default function posSystem(config = {}) {
                 return 'Offline';
             }
 
-            if (this.offlineShell && this.storageReady) {
-                return 'Local checkout';
-            }
-
             if (this.syncState === 'auth-required') {
                 return 'Sign-in required';
             }
@@ -364,6 +398,10 @@ export default function posSystem(config = {}) {
                 return 'Connection unstable';
             }
 
+            if (this.offlineShell && this.storageReady && this.catalogLastSyncedAt === null) {
+                return 'Local checkout';
+            }
+
             if (this.reviewCount > 0) {
                 return 'Review needed';
             }
@@ -372,12 +410,12 @@ export default function posSystem(config = {}) {
         },
 
         get connectivityClass() {
-            if (!this.online || this.syncState === 'transient' || (this.offlineShell && this.storageReady)) {
-                return 'status-warning';
-            }
-
             if (['auth-required', 'blocked'].includes(this.syncState)) {
                 return 'status-danger';
+            }
+
+            if (!this.online || this.syncState === 'transient' || (this.offlineShell && this.storageReady && this.catalogLastSyncedAt === null)) {
+                return 'status-warning';
             }
 
             if (this.syncing) {
@@ -458,15 +496,35 @@ export default function posSystem(config = {}) {
             return currencyFormatter.format(cents / 100);
         },
 
-        async refreshCatalog({ quiet = false } = {}) {
+        async refreshCatalog({ quiet = false, lockHeld = false } = {}) {
             if (!this.online || !this.catalogUrl || this.catalogRefreshing) {
                 return false;
             }
 
+            if (!lockHeld) {
+                try {
+                    return await withOfflinePosSyncLock(this.ownerKey, () => (
+                        this.refreshCatalog({ quiet, lockHeld: true })
+                    ));
+                } catch (error) {
+                    this.syncState = 'transient';
+                    this.syncMessage = error?.message ?? 'Catalog refresh could not be coordinated across tabs.';
+                    return false;
+                }
+            }
+
             this.catalogRefreshing = true;
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 15_000);
 
             try {
+                const previousSnapshot = await readCatalogSnapshot(this.ownerKey);
+                const expectedRevision = previousSnapshot.meta?.revision ?? 0;
+                const reconciledOperationIds = previousSnapshot.operations
+                    .filter(({ state }) => state === 'synced-awaiting-catalog')
+                    .map(({ client_operation_id }) => client_operation_id);
                 const response = await fetch(this.catalogUrl, {
+                    signal: controller.signal,
                     method: 'GET',
                     credentials: 'same-origin',
                     cache: 'no-store',
@@ -503,7 +561,9 @@ export default function posSystem(config = {}) {
                     this.ownerKey,
                     catalogProductsForStorage(refreshedProducts),
                     payload.meta ?? {},
+                    { reconciledOperationIds, expectedRevision },
                 );
+                await this.refreshOutbox();
                 if (!this.storageReady) {
                     return false;
                 }
@@ -529,6 +589,7 @@ export default function posSystem(config = {}) {
                 this.syncMessage = 'Catalog refresh failed. The last saved catalog remains available.';
                 return false;
             } finally {
+                window.clearTimeout(timeout);
                 this.catalogRefreshing = false;
             }
         },
@@ -543,7 +604,37 @@ export default function posSystem(config = {}) {
             }
         },
 
+        async refreshLocalSnapshot() {
+            const snapshot = await readCatalogSnapshot(this.ownerKey);
+            if (!this.storageReady) {
+                return;
+            }
+            this.outbox = snapshot.operations;
+            if (snapshot.meta) {
+                const products = normalizeProducts(snapshot.products);
+                const taxBasisPoints = normalizeTaxBasisPoints(snapshot.meta.tax_basis_points);
+                const cartChanged = this.cart.some((item) => {
+                    const current = products.find(({ id }) => id === item.id);
+                    return !current || current.priceCents !== item.priceCents
+                        || current.identityVersion !== item.identityVersion
+                        || (current.tracksStock && item.quantity > Math.max(0, current.stock - this.reservedQuantity(item.id)));
+                });
+                if (!this.submitting && this.cart.length > 0 && (cartChanged || taxBasisPoints !== this.taxBasisPoints)) {
+                    this.catalogCartNotice = 'Stock or pricing changed in another tab. Your cart details are kept. Review the cart and refresh the catalog before completing the sale.';
+                }
+                if (this.cart.length === 0) {
+                    this.taxBasisPoints = taxBasisPoints;
+                }
+                this.products = products;
+                this.catalogLastSyncedAt = snapshot.meta.generated_at ?? snapshot.meta.saved_at ?? null;
+                this.catalogVersion = snapshot.meta.version ?? null;
+            }
+        },
+
         reservedQuantity(productId, { includeSynced = true } = {}) {
+            if (this.products.find(({ id }) => id === productId)?.tracksStock === false) {
+                return 0;
+            }
             return this.outbox.reduce((reserved, operation) => (
                 reserved + (
                     !includeSynced && operation.state === 'synced-awaiting-catalog'
@@ -556,11 +647,15 @@ export default function posSystem(config = {}) {
         },
 
         availableStock(product) {
+            const current = this.products.find(({ id }) => id === product.id) ?? product;
+            if (!current.tracksStock) {
+                return 100000;
+            }
             if (!this.storageReady) {
                 return Math.max(0, product.stock);
             }
 
-            return Math.max(0, product.stock - this.reservedQuantity(product.id));
+            return Math.max(0, current.stock - this.reservedQuantity(product.id));
         },
 
         rebindCartToCatalog(refreshedProducts) {
@@ -577,10 +672,10 @@ export default function posSystem(config = {}) {
                     return [];
                 }
 
-                const effectiveAvailable = Math.max(
+                const effectiveAvailable = current.tracksStock ? Math.max(
                     0,
                     current.stock - this.reservedQuantity(current.id, { includeSynced: false }),
-                );
+                ) : 100000;
 
                 if (effectiveAvailable < 1) {
                     notices.push(`${current.name} was removed from the cart because no stock remains after queued sales.`);
@@ -633,17 +728,107 @@ export default function posSystem(config = {}) {
         },
 
         shortReference(operation) {
-            return operation.client_operation_id.slice(0, 8).toUpperCase();
+            return String(operation.client_operation_id ?? 'Unknown').slice(0, 8).toUpperCase();
         },
 
         queuedItemCount(operation) {
             return (Array.isArray(operation.cart_items) ? operation.cart_items : [])
-                .reduce((sum, item) => sum + item.quantity, 0);
+                .reduce((sum, item) => sum + (Number.isInteger(item?.quantity) && item.quantity > 0 ? item.quantity : 0), 0);
         },
 
         queuedAmount(operation) {
             const cents = moneyToCents(operation.amount_paid);
             return cents === null ? operation.amount_paid : this.formatMoney(cents);
+        },
+
+        savedSaleLines(operation) {
+            const names = new Map((Array.isArray(operation.local_metadata?.lines)
+                ? operation.local_metadata.lines : []).filter((line) => line && typeof line === 'object')
+                .map((line) => [line.id, line]));
+            return (Array.isArray(operation.cart_items) ? operation.cart_items : []).map((savedLine) => {
+                const line = savedLine && typeof savedLine === 'object' ? savedLine : {};
+                const metadata = names.get(line.id);
+                const priceCents = moneyToCents(line.expected_unit_price);
+                const validQuantity = Number.isInteger(line.quantity) && line.quantity > 0;
+                return {
+                    ...line,
+                    name: metadata?.name || `Product ${line.id ?? 'unknown'}`,
+                    sku: metadata?.sku || '',
+                    uom: metadata?.uom || 'Unit not saved',
+                    unitPrice: priceCents === null ? 'Unavailable' : this.formatMoney(priceCents),
+                    lineTotal: priceCents === null || !validQuantity || !Number.isSafeInteger(priceCents * line.quantity)
+                        ? 'Unavailable' : this.formatMoney(priceCents * line.quantity),
+                };
+            });
+        },
+
+        savedSaleTotals(operation) {
+            const items = Array.isArray(operation.cart_items) ? operation.cart_items : [];
+            const prices = items.map((item) => moneyToCents(item?.expected_unit_price));
+            const discount = moneyToCents(operation.discount, true);
+            const cash = moneyToCents(operation.amount_paid);
+            const rate = Number(operation.expected_tax_basis_points ?? 1200);
+            const discountType = operation.discount_type ?? 'amount';
+            const available = items.length > 0 && prices.every((price) => price !== null)
+                && items.every((item) => Number.isInteger(item?.quantity) && item.quantity > 0)
+                && discount !== null && cash !== null && Number.isInteger(rate) && rate >= 0 && rate <= 10_000
+                && ['amount', 'percent'].includes(discountType);
+            const unavailable = 'Unavailable — export the saved data';
+            if (!available) {
+                return { subtotal: unavailable, discount: unavailable, tax: unavailable, total: unavailable, change: unavailable };
+            }
+            const subtotal = items.reduce((sum, item, index) => sum + prices[index] * item.quantity, 0);
+            if (!Number.isSafeInteger(subtotal) || discount > (discountType === 'percent' ? 10_000 : subtotal)) {
+                return { subtotal: this.formatMoney(subtotal), discount: unavailable, tax: unavailable, total: unavailable, change: unavailable };
+            }
+            const discountCents = discountType === 'percent'
+                ? Math.floor(((subtotal * discount) + 5000) / 10_000) : discount;
+            const tax = Math.floor((((subtotal - discountCents) * rate) + 5000) / 10_000);
+            const total = subtotal - discountCents + tax;
+            return {
+                subtotal: this.formatMoney(subtotal),
+                discount: discountType === 'percent'
+                    ? `${centsToInput(discount)}% (${this.formatMoney(discountCents)})`
+                    : this.formatMoney(discountCents),
+                tax: `${this.formatMoney(tax)} (${rate / 100}%)`,
+                total: this.formatMoney(total),
+                change: this.formatMoney(Math.max(0, cash - total)),
+            };
+        },
+
+        savedReceiptId(operation) {
+            return operation.server_receipt?.order_reference ?? operation.server_receipt_id ?? operation.server_receipt?.sale_id
+                ?? operation.server_sale_id ?? 'Awaiting server confirmation';
+        },
+
+        async exportQueuedSales() {
+            if (!this.storageReady || this.exporting || this.queueCount === 0) return;
+            this.exporting = true;
+            try {
+                const operations = await listOfflineSales(this.ownerKey);
+                if (!this.storageReady) return;
+                if (operations.length === 0) {
+                    await this.refreshOutbox();
+                    return;
+                }
+                const exportedAt = new Date().toISOString();
+                const exportData = {
+                    export_version: 2,
+                    exported_at: exportedAt,
+                    owner_key: this.ownerKey,
+                    saved_operations: operations,
+                };
+                const url = URL.createObjectURL(new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `saved-sales-${exportedAt.slice(0, 10)}.json`;
+                link.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 0);
+            } catch {
+                this.syncMessage = 'Saved sales could not be exported. They remain on this device. Try again.';
+            } finally {
+                this.exporting = false;
+            }
         },
 
         conflictMessage(conflict) {
@@ -652,6 +837,14 @@ export default function posSystem(config = {}) {
             }
             const product = this.products.find(({ id }) => id === conflict.product_id);
             const productName = product?.name ?? `Product ${conflict.product_id}`;
+
+            if (conflict.type === 'identity_unverified') {
+                return `Product ${conflict.product_id}: this older saved sale has no verified name/unit snapshot. Keep it saved and export it for manager reconciliation.`;
+            }
+
+            if (conflict.type === 'identity_changed') {
+                return `Product ${conflict.product_id}: the name or selling unit changed after checkout. Review the original saved sale details.`;
+            }
 
             if (conflict.type === 'price_changed') {
                 return `${productName}: price changed after this sale was saved.`;
@@ -688,25 +881,18 @@ export default function posSystem(config = {}) {
             });
         },
 
-        async syncQueue() {
+        async syncQueue({ retryOperationId = null } = {}) {
             if (
                 !this.online
                 || this.syncing
                 || !this.syncUrl
                 || !this.storageReady
-                || !this.canSyncHead
+                || (!this.canSyncHead && !retryOperationId)
             ) {
                 return;
             }
 
             this.cancelScheduledRetry();
-
-            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
-            if (!csrfToken) {
-                this.syncState = 'auth-required';
-                this.syncMessage = 'Reload and sign in again before syncing queued sales.';
-                return;
-            }
 
             this.syncing = true;
             this.syncState = 'syncing';
@@ -715,56 +901,80 @@ export default function posSystem(config = {}) {
             let finalStatus = 'complete';
             let syncedCount = 0;
             let retryAfterSeconds = null;
+            let finalMessage = null;
             try {
-                while (this.online) {
-                    const operation = this.firstQueuedSale;
-
-                    if (!operation) {
-                        finalStatus = 'complete';
-                        break;
+                await withOfflinePosSyncLock(this.ownerKey, async () => {
+                    const session = await refreshOfflineSession({ ownerKey: this.ownerKey, url: this.syncUrl });
+                    if (session.status !== 'ready') {
+                        finalStatus = session.status;
+                        finalMessage = session.message ?? null;
+                        retryAfterSeconds = session.retryAfterSeconds ?? null;
+                        return;
                     }
-
-                    if (operation.state === 'review' || operation.state === 'blocked') {
-                        finalStatus = operation.state;
-                        break;
+                    const csrfToken = session.csrfToken;
+                    if (!this.storageReady) {
+                        finalStatus = 'blocked';
+                        finalMessage = 'Offline storage ownership could not be verified.';
+                        return;
                     }
+                    if (retryOperationId) {
+                        await retryOfflineSale(this.ownerKey, retryOperationId);
+                    }
+                    while (this.online) {
+                        await this.refreshOutbox();
+                        if (!this.storageReady) {
+                            throw new Error('Offline storage ownership could not be verified.');
+                        }
+                        const operation = this.firstQueuedSale;
 
-                    if (operation.state === 'synced-awaiting-catalog') {
-                        const refreshed = await this.refreshCatalog({ quiet: true });
-
-                        if (!refreshed) {
-                            finalStatus = 'awaiting-catalog';
+                        if (!operation) {
+                            finalStatus = 'complete';
                             break;
                         }
 
-                        await finalizeSyncedOfflineSales(this.ownerKey);
+                        if (operation.state === 'review' || operation.state === 'blocked') {
+                            finalStatus = operation.state;
+                            break;
+                        }
+
+                        if (operation.state === 'synced-awaiting-catalog') {
+                            const refreshed = await this.refreshCatalog({ quiet: true, lockHeld: true });
+
+                            if (!refreshed) {
+                                finalStatus = 'awaiting-catalog';
+                                break;
+                            }
+
+                            await this.refreshOutbox();
+                            continue;
+                        }
+
+                        const result = await syncOfflineSales({
+                            ownerKey: this.ownerKey,
+                            url: this.syncUrl,
+                            csrfToken,
+                            lockHeld: true,
+                            onProgress: () => {
+                                this.syncMessage = `Syncing sale ${syncedCount + 1} of ${this.queueCount}.`;
+                            },
+                        });
+                        syncedCount += result.synced;
+                        finalStatus = result.status;
+                        retryAfterSeconds = result.retryAfterSeconds ?? null;
+                        finalMessage = result.message ?? null;
                         await this.refreshOutbox();
-                        continue;
+
+                        if (result.status === 'awaiting-catalog') {
+                            continue;
+                        }
+
+                        break;
                     }
-
-                    const result = await syncOfflineSales({
-                        ownerKey: this.ownerKey,
-                        url: this.syncUrl,
-                        csrfToken,
-                        onProgress: () => {
-                            this.syncMessage = `Syncing sale ${syncedCount + 1} of ${this.queueCount}.`;
-                        },
-                    });
-                    syncedCount += result.synced;
-                    finalStatus = result.status;
-                    retryAfterSeconds = result.retryAfterSeconds ?? null;
-                    await this.refreshOutbox();
-
-                    if (result.status === 'awaiting-catalog') {
-                        continue;
-                    }
-
-                    break;
-                }
-            } catch {
+                });
+            } catch (error) {
                 this.syncing = false;
                 this.syncState = 'transient';
-                this.syncMessage = 'Queued sales could not be read or synced. They remain on this device.';
+                this.syncMessage = error?.message ?? 'Queued sales could not be read or synced. They remain on this device.';
                 return;
             }
 
@@ -786,7 +996,7 @@ export default function posSystem(config = {}) {
                 transient: 'Sync paused. The queued sale remains safely stored on this device.',
                 'awaiting-catalog': 'Sale accepted. Reserved stock stays unavailable until the catalog refresh succeeds.',
             };
-            this.syncMessage = messages[finalStatus]
+            this.syncMessage = finalMessage ?? messages[finalStatus]
                 ?? 'Queued sales could not be synced.';
 
             if (finalStatus === 'transient' || finalStatus === 'awaiting-catalog') {
@@ -823,7 +1033,10 @@ export default function posSystem(config = {}) {
                 return;
             }
 
-            await this.syncQueue();
+            await this.syncQueue({
+                retryOperationId: ['review', 'blocked'].includes(operation.state)
+                    ? operation.client_operation_id : null,
+            });
         },
 
         canRetryOperation(operation) {
@@ -831,26 +1044,14 @@ export default function posSystem(config = {}) {
                 && (
                     (operation.state === 'pending' && Boolean(operation.last_error))
                     || operation.state === 'synced-awaiting-catalog'
+                    || operation.state === 'review'
+                    || operation.state === 'blocked'
                 );
         },
 
         async discardQueuedSale(operation) {
-            const confirmed = window.confirm(
-                `Remove offline sale ${this.shortReference(operation)}? `
-                + 'It will not be recorded in MAGJP and cannot be recovered.',
-            );
-
-            if (!confirmed) {
-                return;
-            }
-
-            try {
-                await removeOfflineSale(this.ownerKey, operation.client_operation_id);
-                await this.refreshOutbox();
-                this.syncMessage = 'The selected offline sale was removed from this device.';
-            } catch {
-                this.syncMessage = 'The queued sale could not be removed from this device.';
-            }
+            this.syncMessage = `Saved sale ${this.shortReference(operation)} must be retained until sync and stock refresh complete. Export its details for manager review.`;
+            return false;
         },
 
         productCartQuantity(productId) {
@@ -862,6 +1063,9 @@ export default function posSystem(config = {}) {
         },
 
         productAvailability(product) {
+            if (!product.tracksStock) {
+                return 'Service · stock not tracked';
+            }
             const available = this.availableStock(product);
 
             if (available < 1) {
@@ -934,12 +1138,12 @@ export default function posSystem(config = {}) {
                 : 1;
         },
 
-        clearCart() {
+        async clearCart() {
             if (this.cart.length === 0) {
                 return;
             }
 
-            if (window.confirm('Remove all items from the cart?')) {
+            if (await confirmDecision({ title: 'Clear this cart?', message: 'Remove the current items and cash amount? Saved sales on this device remain unchanged.' })) {
                 this.cart = [];
                 this.amountPaid = '';
                 this.clearClientError();
@@ -966,11 +1170,25 @@ export default function posSystem(config = {}) {
             });
         },
 
+        handleInvalidSubmission(event) {
+            this.submitting = false;
+            if (this.cart.some((item) => item.quantity > this.availableStock(item))) {
+                event.preventDefault();
+                this.failSubmission('Review the cart. A queued sale already reserves some of this stock. Your cart has been kept.', 'productSearch');
+            }
+        },
+
         async persistCashSale() {
+            const cashReceipt = {
+                total: this.formatMoney(this.totalCents),
+                paid: this.formatMoney(this.parsedAmountPaidCents),
+                change: this.formatMoney(this.changeCents),
+            };
             const clientOperationId = createOperationId();
             const operation = {
                 client_operation_id: clientOperationId,
                 payment_method: 'cash',
+                customer_name: this.customerName.trim(),
                 expected_tax_basis_points: this.taxBasisPoints,
                 discount_type: this.discountType,
                 amount_paid: centsToInput(this.parsedAmountPaidCents),
@@ -981,14 +1199,18 @@ export default function posSystem(config = {}) {
                     id: item.id,
                     quantity: item.quantity,
                     expected_unit_price: centsToInput(item.priceCents),
+                    expected_identity_version: item.identityVersion,
                 })),
             };
 
             let persisted = false;
 
             try {
-                await enqueueOfflineSale(this.ownerKey, operation);
+                await enqueueOfflineSale(this.ownerKey, operation, {
+                    lines: this.cart.map(({ id, name, sku, uom }) => ({ id, name, sku, uom })),
+                });
                 persisted = true;
+                this.lastCashReceipt = cashReceipt;
                 await this.refreshOutbox();
                 if (!this.storageReady) {
                     this.submitting = false;
@@ -999,19 +1221,21 @@ export default function posSystem(config = {}) {
                 this.cart = [];
                 this.discount = '';
                 this.discountType = 'amount';
+                this.customerName = '';
                 this.amountPaid = '';
                 this.queuedReference = clientOperationId;
                 this.clientError = '';
+                this.catalogCartNotice = '';
                 this.syncState = this.online ? 'online' : 'offline';
                 this.syncMessage = `Cash sale saved on this device. Reference ${clientOperationId}.`;
 
-                if (this.online && !this.offlineShell) {
+                if (this.online) {
                     await this.syncQueue();
                 }
 
                 this.submitting = false;
                 this.$nextTick(() => this.$refs.productSearch?.focus());
-            } catch {
+            } catch (error) {
                 if (persisted && !this.storageReady) {
                     this.submitting = false;
                     return;
@@ -1020,6 +1244,7 @@ export default function posSystem(config = {}) {
                     this.cart = [];
                     this.discount = '';
                     this.discountType = 'amount';
+                    this.customerName = '';
                     this.amountPaid = '';
                     this.queuedReference = clientOperationId;
                     this.submitting = false;
@@ -1029,9 +1254,12 @@ export default function posSystem(config = {}) {
                     return;
                 }
 
-                this.failSubmission(
-                    'This sale could not be saved on the device. Keep the cart open and try again.',
-                );
+                if (error?.name === 'OfflinePosCheckoutError') {
+                    await this.refreshLocalSnapshot().catch(() => {});
+                }
+                this.failSubmission(error?.name === 'OfflinePosCheckoutError'
+                    ? `${error.message} Your cart has been kept. Review it before trying again.`
+                    : 'This sale could not be saved on the device. Keep the cart open and try again.');
             }
         },
 
@@ -1076,10 +1304,10 @@ export default function posSystem(config = {}) {
                 return;
             }
 
-            if (!this.online && this.paymentMethod !== 'cash') {
+            if (this.paymentMethod !== 'cash') {
                 event.preventDefault();
                 this.failSubmission(
-                    'Offline sales must use Cash. Choose Cash to save this sale on the device.',
+                    'Only cash payments are supported. Choose Cash to complete the sale.',
                 );
                 return;
             }
@@ -1101,6 +1329,16 @@ export default function posSystem(config = {}) {
 
             if (this.paymentMethod === 'cash') {
                 event.preventDefault();
+                const snapshot = JSON.stringify([this.cart, this.discount, this.discountType, this.customerName, this.amountPaid]);
+                const accepted = await confirmDecision({
+                    title: this.online ? 'Record this cash sale?' : 'Save this offline cash sale?',
+                    message: `Customer: ${this.customerName.trim() || 'Walk-in'}\nTotal: ${this.formatMoney(this.totalCents)}\nCash received: ${this.formatMoney(this.parsedAmountPaidCents)}\nGive customer: ${this.formatMoney(this.changeCents)}\n\nConfirm only after receiving the cash.`,
+                });
+                if (!accepted) { this.submitting = false; return; }
+                if (snapshot !== JSON.stringify([this.cart, this.discount, this.discountType, this.customerName, this.amountPaid])) {
+                    this.failSubmission('The sale details changed. Review them before confirming again.');
+                    return;
+                }
                 await this.persistCashSale();
             }
         },

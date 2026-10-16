@@ -21,8 +21,10 @@ final readonly class OfflineSaleSyncResult
         return [
             'client_operation_id' => (string) $this->sale->client_operation_id,
             'sale_id' => (int) $this->sale->getKey(),
+            'order_reference' => $this->sale->order_reference,
             'replayed' => $this->replayed,
             'cashier_id' => (int) $this->sale->cashier_id,
+            'purchaser_name' => (string) $this->sale->purchaser_name,
             'payment_method' => (string) $this->sale->payment_method,
             'subtotal' => (string) $this->sale->subtotal,
             'discount_amount' => (string) $this->sale->discount_amount,
@@ -42,6 +44,7 @@ final readonly class OfflineSaleSyncResult
                     'quantity' => (int) $item->quantity,
                     'unit_price' => (string) $item->unit_price,
                     'line_total' => (string) $item->line_total,
+                    'warranty_days' => $item->warranty_days === null ? null : (int) $item->warranty_days,
                 ])
                 ->all(),
         ];

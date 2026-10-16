@@ -1,0 +1,113 @@
+<?php
+
+use App\Models\Product;
+use App\Models\Sale;
+use App\Models\SaleItem;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+function analyticsPageSale($admin, Product $product, int $quantity, CarbonImmutable $occurredAt, bool $legacy = false): void
+{
+    $sale = Sale::query()->create([
+        'cashier_id' => $admin->id,
+        'subtotal' => '10.00',
+        'discount_amount' => '0.00',
+        'vat_amount' => '0.00',
+        'total_amount' => '10.00',
+        'amount_paid' => '10.00',
+        'change_amount' => '0.00',
+        'payment_method' => 'cash',
+        'occurred_at' => $legacy ? null : $occurredAt,
+    ]);
+    if ($legacy) {
+        DB::connection('tenant')->table('sales')->where('id', $sale->id)
+            ->update(['created_at' => $occurredAt->utc()->format('Y-m-d H:i:s')]);
+    }
+    SaleItem::query()->create([
+        'sale_id' => $sale->id,
+        'product_id' => $product->id,
+        'name' => $product->name,
+        'uom' => 'piece',
+        'quantity' => $quantity,
+        'unit_price' => '10.00',
+        'line_total' => '10.00',
+    ]);
+}
+
+test('analytics classifies bounded active stock rows by recorded occurrence and keeps independent pages', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-10 04:00:00', 'UTC'));
+    config()->set('services.ml_forecasting_enabled', true);
+    $suffix = Str::lower(Str::random(8));
+    [$tenant, $admin] = provisionTestTenant('analytics_page_'.$suffix, 'analytics-page-'.$suffix.'.test');
+    initializeTestTenant($tenant);
+
+    $products = [];
+    for ($number = 1; $number <= 18; $number++) {
+        $products[] = Product::query()->create([
+            'sku' => sprintf('SYN-AN-%02d', $number),
+            'name' => sprintf('Synthetic analytics item %02d', $number),
+            'price' => '10.00',
+            'stock' => 5,
+            'tracks_stock' => true,
+            'is_active' => true,
+        ]);
+    }
+    $service = Product::query()->create([
+        'sku' => 'SYN-AN-SERVICE', 'name' => 'Synthetic analytics service', 'price' => '10.00',
+        'stock' => 0, 'tracks_stock' => false, 'is_active' => true,
+    ]);
+    $archived = Product::query()->create([
+        'sku' => 'SYN-AN-ARCHIVED', 'name' => 'Synthetic archived analytics item', 'price' => '10.00',
+        'stock' => 5, 'tracks_stock' => true, 'is_active' => false,
+    ]);
+    $inside = CarbonImmutable::parse('2026-10-09 03:00:00', 'UTC');
+    analyticsPageSale($admin, $products[0], 50, $inside);
+    analyticsPageSale($admin, $products[1], 2, $inside, true);
+    analyticsPageSale($admin, $products[2], 99, CarbonImmutable::parse('2026-09-09 15:59:59', 'UTC'));
+    analyticsPageSale($admin, $products[2], 99, CarbonImmutable::parse('2026-10-11 04:00:00', 'UTC'));
+    analyticsPageSale($admin, $service, 80, $inside);
+    analyticsPageSale($admin, $archived, 80, $inside);
+    tenancy()->end();
+
+    $baseUrl = 'http://'.$tenant->domains->first()->domain.'/analytics';
+    $response = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'?movement_per_page=10&stock_page=2&forecast_page=2')
+        ->assertOk();
+    $movement = $response->viewData('stockMovement');
+    $catalog = $response->viewData('forecastableProducts');
+    expect($response->viewData('stockCounts'))->toBe(['fast' => 1, 'slow' => 1, 'dead' => 16])
+        ->and($movement->perPage())->toBe(10)
+        ->and($movement->currentPage())->toBe(2)
+        ->and($movement->count())->toBe(8)
+        ->and($movement->total())->toBe(18)
+        ->and($catalog)->toBe([])
+        ->and($movement->url(1))->toContain('forecast_page=2')
+        ->and($movement->url(1))->toContain('#stock-movement');
+
+    $filtered = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'?movement=fast&movement_q=SYN-AN-01&product_q=SYN-AN-02')
+        ->assertOk();
+    expect($filtered->viewData('stockMovement')->total())->toBe(1)
+        ->and($filtered->viewData('stockMovement')->first()->velocity)->toBe(50)
+        ->and($filtered->viewData('stockMovement')->first()->fsi_class)->toBe('Fast Moving')
+        ->and($filtered->viewData('forecastableProducts'))->toBe([])
+        ->and($filtered->viewData('stockCounts'))->toBe(['fast' => 1, 'slow' => 1, 'dead' => 16]);
+
+    $slow = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'?movement=slow')->assertOk()->viewData('stockMovement');
+    expect($slow->total())->toBe(1)
+        ->and($slow->first()->velocity)->toBe(2)
+        ->and($slow->first()->fsi_class)->toBe('Slow Moving');
+
+    $dead = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'?movement=dead&movement_q=SYN-AN-03')->assertOk()->viewData('stockMovement');
+    expect($dead->total())->toBe(1)
+        ->and($dead->first()->velocity)->toBe(0)
+        ->and($dead->first()->fsi_class)->toBe('Dead Stock');
+});

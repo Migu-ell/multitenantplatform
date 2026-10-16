@@ -5,6 +5,8 @@ use App\Models\User;
 
 return [
 
+    'remember_minutes' => 30 * 24 * 60,
+
     /*
     |--------------------------------------------------------------------------
     | Authentication Defaults

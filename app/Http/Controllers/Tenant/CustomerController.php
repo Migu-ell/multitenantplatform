@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreCustomerRequest;
 use App\Http\Requests\Tenant\UpdateCustomerRequest;
 use App\Models\Customer;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class CustomerController extends Controller
@@ -13,13 +15,24 @@ class CustomerController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
     {
         Gate::authorize('viewAny', Customer::class);
-        $customers = Customer::latest()
-            ->paginate(15);
+        $request->validate(['sort' => ['nullable', 'in:newest,oldest,name_asc,name_desc'], 'q' => ['nullable', 'string', 'max:100']]);
+        $sort = $request->query('sort', 'newest');
+        $search = trim((string) $request->query('q', ''));
+        $query = Customer::query()->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'));
+        if (in_array($sort, ['name_asc', 'name_desc'], true)) {
+            $query->orderBy('name', $sort === 'name_asc' ? 'asc' : 'desc')->orderBy('id');
+        } else {
+            $query->orderBy('created_at', $sort === 'oldest' ? 'asc' : 'desc')->orderBy('id', $sort === 'oldest' ? 'asc' : 'desc');
+        }
+        $perPage = in_array($request->query('per_page'), ['10', '15', '25', '50'], true) ? (int) $request->query('per_page') : 15;
+        $customers = $query->paginate($perPage)->withQueryString();
 
-        return view('app.customers.index', compact('customers'));
+        $pageSummary = $buildPageSummary->forPage('customers');
+
+        return view('app.customers.index', compact('customers', 'sort', 'search', 'pageSummary'));
     }
 
     /**

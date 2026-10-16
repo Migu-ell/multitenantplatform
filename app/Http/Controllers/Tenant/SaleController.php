@@ -2,30 +2,61 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Actions\Sales\RecordSaleAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreSaleRequest;
 use App\Models\Product;
+use App\Models\RmaClaim;
 use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Support\Sales\ProductSaleIdentity;
 use App\Support\Sales\TenantSalesTax;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class SaleController extends Controller
 {
-    public function index()
+    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
     {
         Gate::authorize('viewAny', Sale::class);
         $salesQuery = Sale::with(['customer', 'items']);
+        $request->validate(['sort' => ['nullable', 'in:newest,oldest,name_asc,name_desc'], 'q' => ['nullable', 'string', 'max:100']]);
+        $sort = $request->query('sort', 'newest');
+        $search = trim((string) $request->query('q', ''));
+        $salesQuery->when($search !== '', fn ($query) => $query->where(function ($matches) use ($search): void {
+            $matches->where('purchaser_name', 'like', '%'.$search.'%')
+                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', '%'.$search.'%'));
+        }));
 
         if (auth()->user()->role === 'cashier') {
             $salesQuery->where('cashier_id', auth()->id());
         }
 
-        $sales = $salesQuery->latestOccurrence()->paginate(15);
+        $perPage = $request->query('per_page');
+        $perPage = in_array($perPage, ['10', '15', '25', '50'], true) ? (int) $perPage : 10;
 
-        return view('app.sales.index', compact('sales'));
+        $salesTotalAmount = (clone $salesQuery)->sum('total_amount');
+        $salesRefundAmount = RmaClaim::where('status', 'refunded')
+            ->whereIn('sale_item_id', SaleItem::select('id')->whereIn('sale_id', (clone $salesQuery)->select('sales.id')))
+            ->sum('refund_amount');
+        if (in_array($sort, ['name_asc', 'name_desc'], true)) {
+            $direction = $sort === 'name_asc' ? 'ASC' : 'DESC';
+            $salesQuery->orderByRaw(
+                "COALESCE(sales.purchaser_name, (SELECT customers.name FROM customers WHERE customers.id = sales.customer_id), 'Walk-in') ".$direction
+            )->latestOccurrence();
+        } elseif ($sort === 'oldest') {
+            $salesQuery->orderByRaw('COALESCE(sales.occurred_at, sales.created_at) ASC')->orderBy('sales.id');
+        } else {
+            $salesQuery->latestOccurrence();
+        }
+        $sales = $salesQuery->paginate($perPage)->withQueryString();
+
+        $pageSummary = $buildPageSummary->forPage('sales', $request->user());
+
+        return view('app.sales.index', compact('sales', 'salesTotalAmount', 'salesRefundAmount', 'sort', 'search', 'pageSummary'));
     }
 
     public function create(BuildOfflineOwnerKeyAction $buildOfflineOwnerKey, TenantSalesTax $tenantSalesTax)
@@ -35,7 +66,7 @@ class SaleController extends Controller
         $taxBasisPoints = $tenantSalesTax->currentBasisPoints();
         $products = Product::where('is_active', true)
             ->with('category')
-            ->get(['id', 'sku', 'name', 'price', 'stock', 'uom', 'category_id'])
+            ->get(['id', 'sku', 'name', 'price', 'stock', 'tracks_stock', 'warranty_days', 'uom', 'category_id'])
             ->map(function ($product) {
                 return [
                     'id' => $product->id,
@@ -43,7 +74,10 @@ class SaleController extends Controller
                     'name' => $product->name,
                     'price' => (float) $product->price,
                     'stock' => (int) $product->stock,
+                    'tracks_stock' => $product->tracks_stock,
+                    'warranty_days' => (int) $product->warranty_days,
                     'uom' => $product->uom,
+                    'identity_version' => ProductSaleIdentity::version($product),
                     'category_name' => $product->category?->name ?? 'Uncategorized',
                 ];
             });
@@ -55,7 +89,7 @@ class SaleController extends Controller
             ->limit(5)
             ->get();
 
-        $lowStockProducts = Product::whereColumn('stock', '<=', 'low_stock_threshold')
+        $lowStockProducts = Product::where('tracks_stock', true)->where('is_active', true)->whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
             ->limit(5)
             ->get();
@@ -73,10 +107,10 @@ class SaleController extends Controller
     public function store(StoreSaleRequest $request, RecordSaleAction $recordSale)
     {
         try {
-            $recordSale->execute($request->validated(), $request->user());
+            $sale = $recordSale->execute($request->validated(), $request->user());
 
             return redirect()->route('app.sales.index')
-                ->with('success', 'Sale recorded successfully.');
+                ->with('success', 'Order '.$sale->order_reference.' recorded successfully.');
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {

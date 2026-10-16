@@ -18,6 +18,8 @@ class ProfileUpdateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'challenge_id' => ['nullable', 'uuid'],
+            'code' => ['nullable', 'string', 'regex:/\A[0-9]{6}\z/'],
             'email' => [
                 'required',
                 'string',

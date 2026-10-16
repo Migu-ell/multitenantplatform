@@ -8,7 +8,7 @@
         'technician' => 'Technician',
     ];
     $roleLabel = $roleLabels[$user?->role] ?? 'User';
-    $workspaceLabel = $isAdmin ? 'Platform Console' : $roleLabel . ' Workspace';
+    $workspaceLabel = $isAdmin ? 'Platform Admin' : 'Shop';
 @endphp
 <header class="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 shadow-sm shadow-slate-200/50 text-slate-900 backdrop-blur">
     <div class="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
@@ -22,7 +22,7 @@
                 <span class="hidden h-1 w-1 rounded-full bg-slate-300 sm:block"></span>
                 <span class="hidden text-teal-700 sm:inline">{{ $roleLabel }}</span>
             </div>
-            <h2 class="mt-0.5 truncate text-lg font-semibold tracking-tight text-slate-950">{{ $isAdmin ? 'CESSNET Administration' : 'Computer Parts Control' }}</h2>
+            <h2 class="mt-0.5 truncate text-lg font-semibold tracking-tight text-slate-950">Multi Tenant Platform</h2>
         </div>
 
         <div class="hidden flex-1 md:block">
@@ -42,7 +42,7 @@
 
             <x-dropdown align="right" width="48">
                 <x-slot name="trigger">
-                    <button class="inline-flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
+                    <button type="button" aria-label="Open account menu" class="inline-flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
                         <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-950 text-cyan-300 ring-1 ring-slate-800">
                             <i class="fas fa-user text-sm"></i>
                         </span>

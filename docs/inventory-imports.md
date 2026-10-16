@@ -1,21 +1,59 @@
 # Inventory import plan
 
+## Required shop format
+
+From **Inventory → Import products**, download the product template. Keep its exact headings and add one product per row, removing the sample row. `sku`, `name`, and `price` are required; `category`, `opening_stock`, `low_stock_threshold`, and `uom` are optional. Optional columns may be blank or omitted; columns may be reordered. Cost and alternate-unit fields are excluded from this format. Upload CSV or XLSX with products on the first worksheet, review validation and counts, then explicitly confirm the duplicate-SKU strategy before any product changes. There is no column-mapping screen. Existing products keep their stock counts; opening stock is used only for newly created products.
+
+`price` is the customer selling price. `opening_stock` is the starting quantity in the base unit (`uom`) for a new product. The current POS uses this unit and price. The unused alternate-unit columns (`alt_uom`, `alt_factor`, `alt_price`) were removed at the user's request. Template updates preserve any existing stored cost and alternate-unit metadata; no database fields were removed.
+
 MAGJP uses a guided, tenant-scoped inventory import instead of attempting to execute arbitrary database exports. Multi-tenancy isolates shop data; it does not make unrelated source schemas compatible.
 
 ## Supported onboarding paths
 
 - Shops without a previous system can enter products manually or complete the MAGJP CSV template.
-- Spreadsheet-based shops can upload UTF-8 CSV or non-macro XLSX files, choose a worksheet, and map their headings to MAGJP fields.
-- The pilot CESSNET shop can upload the verified legacy SQLite SQL/TXT export. Its fixed adapter reads only categories, products, and opening stock.
+- Spreadsheet-based shops must transfer their products into the template's fixed headings, then upload UTF-8 CSV or non-macro XLSX.
+- SQL/TXT exports and custom column mappings are no longer accepted by the customer upload workflow.
 - A database backup from any other vendor requires a separately verified adapter or an assisted migration. MAGJP never executes uploaded SQL.
 
 Historical customers, sales, payments, repairs, users, and audit activity are not part of the inventory-import workflow. They require separate source-specific migration plans because their relationships and business rules differ.
+
+October 10: the user chose product-only template onboarding for the pilot.
+**Import history** was removed from the sidebar and its routes are disabled
+by default. The [historical import implementation](historical-imports.md) and
+internal legacy adapters remain for a separately reviewed assisted migration.
+Product imports cannot backfill sales demand; forecasting must use sufficient
+new recorded sales unless a historical migration is later agreed.
+
+### Historical SQL upload compatibility gap
+
+October 6 user clarification: the earlier website Import button accepted the
+client's SQL export and supported a working historical-sales forecast. Git
+history confirms that `601cea7` (May 10, 2026) called category, product, user and
+sales imports; its `importSales` method parsed `sales` and `sales_items` into
+Sale/SaleItem records. That parser was source-specific and skipped unmatched
+or void sales, rather than importing arbitrary SQL. No repair-import handler
+was found in that controller.
+
+`ae29f12` (July 15, 2026, database-per-tenant foundation) replaced that handler
+with a categories/products/opening-stock action. The later CSV/XLSX guided
+wizard retained the narrower inventory scope. The commit history establishes
+this loss of sales-import behavior but does not state why it was removed.
+Do not describe historical SQL uploads as never having imported sales.
+
+At the time of the investigation, formats remained CSV/XLSX with inventory field mapping, plus the
+fixed CESSNET SQL/TXT adapter. "Universal" must not imply a generic database
+or historical-sales importer. Supporting the user's intended SQL upload →
+mapped historical sales → forecast workflow was a compatibility task;
+it was not implemented or tested by that investigation. The October 7
+implementation above restores the bounded workflow separately.
+Preserve current tenant isolation, record relationships, source timestamps,
+stock reconciliation and credential handling when defining that task.
 
 ## Workflow
 
 1. A shop administrator uploads a supported file to generated private storage.
 2. MAGJP verifies the extension, MIME type, signature, size, encoding, archive structure, and tenant context.
-3. CSV/XLSX sources show a server-validated column-mapping step. CESSNET uses a read-only fixed mapping.
+3. CSV/XLSX sources must use the template's exact canonical headings. Renamed, unknown, duplicated or blank headings are rejected; cost is not an accepted column. XLSX uses the first worksheet.
 4. MAGJP parses the source into canonical staged data and produces counts and safe row-level errors without writing products.
 5. The administrator reviews source rows, valid rows, existing SKUs, and new products.
 6. The administrator chooses how existing SKUs behave: fail (default), skip, or update catalog details.

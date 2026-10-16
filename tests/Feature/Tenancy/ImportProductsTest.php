@@ -38,7 +38,7 @@ test('legacy v1 imports exact product inventory fields and ignores unrelated tab
         ->and(Sale::query()->count())->toBe(0);
 });
 
-test('import screen truthfully describes supported and ignored records', function (): void {
+test('import screen describes the fixed product template and review step', function (): void {
     [$tenant, $admin] = provisionTestTenant(importTenantId(), importDomain());
     tenancy()->end();
 
@@ -46,8 +46,12 @@ test('import screen truthfully describes supported and ignored records', functio
         ->withSession(['tenant_context_id' => $tenant->id])
         ->get('http://'.$tenant->domains->first()->domain.'/import')
         ->assertOk()
-        ->assertSeeText('Only category and product records are copied.')
-        ->assertSeeText('Users, customers, sales, repairs, quotations, packages, returns, activity logs');
+        ->assertSeeText('Download product template')
+        ->assertSeeText('Product template columns')
+        ->assertSeeText('Upload and review')
+        ->assertSeeText('Opening stock applies only to new products.')
+        ->assertDontSeeText('SQL export')
+        ->assertDontSeeText('Source column mapping');
 });
 
 function legacyImportFixture(): string

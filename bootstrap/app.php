@@ -4,6 +4,7 @@ use App\Http\Controllers\Operations\ReadinessController;
 use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EnsureTenantDomainIsEligible;
 use App\Http\Middleware\EnsureTenantUser;
+use App\Http\Middleware\RequireTermsAcceptance;
 use App\Http\Middleware\TrustConfiguredHosts;
 use App\Http\Middleware\TrustConfiguredProxies;
 use Illuminate\Foundation\Application;
@@ -41,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => CheckRole::class,
             'tenant.available' => EnsureTenantDomainIsEligible::class,
             'tenant.user' => EnsureTenantUser::class,
+            'terms.accepted' => RequireTermsAcceptance::class,
         ]);
 
         $middleware->redirectGuestsTo(fn (Request $request) => in_array($request->getHost(), config('tenancy.central_domains', []), true)
@@ -58,5 +60,5 @@ return Application::configure(basePath: dirname(__DIR__))
         });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash('admin_password');
+        $exceptions->dontFlash(['admin_password', 'code']);
     })->create();

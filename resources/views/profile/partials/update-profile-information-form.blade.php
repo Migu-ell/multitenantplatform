@@ -1,17 +1,24 @@
-<section>
+<section x-data="{ proposedEmail: @js(old('new_email', old('email', session('profile_new_email', $user->email)))) }">
     <header>
         <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">
             {{ __('Profile Information') }}
         </h2>
 
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
-            {{ __("Update your account's profile information and email address.") }}
+            {{ __("Update your name and email address.") }}
         </p>
     </header>
 
     <form id="send-verification" method="post" action="{{ route('verification.send') }}">
         @csrf
     </form>
+
+    @if ($user->role === 'shop_admin')
+        <form id="request-email-code" method="post" action="{{ route('profile.email.code') }}">
+            @csrf
+            <input type="hidden" name="new_email" :value="proposedEmail">
+        </form>
+    @endif
 
     <form method="post" action="{{ route('profile.update') }}" class="mt-6 space-y-6">
         @csrf
@@ -25,7 +32,7 @@
 
         <div>
             <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" name="email" type="email" class="mt-1 block w-full" :value="old('email', $user->email)" required autocomplete="username" />
+            <x-text-input id="email" name="email" type="email" class="mt-1 block w-full" :value="old('new_email', old('email', session('profile_new_email', $user->email)))" x-model="proposedEmail" required autocomplete="username" />
             <x-input-error class="mt-2" :messages="$errors->get('email')" />
 
             @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())
@@ -34,7 +41,7 @@
                         {{ __('Your email address is unverified.') }}
 
                         <button form="send-verification" class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800">
-                            {{ __('Click here to re-send the verification email.') }}
+                            {{ __('Resend verification email') }}
                         </button>
                     </p>
 
@@ -46,6 +53,20 @@
                 </div>
             @endif
         </div>
+
+        @if ($user->role === 'shop_admin')
+            <div x-show="proposedEmail !== @js($user->email)" x-cloak class="space-y-3">
+                <p class="text-sm text-slate-600">Changing the email used for password codes requires a code sent to your current address.</p>
+                <button type="submit" form="request-email-code" class="text-sm font-semibold text-teal-700 underline">Send email-change code</button>
+                @if (session('status') === 'email-code-sent')
+                    <p role="status" class="text-sm text-emerald-700">A six-digit code was sent to your current email.</p>
+                @endif
+                <input type="hidden" name="challenge_id" value="{{ session('profile_email_challenge') }}">
+                <label for="email-change-code" class="block text-sm font-medium text-slate-800">Email-change code</label>
+                <x-text-input id="email-change-code" name="code" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" class="block w-full" />
+                <x-input-error :messages="$errors->get('code')" class="mt-2" />
+            </div>
+        @endif
 
         <div class="flex items-center gap-4">
             <x-primary-button>{{ __('Save') }}</x-primary-button>

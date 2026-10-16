@@ -42,7 +42,7 @@ test('a prepared canonical batch commits once with attributed opening stock and 
         ->and(hash_file('sha256', Storage::disk('local')->path($batch->staged_path)))
         ->toBe($batch->staged_sha256);
 
-    $result = app(ConfirmInventoryImportAction::class)->execute((string) $batch->id);
+    $result = app(ConfirmInventoryImportAction::class)->execute((string) $batch->id, $admin);
     $completed = $result['batch'];
 
     expect($result['queued'])->toBeFalse()
@@ -95,7 +95,7 @@ test('duplicate strategies fail skip or update without ever changing existing st
     ]);
 
     $failed = inventoryWorkflowPrepare($admin, $csv, InventoryImportDuplicateStrategy::Fail);
-    expect(fn () => app(CommitInventoryImportAction::class)->execute((string) $failed->id))
+    expect(fn () => app(ConfirmInventoryImportAction::class)->execute((string) $failed->id, $admin))
         ->toThrow(InventoryImportWorkflowException::class, 'One or more SKUs already exist');
     expect($failed->fresh()->status)->toBe(InventoryImportBatchStatus::Failed)
         ->and($existing->fresh()->name)->toBe('Original')
@@ -103,14 +103,14 @@ test('duplicate strategies fail skip or update without ever changing existing st
         ->and(StockLog::query()->count())->toBe(0);
 
     $skipped = inventoryWorkflowPrepare($admin, $csv, InventoryImportDuplicateStrategy::Skip);
-    app(CommitInventoryImportAction::class)->execute((string) $skipped->id);
+    app(ConfirmInventoryImportAction::class)->execute((string) $skipped->id, $admin);
     expect($skipped->fresh()->skipped_rows)->toBe(1)
         ->and($existing->fresh()->name)->toBe('Original')
         ->and($existing->fresh()->stock)->toBe(27)
         ->and(StockLog::query()->count())->toBe(0);
 
     $updated = inventoryWorkflowPrepare($admin, $csv, InventoryImportDuplicateStrategy::Update);
-    app(CommitInventoryImportAction::class)->execute((string) $updated->id);
+    app(ConfirmInventoryImportAction::class)->execute((string) $updated->id, $admin);
     expect($updated->fresh()->updated_rows)->toBe(1)
         ->and($existing->fresh()->name)->toBe('Replacement')
         ->and($existing->fresh()->price)->toBe('99.00')
@@ -128,7 +128,7 @@ test('tampered staged data fails closed without partial catalog writes', functio
     ]));
     file_put_contents(Storage::disk('local')->path($batch->staged_path), '{}');
 
-    expect(fn () => app(CommitInventoryImportAction::class)->execute((string) $batch->id))
+    expect(fn () => app(ConfirmInventoryImportAction::class)->execute((string) $batch->id, $admin))
         ->toThrow(InventoryImportWorkflowException::class, 'integrity check');
     expect($batch->fresh()->status)->toBe(InventoryImportBatchStatus::Failed)
         ->and($batch->fresh()->safe_failure_code)->toBe('staged_hash_mismatch')
@@ -194,18 +194,19 @@ test('large confirmation queues one encrypted unique UUID-only tenant job', func
         ['QUEUE-1', 'Queued one', '10.00', 'Queue', '5.00', '1'],
         ['QUEUE-2', 'Queued two', '10.00', 'Queue', '5.00', '1'],
     ]));
-    $result = app(ConfirmInventoryImportAction::class)->execute((string) $batch->id);
+    $result = app(ConfirmInventoryImportAction::class)->execute((string) $batch->id, $admin);
 
     expect($result['queued'])->toBeTrue()
         ->and($result['batch']->status)->toBe(InventoryImportBatchStatus::Ready)
         ->and(is_a(CommitInventoryImport::class, ShouldBeEncrypted::class, true))->toBeTrue()
         ->and(is_a(CommitInventoryImport::class, ShouldBeUnique::class, true))->toBeTrue();
     Queue::assertPushed(CommitInventoryImport::class, fn (CommitInventoryImport $job): bool => $job->batchId === $batch->id
+        && $job->tenantId === $tenant->getTenantKey()
         && $job->attemptToken === $result['batch']->confirmation_token
         && $job->dispatchToken === $result['batch']->dispatch_token
         && $job->attemptVersion === $result['batch']->attempt_version
         && $job->duplicateStrategy === $result['batch']->duplicate_strategy->value
-        && $job->uniqueId() === $batch->id.':'.$result['batch']->dispatch_token
+        && $job->uniqueId() === $tenant->getTenantKey().':'.$batch->id.':'.$result['batch']->dispatch_token
         && $job->connection === 'redis'
         && $job->queue === 'tenant'
     );
@@ -232,6 +233,7 @@ test('repeated outbox dispatchers preserve one active delivery token during its 
     ]));
     app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Fail,
         (int) $batch->version,
         (string) Str::uuid(),
@@ -259,6 +261,7 @@ test('confirmation locks the selected strategy against stale tabs', function ():
 
     app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Update,
         $version,
         (string) Str::uuid(),
@@ -266,6 +269,7 @@ test('confirmation locks the selected strategy against stale tabs', function ():
 
     expect(fn () => app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Skip,
         $version,
         (string) Str::uuid(),
@@ -285,15 +289,12 @@ test('failed queue dispatch preserves its immutable claim for scheduled replay',
         ['DISPATCH-1', 'Dispatch one', '10.00', 'Queue', '5.00', '1'],
         ['DISPATCH-2', 'Dispatch two', '11.00', 'Queue', '6.00', '1'],
     ]));
-    $originalConnection = config('imports.inventory.queue.connection');
-    config()->set('queue.connections.broken-import-test', [
-        'driver' => 'unsupported',
-        'retry_after' => 100,
-    ]);
-    config()->set('imports.inventory.queue.connection', 'broken-import-test');
+    Queue::partialMock()->shouldReceive('connection')->once()
+        ->andThrow(new RuntimeException('Synthetic queue connection failure.'));
 
     $result = app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Fail,
         (int) $batch->version,
         (string) Str::uuid(),
@@ -307,7 +308,6 @@ test('failed queue dispatch preserves its immutable claim for scheduled replay',
         ->and($claimed->dispatch_token)->not->toBeNull()
         ->and($claimed->dispatch_state)->toBe('dispatching');
 
-    config()->set('imports.inventory.queue.connection', $originalConnection);
     Queue::fake();
     $claimed->forceFill(['dispatch_lease_expires_at' => now()->subSecond()])->save();
     tenancy()->end();
@@ -335,6 +335,7 @@ test('the scheduler safely repeats an ambiguous queue handoff with the same clai
     ]));
     app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Update,
         (int) $batch->version,
         (string) Str::uuid(),
@@ -382,6 +383,7 @@ test('a stale queue failure callback cannot overwrite a newer claim or completed
     ]));
     app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Update,
         (int) $batch->version,
         (string) Str::uuid(),
@@ -423,6 +425,7 @@ test('the current queue failure callback terminalizes its exact attempt once', f
     ]));
     app(ConfirmInventoryImportAction::class)->execute(
         (string) $batch->id,
+        $admin,
         InventoryImportDuplicateStrategy::Fail,
         (int) $batch->version,
         (string) Str::uuid(),
@@ -530,7 +533,7 @@ test('the catalog identity migration resumes after a partial MySQL DDL applicati
     }
 });
 
-test('two independent confirmations serialize and commit one inventory result', function (): void {
+test('two concurrent deliveries of one confirmation commit one inventory result', function (): void {
     [$tenant, $admin] = provisionTestTenant(inventoryWorkflowTenantId('race'), inventoryWorkflowDomain('race'));
 
     if (DB::connection('central')->getPdo()->inTransaction()) {
@@ -547,6 +550,7 @@ test('two independent confirmations serialize and commit one inventory result', 
     mkdir($directory, 0777, true);
     $gate = $directory.'/go';
     $worker = base_path('tests/Support/ConcurrentInventoryImportWorker.php');
+    $confirmationToken = (string) Str::uuid();
     $processes = [];
 
     try {
@@ -561,6 +565,7 @@ test('two independent confirmations serialize and commit one inventory result', 
                 $ready,
                 $gate,
                 $result,
+                $confirmationToken,
             ], base_path(), [
                 'APP_ENV' => 'testing',
                 'APP_KEY' => (string) config('app.key'),
@@ -595,7 +600,7 @@ test('two independent confirmations serialize and commit one inventory result', 
             flags: JSON_THROW_ON_ERROR,
         ));
 
-        expect($results->where('status', 'success'))->toHaveCount(2)
+        expect($results->where('status', 'success'), $results->toJson())->toHaveCount(2)
             ->and($results->where('batch_status', 'completed'))->toHaveCount(2);
 
         initializeTestTenant($tenant);

@@ -1,10 +1,10 @@
 @php
     $isReady = $import['status'] === 'ready';
     $isRunning = in_array($import['status'], ['validating', 'importing'], true) || $import['queued'];
-    $step = $import['terminal'] ? 4 : 3;
+    $step = $import['terminal'] ? 3 : 2;
 @endphp
 
-<x-layouts.app title="Inventory import {{ $import['status_label'] }}">
+<x-layouts.app title="Product import {{ $import['status_label'] }}">
     <div
         class="page-shell import-workspace"
         x-data="inventoryImportStatus"
@@ -16,10 +16,10 @@
             <div>
                 <a href="{{ route('app.products.import.form') }}" class="btn-ghost -ml-3 mb-3">
                     <x-lucide name="arrow-right" class="h-4 w-4 rotate-180" />
-                    Import history
+                    Back to product imports
                 </a>
-                <h1 class="page-heading">Inventory import</h1>
-                <p class="page-subheading">Review the validated counts and the result for this shop.</p>
+                <h1 class="page-heading">Product import</h1>
+                <p class="page-subheading">Check the counts and see what happened to this import.</p>
             </div>
             <span class="status-badge status-{{ $import['status'] }}" x-text="statusLabel">
                 {{ $import['status_label'] }}
@@ -45,12 +45,12 @@
                         @if ($isReady && ! $import['queued'])
                             Ready for confirmation
                         @elseif ($isRunning)
-                            Import processing
+                            Import in progress
                         @else
                             {{ $import['status_label'] }} result
                         @endif
                     </h2>
-                    <p class="section-description">{{ $import['adapter_label'] }} · batch reference {{ str($import['id'])->substr(0, 8) }}</p>
+                    <p class="section-description">{{ $import['adapter_label'] }} · import {{ str($import['id'])->substr(0, 8) }}</p>
                 </div>
             </div>
 
@@ -58,8 +58,8 @@
                 <div class="import-processing" role="status">
                     <x-lucide name="refresh-cw" class="h-5 w-5 animate-spin motion-reduce:animate-none" />
                     <div>
-                        <p class="font-semibold text-ink">{{ $import['queued'] ? 'Waiting for the import worker' : 'Processing validated inventory' }}</p>
-                        <p class="text-app-body-sm text-ink-muted">You can leave this page. No duplicate request is needed.</p>
+                        <p class="font-semibold text-ink">{{ $import['queued'] ? 'Waiting to import' : 'Adding and updating products' }}</p>
+                        <p class="text-app-body-sm text-ink-muted">You can leave this page and check the result later. Please do not submit the import again.</p>
                     </div>
                     <button type="button" class="btn-secondary ml-auto" x-on:click="refresh" x-bind:disabled="loading">
                         Refresh status
@@ -71,7 +71,7 @@
                     x-text="freshnessLabel()"
                     aria-live="polite"
                 >
-                    Auto-refresh on.
+                    Checking for updates…
                 </p>
             @endif
 
@@ -86,21 +86,21 @@
 
             @if ($import['failure_message'])
                 <div class="alert alert-danger mt-6" role="alert">
-                    <p class="font-semibold">Import stopped safely</p>
+                    <p class="font-semibold">Import stopped</p>
                     <p class="mt-1">{{ $import['failure_message'] }}</p>
                 </div>
             @endif
 
-            @if ($import['status'] === 'uploaded' && $import['retry_url'])
+            @if ($import['status'] === 'uploaded')
                 <div class="import-actions">
-                    <a href="{{ $import['retry_url'] }}" class="btn-primary">Review mapping and retry</a>
+                    <a href="{{ route('app.products.import.form') }}" class="btn-primary">Upload the product template again</a>
                 </div>
             @endif
 
             @if ($import['errors'] !== [])
                 <section class="import-error-report" aria-labelledby="row-errors-heading">
                     <h3 id="row-errors-heading" class="text-app-title">Rows to correct</h3>
-                    <p class="mt-1 text-app-body-sm text-ink-muted">No cell contents are included in this report.</p>
+                    <p class="mt-1 text-app-body-sm text-ink-muted">Correct these rows in your file and upload it again. File contents are hidden here.</p>
                     <div class="mt-4 overflow-x-auto">
                         <table class="min-w-full text-left text-app-body-sm">
                             <thead><tr><th>Source row</th><th>Field</th><th>Issue</th></tr></thead>
@@ -122,7 +122,7 @@
 
                     <fieldset>
                         <legend class="form-label">When an SKU already exists</legend>
-                        <p class="form-help">Fail is the safe default. Updating changes catalog details only—existing stock is never overwritten.</p>
+                        <p class="form-help">The default stops the import if a SKU already exists. Updating an existing product never changes its stock.</p>
                         <div class="import-strategy-list">
                             @foreach ([
                                 'fail' => ['Stop the import', 'Write nothing when any existing SKU is found.'],
@@ -140,13 +140,13 @@
 
                     <label class="import-confirmation">
                         <input type="checkbox" name="confirm_import" value="1" required @checked(old('confirm_import'))>
-                        <span>I reviewed the counts and understand that the import has no one-click undo.</span>
+                        <span>I reviewed the counts and understand that I cannot undo this import with one click.</span>
                     </label>
                     @error('confirm_import')<p class="form-error" role="alert">{{ $message }}</p>@enderror
 
                     <div class="import-actions">
                         <a href="{{ route('app.products.import.form') }}" class="btn-secondary">Cancel</a>
-                        <button type="submit" class="btn-primary">Confirm inventory import</button>
+                        <button type="submit" class="btn-primary">Confirm product import</button>
                     </div>
                 </form>
             @elseif ($import['terminal'])

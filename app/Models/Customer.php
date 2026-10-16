@@ -5,7 +5,7 @@ namespace App\Models;
 class Customer extends TenantModel
 {
     protected $fillable = [
-        'name', 'contact_number', 'email',
+        'name', 'contact_number', 'email', 'address',
     ];
 
     public function sales()

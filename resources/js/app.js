@@ -3,8 +3,11 @@ import './bootstrap';
 import focus from '@alpinejs/focus';
 import Alpine from 'alpinejs';
 import './analytics-forecast';
+import { installDecisionConfirmations } from './decision-confirmation';
 import inventoryImportStatus from './inventory-import-status';
+import productInventorySearch from './product-inventory-search';
 import posSystem from './pos-system';
+import quotationBuilder from './quotation-builder';
 import provisioningPoller from './provisioning-poller';
 import shopDashboardPoller from './shop-dashboard-poller';
 import {
@@ -16,11 +19,14 @@ window.Alpine = Alpine;
 
 Alpine.plugin(focus);
 Alpine.data('posSystem', posSystem);
+Alpine.data('quotationBuilder', quotationBuilder);
 Alpine.data('provisioningPoller', provisioningPoller);
 Alpine.data('shopDashboardPoller', shopDashboardPoller);
 Alpine.data('inventoryImportStatus', inventoryImportStatus);
+Alpine.data('productInventorySearch', productInventorySearch);
 
 installOfflineLogoutGuard();
+installDecisionConfirmations();
 registerTenantPwa();
 
 window.MAGJP = window.MAGJP || {};

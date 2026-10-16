@@ -8,6 +8,7 @@ use App\Enums\InventoryImportBatchStatus;
 use App\Exceptions\Imports\InventoryImportWorkflowException;
 use App\Jobs\CommitInventoryImport;
 use App\Models\InventoryImportBatch;
+use App\Support\Imports\InventoryImportQueueConfiguration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -20,6 +21,8 @@ final class DispatchInventoryImportAction
         if (! tenancy()->initialized || tenant() === null || ! Str::isUuid($batchId)) {
             throw InventoryImportWorkflowException::for('batch_not_found');
         }
+
+        InventoryImportQueueConfiguration::assertValid();
 
         $claim = DB::connection('tenant')->transaction(function () use ($batchId): ?array {
             $batch = InventoryImportBatch::query()->whereKey($batchId)->lockForUpdate()->first();
@@ -68,6 +71,7 @@ final class DispatchInventoryImportAction
 
         try {
             dispatch(new CommitInventoryImport(
+                (string) tenant()->getTenantKey(),
                 $batchId,
                 $claim['attempt_token'],
                 $claim['dispatch_token'],

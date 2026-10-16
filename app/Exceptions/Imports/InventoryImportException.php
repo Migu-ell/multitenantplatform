@@ -27,6 +27,7 @@ final class InventoryImportException extends RuntimeException
         'worksheet_required' => 'The selected worksheet does not exist.',
         'worksheet_limit' => 'The workbook contains too many worksheets.',
         'mapping_invalid' => 'The requested column mapping is invalid.',
+        'invalid_template_headers' => 'Use the shop product template headings exactly. SKU, name, and price are required; extra headings, including cost, are not supported.',
         'no_records' => 'The file contains no supported inventory records.',
         'malformed_record' => 'An inventory record is malformed or unsupported.',
     ];

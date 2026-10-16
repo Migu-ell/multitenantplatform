@@ -1,0 +1,2 @@
+source_system,source_sale_id,source_line_id,sold_at,sku,product_name,quantity,uom,unit_price,line_total,sale_total,currency
+old-pos,S-1001,L-1001-1,2026-02-01T10:30:00+08:00,RAM-001,Synthetic RAM,2,piece,1100.00,2200.00,2200.00,PHP

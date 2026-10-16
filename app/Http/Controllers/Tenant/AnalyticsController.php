@@ -3,189 +3,187 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildShopAdminDashboardSnapshot;
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
+use App\Jobs\PrepareForecastBatch;
 use App\Models\Product;
+use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Services\Forecasting\ForecastCache;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AnalyticsController extends Controller
 {
-    private string $mlServiceUrl;
-
-    public function __construct()
+    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
     {
-        $this->mlServiceUrl = config('services.ml_service_url', 'http://localhost:8001');
-    }
-
-    public function index()
-    {
-        $tenantId = tenant('id');
-        $forecastEnabled = (bool) config('services.ml_forecasting_enabled', true);
-
-        $forecastableProducts = [];
-        try {
-            if ($forecastEnabled) {
-                $response = Http::timeout(10)
-                    ->get("{$this->mlServiceUrl}/products/{$tenantId}");
-
-                if ($response->successful()) {
-                    $forecastableProducts = $response->json() ?? [];
-                    if (! is_array($forecastableProducts)) {
-                        $forecastableProducts = [];
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            Log::warning('ML products fetch failed.', ['exception' => $e::class]);
-        }
-
-        $forecastableProducts = $this->hydrateForecastableProducts($tenantId, $forecastableProducts);
-        $hardwareForecastableProducts = array_values(array_filter(
-            $forecastableProducts,
-            fn ($product) => ! empty($product['is_hardware'])
-        ));
-
-        $fsiData = $this->getFSIData($tenantId);
-
-        return view('tenant.analytics.index', compact(
-            'forecastableProducts',
-            'hardwareForecastableProducts',
-            'fsiData',
-            'forecastEnabled',
-            'tenantId'
-        ));
-    }
-
-    public function forecast(Request $request)
-    {
-        if (! config('services.ml_forecasting_enabled', true)) {
-            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
-        }
-
-        $validated = $request->validate([
-            'product_id' => 'required',
+        $request->validate([
+            'product_q' => ['nullable', 'string', 'max:100'],
+            'movement_q' => ['nullable', 'string', 'max:100'],
+            'movement' => ['nullable', 'string', Rule::in(['all', 'fast', 'slow', 'dead'])],
         ]);
 
         $tenantId = tenant('id');
-        $productId = $validated['product_id'];
+        $forecastEnabled = config('services.ml_forecasting_enabled', false) === true;
+        $productSearch = '';
+        $forecastableProducts = [];
+        $hardwareForecastableProducts = [];
+        $movementClass = (string) $request->query('movement', 'all');
+        $movementSearch = trim((string) $request->query('movement_q', ''));
+        $requestedPerPage = (string) $request->query('movement_per_page', '15');
+        $movementPerPage = in_array($requestedPerPage, ['10', '15', '25', '50'], true) ? (int) $requestedPerPage : 15;
+        [$stockMovement, $stockCounts] = $this->stockMovement($movementClass, $movementSearch, $movementPerPage);
 
+        $pageSummary = $buildPageSummary->forPage('analytics');
+
+        return view('tenant.analytics.index', compact(
+            'forecastableProducts', 'hardwareForecastableProducts', 'forecastEnabled', 'tenantId',
+            'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage', 'pageSummary',
+        ));
+    }
+
+    public function forecast(Request $request, ForecastCache $cache)
+    {
+        if (config('services.ml_forecasting_enabled', false) !== true) {
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
+        }
+        abort_unless($request->user()?->role === 'shop_admin', 403);
+        abort_unless($request->isMethod('post'), 405);
         try {
-            $response = Http::timeout(120)
-                ->get("{$this->mlServiceUrl}/forecast/{$tenantId}/{$productId}");
+            $store = $cache->store();
+            $tenantId = (string) tenant('id');
+            $targetDate = CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString();
+            $revision = $cache->revision($tenantId);
+            $batchId = $cache->batchId($tenantId, $targetDate, $revision);
+            $key = $cache->batchKey($batchId);
+            $state = [
+                'status' => 'pending', 'tenant_id' => $tenantId, 'revision' => $revision,
+                'batch_id' => $batchId, 'status_url' => route('app.analytics.forecast.status', $batchId),
+                'target_date' => $targetDate, 'history_end' => null, 'generated_at' => null,
+                'progress' => ['total' => 0, 'completed' => 0, 'unavailable' => 0], 'products' => [],
+            ];
+            $state = $store->lock('batch-submit:'.$batchId, 10)->block(5, function () use ($store, $key, $state, $tenantId, $batchId, $revision, $targetDate): array {
+                $existing = $store->get($key);
+                if (($existing['status'] ?? null) === 'unavailable') {
+                    $store->forget($key);
+                    $existing = null;
+                }
+                if ($existing !== null) {
+                    return $existing;
+                }
+                if ($store->add($key, $state, 3600)) {
+                    try {
+                        PrepareForecastBatch::dispatch($tenantId, $batchId, $revision, $targetDate);
+                    } catch (\Throwable $exception) {
+                        $store->forget($key);
+                        throw $exception;
+                    }
+                }
 
-            if ($response->failed()) {
-                return response()->json(['error' => 'Forecast failed'], 500);
-            }
+                return $store->get($key) ?? $state;
+            });
 
-            return response()->json($response->json());
-        } catch (\Throwable $e) {
-            Log::warning('ML forecast failed.', ['exception' => $e::class]);
+            return $this->batchResponse($state);
+        } catch (\Throwable $exception) {
+            Log::warning('Forecast dispatch unavailable.', ['exception' => $exception::class]);
 
-            return response()->json(['error' => 'Forecast failed'], 500);
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
         }
     }
 
-    private function getFSIData(string $tenantId): array
+    public function forecastStatus(string $batchId, ForecastCache $cache)
     {
-        $startDate = CarbonImmutable::now(BuildShopAdminDashboardSnapshot::TIME_ZONE)
+        if (config('services.ml_forecasting_enabled', false) !== true) {
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
+        }
+        abort_unless(preg_match('/^[a-f0-9]{64}$/', $batchId) === 1, 404);
+        try {
+            $state = $cache->store()->get($cache->batchKey($batchId));
+            abort_unless(is_array($state) && ($state['tenant_id'] ?? null) === (string) tenant('id')
+                && ($state['revision'] ?? null) === $cache->revision((string) tenant('id'))
+                && ($state['target_date'] ?? null) === CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString(), 404);
+
+            return $this->batchResponse($state);
+        } catch (HttpException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            Log::warning('Forecast status unavailable.', ['exception' => $exception::class]);
+
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
+        }
+    }
+
+    private function batchResponse(?array $state)
+    {
+        if ($state === null) {
+            return response()->json(['error' => 'Forecasting is currently unavailable.'], 503);
+        }
+        $status = $state['status'] ?? 'unavailable';
+        unset($state['tenant_id'], $state['revision']);
+
+        return response()->json($state, $status === 'complete' ? 200 : ($status === 'pending' ? 202 : 503))
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    private function stockMovement(string $movementClass, string $movementSearch, int $perPage): array
+    {
+        $now = CarbonImmutable::now('UTC');
+        $startDate = $now->setTimezone(BuildShopAdminDashboardSnapshot::TIME_ZONE)
             ->subDays(30)->startOfDay()->utc();
+        $salesInPeriod = Sale::query()->select('sales.id')->occurredBetween($startDate, $now);
+        $soldByProduct = SaleItem::query()
+            ->selectRaw('sale_items.product_id, SUM(sale_items.quantity) as units_sold')
+            ->whereNotNull('sale_items.product_id')
+            ->whereIn('sale_items.sale_id', $salesInPeriod)
+            ->groupBy('sale_items.product_id');
 
-        $soldByProduct = SaleItem::whereHas('sale', function ($query) use ($startDate) {
-            $query->occurredFrom($startDate);
-        })
-            ->selectRaw('product_id, SUM(quantity) as units_sold')
-            ->groupBy('product_id')
-            ->pluck('units_sold', 'product_id');
+        $velocitySql = 'COALESCE(sold.units_sold, 0)';
+        $base = Product::query()
+            ->where('products.is_active', true)
+            ->where('products.tracks_stock', true)
+            ->leftJoinSub($soldByProduct, 'sold', 'sold.product_id', '=', 'products.id');
 
-        $products = Product::orderBy('name')
-            ->get()
-            ->map(function ($product) use ($soldByProduct) {
-                $velocity = (int) ($soldByProduct[$product->id] ?? 0);
-                $product->velocity = $velocity;
+        $totals = (clone $base)
+            ->selectRaw("SUM(CASE WHEN {$velocitySql} >= 50 THEN 1 ELSE 0 END) as fast_count")
+            ->selectRaw("SUM(CASE WHEN {$velocitySql} BETWEEN 1 AND 49 THEN 1 ELSE 0 END) as slow_count")
+            ->selectRaw("SUM(CASE WHEN {$velocitySql} <= 0 THEN 1 ELSE 0 END) as dead_count")
+            ->first();
+        $stockCounts = [
+            'fast' => (int) $totals->fast_count,
+            'slow' => (int) $totals->slow_count,
+            'dead' => (int) $totals->dead_count,
+        ];
+
+        $stockMovement = $base
+            ->select(['products.id', 'products.name', 'products.sku'])
+            ->selectRaw("{$velocitySql} as velocity")
+            ->when($movementSearch !== '', function ($query) use ($movementSearch): void {
+                $term = '%'.$movementSearch.'%';
+                $query->where(fn ($matches) => $matches->where('products.name', 'like', $term)
+                    ->orWhere('products.sku', 'like', $term));
+            })
+            ->when($movementClass === 'fast', fn ($query) => $query->whereRaw("{$velocitySql} >= 50"))
+            ->when($movementClass === 'slow', fn ($query) => $query->whereRaw("{$velocitySql} BETWEEN 1 AND 49"))
+            ->when($movementClass === 'dead', fn ($query) => $query->whereRaw("{$velocitySql} <= 0"))
+            ->orderBy('products.name')
+            ->orderBy('products.id')
+            ->paginate($perPage, ['*'], 'stock_page')
+            ->withQueryString()
+            ->fragment('stock-movement')
+            ->through(function (Product $product): Product {
+                $product->velocity = (int) $product->velocity;
                 $product->fsi_class = match (true) {
-                    $velocity >= 50 => 'Fast Moving',
-                    $velocity > 0 => 'Slow Moving',
+                    $product->velocity >= 50 => 'Fast Moving',
+                    $product->velocity > 0 => 'Slow Moving',
                     default => 'Dead Stock',
                 };
 
                 return $product;
             });
 
-        return [
-            'fast' => $products->where('fsi_class', 'Fast Moving')->values(),
-            'slow' => $products->where('fsi_class', 'Slow Moving')->values(),
-            'dead' => $products->where('fsi_class', 'Dead Stock')->values(),
-        ];
-    }
-
-    private function hydrateForecastableProducts(string $tenantId, array $forecastableProducts): array
-    {
-        $productIds = collect($forecastableProducts)
-            ->pluck('id')
-            ->filter()
-            ->unique()
-            ->values();
-
-        if ($productIds->isEmpty()) {
-            return $forecastableProducts;
-        }
-
-        $productMap = Product::whereIn('id', $productIds)
-            ->with('category')
-            ->get()
-            ->keyBy('id');
-
-        return collect($forecastableProducts)
-            ->map(function ($product) use ($productMap) {
-                $id = $product['id'] ?? null;
-                $local = $id ? $productMap->get($id) : null;
-                $categoryName = $local?->category?->name;
-                $productName = $product['name'] ?? $local?->name ?? '';
-
-                $product['category_name'] = $categoryName;
-                $product['is_hardware'] = $this->isHardwareCategory($categoryName)
-                    || $this->looksLikeHardwareProduct($productName);
-
-                return $product;
-            })
-            ->values()
-            ->all();
-    }
-
-    private function isHardwareCategory(?string $categoryName): bool
-    {
-        if (! $categoryName) {
-            return false;
-        }
-
-        $name = strtolower($categoryName);
-
-        return str_contains($name, 'computer parts')
-            || str_contains($name, 'printer - ink')
-            || str_contains($name, 'accessories')
-            || str_contains($name, 'ink');
-    }
-
-    private function looksLikeHardwareProduct(string $productName): bool
-    {
-        $haystack = strtolower($productName);
-
-        return Str::contains($haystack, [
-            'ssd', 'hdd', 'nvme', 'm.2',
-            'cpu', 'processor', 'ryzen', 'intel',
-            'ram', 'ddr', 'memory',
-            'mobo', 'motherboard',
-            'psu', 'power supply',
-            'gpu', 'graphics', 'video card',
-            'monitor', 'router', 'switch',
-            'mouse', 'keyboard', 'headset', 'speaker',
-            'ink', 'cartridge',
-            'adapter', 'converter', 'cable',
-            'ups', 'avr', 'cooler',
-        ]);
+        return [$stockMovement, $stockCounts];
     }
 }

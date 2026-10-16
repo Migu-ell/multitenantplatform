@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Support\Auth\TenantSessionFingerprint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,6 +38,7 @@ class AuthenticatedSessionController extends Controller
         }
 
         $request->session()->put('tenant_context_id', (string) tenant('id'));
+        $request->session()->put(TenantSessionFingerprint::SESSION_KEY, TenantSessionFingerprint::for($user));
 
         return redirect()->to('/dashboard');
     }

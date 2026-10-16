@@ -7,7 +7,7 @@
             </a>
             <h1 class="page-heading">Map inventory columns</h1>
             <p class="page-subheading">
-                Match the source headings to inventory fields. Product data is not written during this step.
+                Check that SKU, product name, and selling price match the columns in your file. No products are changed yet.
             </p>
         </header>
 
@@ -53,10 +53,10 @@
                 </dl>
 
                 <div class="alert alert-info mt-6" role="note">
-                    CESSNET mapping is read-only. Users, customers, sales, repairs, and other legacy tables are ignored.
+                    This verified CESSNET format uses fixed fields. Users, customers, sales, repairs, and other tables are skipped.
                 </div>
             @else
-                <p class="import-required-note"><strong>Required:</strong> SKU, product name, and selling price.</p>
+                <p class="import-required-note"><strong>Required shop format:</strong> SKU, product name, and selling price. The downloaded format should match automatically; review every selection before continuing.</p>
             @endif
 
             <form method="POST" action="{{ route('app.products.import.prepare', $batch) }}" class="import-form-section">
@@ -110,7 +110,7 @@
                 @endunless
 
                 <div class="alert alert-warning" role="note">
-                    This validation creates a private preview only. Existing products and stock remain unchanged.
+                    You can review the results before importing. Products and stock stay unchanged until you confirm.
                 </div>
 
                 <div class="import-actions">

@@ -3,17 +3,19 @@
 namespace App\Models;
 
 use App\Models\Concerns\ImmutableLedger;
+use App\Models\Concerns\InvalidatesForecasts;
+use App\Support\Sales\OrderReference;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 class Sale extends TenantModel
 {
-    use ImmutableLedger;
+    use ImmutableLedger, InvalidatesForecasts;
 
     protected $fillable = [
-        'cashier_id', 'customer_id', 'quotation_id',
-        'subtotal', 'discount_amount', 'vat_amount', 'total_amount',
+        'cashier_id', 'customer_id', 'quotation_id', 'purchaser_name',
+        'subtotal', 'discount_amount', 'labor_amount', 'vat_amount', 'total_amount',
         'amount_paid', 'change_amount', 'payment_method',
         'client_operation_id', 'client_payload_hash', 'occurred_at',
     ];
@@ -39,6 +41,11 @@ class Sale extends TenantModel
         $time = $this->occurred_at ?? $this->created_at;
 
         return $time === null ? null : CarbonImmutable::instance($time);
+    }
+
+    public function getOrderReferenceAttribute(): string
+    {
+        return OrderReference::format((string) $this->getKey(), $this->saleTime());
     }
 
     public function scopeOccurredFrom(Builder $query, CarbonInterface $start): Builder

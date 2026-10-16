@@ -2,9 +2,14 @@
 
 use Illuminate\Support\Facades\Http;
 
-test('disabled forecasting keeps tenant analytics local and makes no microservice requests', function (): void {
+test('disabled or missing forecasting keeps tenant analytics local and makes no microservice requests', function (bool $missing): void {
     [$tenant, $admin] = provisionTestTenant('forecast_disabled', 'forecast-disabled.test');
     config(['services.ml_forecasting_enabled' => false]);
+    if ($missing) {
+        $services = config('services');
+        unset($services['ml_forecasting_enabled']);
+        config(['services' => $services]);
+    }
     Http::fake();
     Http::preventStrayRequests();
 
@@ -23,4 +28,4 @@ test('disabled forecasting keeps tenant analytics local and makes no microservic
         ->assertJson(['error' => 'Forecasting is currently unavailable.']);
 
     Http::assertNothingSent();
-});
+})->with(['disabled' => false, 'missing config key' => true]);

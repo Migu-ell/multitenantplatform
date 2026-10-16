@@ -8,6 +8,7 @@ use App\Contracts\Tenancy\TenantRuntimeConnectionResolver;
 use App\Http\Middleware\EnsureTenantDomainIsEligible;
 use App\Tenancy\StoredTenantRuntimeConnectionResolver;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
@@ -120,6 +121,12 @@ class TenancyServiceProvider extends ServiceProvider
     public function boot()
     {
         $this->bootEvents();
+        Event::listen(Looping::class, static function (): void {
+            // Retried jobs do not emit JobProcessed or JobFailed, so clear their context before the next daemon job.
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        });
         $this->mapRoutes();
 
         $this->makeTenancyMiddlewareHighestPriority();

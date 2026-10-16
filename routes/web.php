@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\TermsAcceptanceController;
+use App\Http\Controllers\LegalController;
 use App\Http\Controllers\SuperAdmin\DashboardController as SuperAdminDashboard;
 use App\Http\Controllers\SuperAdmin\ProvisioningSnapshotController;
 use App\Http\Controllers\SuperAdmin\ReportController;
@@ -19,6 +21,8 @@ use Illuminate\Support\Facades\Route;
 */
 Route::domain(config('app.central_domain', 'localhost'))->group(function (): void {
     Route::view('/', 'welcome')->name('landing');
+    Route::get('/terms', [LegalController::class, 'terms'])->name('legal.terms');
+    Route::get('/privacy', [LegalController::class, 'privacy'])->name('legal.privacy');
 
     Route::middleware('guest:central')->group(function (): void {
         Route::get('/admin/login', [AuthenticatedSessionController::class, 'create'])
@@ -48,6 +52,14 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
             Route::resource('tenants', TenantController::class)
                 ->middlewareFor(['store', 'update', 'destroy'], 'throttle:central-admin-writes');
         });
+
+    Route::middleware('auth:central')->group(function (): void {
+        Route::get('/legal/accept', [TermsAcceptanceController::class, 'create'])
+            ->name('legal.accept');
+        Route::post('/legal/accept', [TermsAcceptanceController::class, 'store'])
+            ->middleware('throttle:5,1')
+            ->name('legal.accept.store');
+    });
 
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
         ->middleware('auth:central')

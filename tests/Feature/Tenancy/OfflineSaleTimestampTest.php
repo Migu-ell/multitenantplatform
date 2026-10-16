@@ -5,6 +5,7 @@ use App\Actions\Sales\SyncOfflineSaleAction;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\StockLog;
+use App\Support\Sales\ProductSaleIdentity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -13,7 +14,7 @@ test('offline sale preserves its UTC millisecond sale time and replays without r
     [$tenant, $admin, $product] = timestampSaleFixture('preserve');
     $occurredAt = CarbonImmutable::now('UTC')->subDays(7)->setMilliseconds(123)
         ->format('Y-m-d\TH:i:s.v\Z');
-    $payload = timestampSalePayload((string) Str::uuid(), $product->id, $occurredAt);
+    $payload = timestampSalePayload((string) Str::uuid(), $product, $occurredAt);
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
 
     $created = $this->actingAs($admin, 'web')
@@ -54,7 +55,7 @@ test('offline sale preserves its UTC millisecond sale time and replays without r
 
 test('pre-timestamp operation accepts an upgraded replay only when its old hash matches', function (): void {
     [$tenant, $admin, $product] = timestampSaleFixture('legacy');
-    $payload = timestampSalePayload((string) Str::uuid(), $product->id);
+    $payload = timestampSalePayload((string) Str::uuid(), $product);
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
     $created = $this->actingAs($admin, 'web')
         ->withSession(['tenant_context_id' => $tenant->id])
@@ -92,7 +93,7 @@ test('pre-timestamp operation accepts an upgraded replay only when its old hash 
 test('offline sale rejects malformed or future times at HTTP and action boundaries', function (): void {
     [$tenant, $admin, $product] = timestampSaleFixture('invalid');
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
-    $payload = timestampSalePayload((string) Str::uuid(), $product->id);
+    $payload = timestampSalePayload((string) Str::uuid(), $product);
 
     foreach (['2026-02-30T12:00:00.000Z', '2026-02-01T12:00:00Z', '2026-02-01T12:00:00.000+00:00'] as $invalid) {
         $this->actingAs($admin, 'web')
@@ -162,17 +163,19 @@ function timestampSaleFixture(string $purpose): array
     return [$tenant, $admin, $product];
 }
 
-function timestampSalePayload(string $operationId, int $productId, ?string $occurredAt = null): array
+function timestampSalePayload(string $operationId, Product $product, ?string $occurredAt = null): array
 {
     $payload = [
         'client_operation_id' => $operationId,
         'payment_method' => 'cash',
         'amount_paid' => '20.00',
         'discount' => '0.00',
+        'expected_tax_basis_points' => 0,
         'cart_items' => [[
-            'id' => $productId,
+            'id' => $product->id,
             'quantity' => 1,
             'expected_unit_price' => '10.00',
+            'expected_identity_version' => ProductSaleIdentity::version($product),
         ]],
     ];
 

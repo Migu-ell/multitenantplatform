@@ -4,17 +4,23 @@ namespace App\Providers;
 
 use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Models\Customer;
+use App\Models\HistoricalImportBatch;
 use App\Models\InventoryImportBatch;
 use App\Models\Product;
+use App\Models\Quotation;
 use App\Models\RepairJob;
+use App\Models\RmaClaim;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
 use App\Policies\CustomerPolicy;
+use App\Policies\HistoricalImportBatchPolicy;
 use App\Policies\InventoryImportBatchPolicy;
 use App\Policies\ProductPolicy;
+use App\Policies\QuotationPolicy;
 use App\Policies\RepairJobPolicy;
+use App\Policies\RmaClaimPolicy;
 use App\Policies\SaleItemPolicy;
 use App\Policies\SalePolicy;
 use App\Policies\StockLogPolicy;
@@ -39,6 +45,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton('password-code.cache', fn ($app) => (new \Illuminate\Cache\CacheManager($app))->store(config('password_codes.store')));
         $this->app->singleton(LegacyCopySourceBarrier::class);
         $this->app->singleton(MySqlTenantProvisioningLock::class);
     }
@@ -55,11 +62,14 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Gate::policy(Product::class, ProductPolicy::class);
+        Gate::policy(Quotation::class, QuotationPolicy::class);
         Gate::policy(InventoryImportBatch::class, InventoryImportBatchPolicy::class);
+        Gate::policy(HistoricalImportBatch::class, HistoricalImportBatchPolicy::class);
         Gate::policy(Customer::class, CustomerPolicy::class);
         Gate::policy(Sale::class, SalePolicy::class);
         Gate::policy(SaleItem::class, SaleItemPolicy::class);
         Gate::policy(RepairJob::class, RepairJobPolicy::class);
+        Gate::policy(RmaClaim::class, RmaClaimPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
 
         View::composer('layouts.app', function (\Illuminate\View\View $view): void {
@@ -80,6 +90,9 @@ class AppServiceProvider extends ServiceProvider
         );
 
         RateLimiter::for('dashboard-snapshots', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
+        );
+
+        RateLimiter::for('forecasts', fn (Request $request) => Limit::perMinute(30)->by($this->tenantUserKey($request))
         );
 
         RateLimiter::for('import-uploads', fn (Request $request) => [

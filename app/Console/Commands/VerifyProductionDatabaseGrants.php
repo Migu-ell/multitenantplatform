@@ -126,13 +126,34 @@ final class VerifyProductionDatabaseGrants extends Command
         $this->assertNotMatches($grants, '/`central`|PROCESS|CONNECTION_ADMIN/');
 
         $reaper = $this->grants(DB::connection('tenant_session_reaper'));
-        $this->assertAccount($reaper, 'tenant_session_reaper');
-        $this->assertMatches($reaper, '/PROCESS/');
-        $this->assertMatches($reaper, '/CONNECTION_ADMIN/');
-        $this->assertNotMatches(
-            $reaper,
-            '/ ON (?!\*\.\*)|`central`|`tenant|SELECT|INSERT|UPDATE|DELETE|CREATE USER/',
-        );
+        $this->assertReaperGrants($reaper);
+    }
+
+    private function assertReaperGrants(string $grants): void
+    {
+        $found = [];
+
+        foreach (explode("\n", $grants) as $grant) {
+            if (preg_match('/\AGRANT (.+?) ON (\S+) TO `tenant_session_reaper`@`[^`]+`\z/D', $grant, $matches) !== 1
+                || $matches[2] !== '*.*'
+            ) {
+                throw new RuntimeException('Reaper account has an unexpected grant scope or identity.');
+            }
+
+            foreach (explode(', ', $matches[1]) as $privilege) {
+                if (! in_array($privilege, ['USAGE', 'PROCESS', 'CONNECTION_ADMIN'], true)
+                    || isset($found[$privilege])
+                ) {
+                    throw new RuntimeException('Reaper account has an unexpected privilege.');
+                }
+
+                $found[$privilege] = true;
+            }
+        }
+
+        if (! isset($found['PROCESS'], $found['CONNECTION_ADMIN'])) {
+            throw new RuntimeException('Required reaper privilege is absent.');
+        }
     }
 
     private function verifyMigratorAccount(): void

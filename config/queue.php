@@ -47,6 +47,7 @@ return [
         'central_database' => [
             'driver' => 'database',
             'connection' => 'central',
+            'central' => true,
             'table' => env('PROVISIONING_QUEUE_TABLE', 'jobs'),
             'queue' => env('PROVISIONING_QUEUE', 'provisioning'),
             'retry_after' => (int) env('PROVISIONING_QUEUE_RETRY_AFTER', 960),

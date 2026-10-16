@@ -1,0 +1,72 @@
+<?php
+
+use App\Models\Customer;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+test('cashier sales sort by the customer name shown for legacy sales and stay within the cashier scope', function (): void {
+    $suffix = Str::lower(Str::random(6));
+    [$tenant, $admin] = provisionTestTenant('sale_sort_'.$suffix, 'sale-sort-'.$suffix.'.test');
+    $baseUrl = 'http://'.$tenant->domains->first()->domain;
+
+    initializeTestTenant($tenant);
+    $customer = Customer::create(['name' => 'Zed Legacy Customer']);
+    $cashier = User::create([
+        'name' => 'Sorting Cashier',
+        'email' => 'sort-cashier@'.$tenant->domains->first()->domain,
+        'password' => 'password',
+        'role' => 'cashier',
+        'is_active' => true,
+    ]);
+    $now = now();
+    DB::connection('tenant')->table('sales')->insert([
+        [
+            'cashier_id' => $cashier->id,
+            'customer_id' => $customer->id,
+            'purchaser_name' => null,
+            'total_amount' => 12,
+            'payment_method' => 'cash',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ],
+        [
+            'cashier_id' => $cashier->id,
+            'customer_id' => null,
+            'purchaser_name' => 'Aaron Current Customer',
+            'total_amount' => 20,
+            'payment_method' => 'cash',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ],
+        [
+            'cashier_id' => $cashier->id,
+            'customer_id' => null,
+            'purchaser_name' => null,
+            'total_amount' => 5,
+            'payment_method' => 'cash',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ],
+        [
+            'cashier_id' => $admin->id,
+            'customer_id' => null,
+            'purchaser_name' => 'Abby Other Cashier',
+            'total_amount' => 100,
+            'payment_method' => 'cash',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ],
+    ]);
+    tenancy()->end();
+
+    $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'/sales?sort=name_asc')
+        ->assertOk()
+        ->assertViewHas('sales', fn ($page) => $page->total() === 3
+            && $page->map(fn ($sale) => $sale->purchaser_name ?? $sale->customer?->name ?? 'Walk-in')->all()
+                === ['Aaron Current Customer', 'Walk-in', 'Zed Legacy Customer'])
+        ->assertViewHas('salesTotalAmount', fn ($total) => (float) $total === 37.0)
+        ->assertSeeInOrder(['Aaron Current Customer', 'Walk-in', 'Zed Legacy Customer'])
+        ->assertDontSee('Abby Other Cashier');
+});

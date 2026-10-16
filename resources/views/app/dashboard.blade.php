@@ -1,30 +1,9 @@
 <x-layouts.app>
     <div class="max-w-7xl mx-auto space-y-8"
-         @if (auth()->user()->role === 'shop_admin')
-             x-data="shopDashboardPoller({ endpoint: @js(route('app.dashboard.snapshot')), initialSnapshot: @js($dashboardSnapshot) })"
-         @endif>
+         x-data="shopDashboardPoller({ endpoint: @js(route('app.dashboard.snapshot')), summaryEndpoint: @js(route('app.page-summary', ['page' => 'dashboard', 'month' => $selectedMonth])), initialSnapshot: @js($dashboardSnapshot), initialSummary: @js($pageSummary) })">
         @if (auth()->user()->role === 'technician')
-            <section class="rounded-2xl app-hero-surface px-6 py-8 shadow-sm ring-1 ring-white/10 text-white">
-                <div class="grid gap-6 lg:grid-cols-[1.5fr_0.95fr] lg:items-center">
-                    <div class="space-y-4">
-                        <p class="text-xs uppercase tracking-[0.18em] text-cyan-300">Technician Dashboard</p>
-                        <h1 class="text-3xl font-semibold tracking-tight">Repair Workbench</h1>
-                        <p class="max-w-2xl text-slate-200/90 text-sm sm:text-base">Track assigned repair jobs, update status quickly, and keep the shop admin informed with minimal clicks.</p>
-                    </div>
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">New Assignments</p>
-                            <p class="mt-4 text-3xl font-semibold">{{ $newAssignmentsCount ?? 0 }}</p>
-                            <p class="mt-2 text-sm text-slate-300">Assigned in the last 24 hours</p>
-                        </div>
-                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Technician</p>
-                            <p class="mt-4 text-3xl font-semibold">{{ auth()->user()->name }}</p>
-                            <p class="mt-2 text-sm text-slate-300">Ready to update your repair queue</p>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <x-page-summary-hero page="dashboard" eyebrow="Technician Dashboard" title="My Repair Jobs"
+                                 description="Review assigned repairs and update their status." :stats="$pageSummary" :managed="true" />
 
             <section class="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
                 <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-2">
@@ -81,7 +60,7 @@
                     <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                         <div>
                             <h2 class="text-lg font-semibold text-slate-900">Jobs by Status</h2>
-                            <p class="mt-1 text-sm text-slate-500">Status distribution for your assigned queue.</p>
+                            <p class="mt-1 text-sm text-slate-500">Your assigned jobs by status.</p>
                         </div>
                         <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ array_sum($repairStatusCounts) ?? 0 }} total</span>
                     </div>
@@ -114,7 +93,7 @@
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
                         <div>
                             <h2 class="text-xl font-semibold text-slate-900">Assigned Repair Jobs</h2>
-                            <p class="mt-1 text-sm text-slate-500">Open jobs assigned to you, ready for updates.</p>
+                            <p class="mt-1 text-sm text-slate-500">Open jobs assigned to you.</p>
                         </div>
                         <a href="{{ route('app.repair-jobs.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-50">
                             View full queue
@@ -194,7 +173,7 @@
                         <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
                             <div>
                                 <h2 class="text-lg font-semibold text-white">Notifications</h2>
-                                <p class="mt-1 text-sm text-slate-400">Status confirmations and admin alerts.</p>
+                                <p class="mt-1 text-sm text-slate-400">Repair updates and new assignments.</p>
                             </div>
                             <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">Live update</span>
                         </div>
@@ -221,7 +200,7 @@
                             </div>
 
                             <div class="rounded-2xl bg-slate-950/90 p-4 text-slate-400">
-                                <p class="font-semibold text-white">Workshop reminder</p>
+                                <p class="font-semibold text-white">Repair reminder</p>
                                 <p class="mt-1">Keep customer contact details handy and update status after each repair milestone.</p>
                             </div>
                         </div>
@@ -229,90 +208,70 @@
                 </div>
             </section>
         @else
-            <section class="rounded-2xl bg-slate-950 px-6 py-8 shadow-sm ring-1 ring-slate-200/80/10 text-white">
-                <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr] lg:items-end">
-                    <div class="space-y-4">
-                        <p class="text-xs uppercase tracking-[0.18em] text-cyan-200">Shop Admin Dashboard</p>
-                        <h1 class="text-3xl font-semibold tracking-tight">Computer Parts Retail & Service</h1>
-                        <p class="max-w-2xl text-slate-100/85 text-sm sm:text-base">Manage inventory, sales, demand forecasting and repair workflows with a clean and responsive control center built for modern computer stores.</p>
-                        <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-                            <span role="status" x-text="statusText">Auto-refresh on</span>
-                            <button type="button" @click="manualRefresh()" :disabled="isFetching || stopped" class="rounded-lg border border-white/20 px-3 py-1.5 font-semibold text-white hover:bg-white/10 disabled:opacity-50">Refresh now</button>
-                        </div>
-                    </div>
+            <x-page-summary-hero page="dashboard" eyebrow="Shop Admin Dashboard" title="Shop Dashboard"
+                                 description="Review sales, stock, and repair jobs for your shop." :stats="$pageSummary" :month="$selectedMonth" :managed="true">
+                <x-slot:actions>
+                    <x-summary-month-filter :options="$monthOptions" :selected="$selectedMonth" />
+                </x-slot:actions>
+            </x-page-summary-hero>
 
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Daily Sales</p>
-                            <p class="mt-3 text-3xl font-semibold" x-text="formatMoney(snapshot.data.sales_today.amount)">₱{{ number_format($todaySales ?? 0, 2) }}</p>
-                            <p class="mt-2 text-sm text-slate-300">{{ $todaySalesLabel }}</p>
-                        </div>
-                        <div class="rounded-2xl bg-white/[0.06] p-5 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                            <p class="text-sm uppercase tracking-[0.14em] text-cyan-300">Ongoing Repairs</p>
-                            <p class="mt-3 text-3xl font-semibold" x-text="snapshot.data.queues.ongoing_repair_count">{{ $ongoingRepairJobs ?? 0 }}</p>
-                            <p class="mt-2 text-sm text-slate-300">Active repair jobs in progress</p>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
-                <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-2">
-                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+            <section class="space-y-4">
+                <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <div class="metric-card metric-card-compact">
                         <div class="flex items-start justify-between gap-4">
-                            <div>
-                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Total Products</p>
-                                <p class="mt-4 text-3xl font-semibold text-slate-900">{{ $totalProducts ?? 0 }}</p>
+                            <div class="min-w-0">
+                                <p class="metric-card-label">Total Products</p>
+                                <p class="metric-card-value">{{ $totalProducts ?? 0 }}</p>
                             </div>
-                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0F172A] shadow-sm">
-                                <i class="fas fa-boxes text-lg"></i>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
-                        <div class="flex items-start justify-between gap-4">
-                            <div>
-                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Low Stock Items</p>
-                                <p class="mt-4 text-3xl font-semibold text-slate-900" x-text="snapshot.data.queues.low_stock_product_count">{{ $lowStockCount ?? 0 }}</p>
-                            </div>
-                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E] shadow-sm">
-                                <i class="fas fa-exclamation-triangle text-lg"></i>
+                            <div class="metric-card-icon bg-[#E0F2FE] text-[#0F172A]">
+                                <i class="fas fa-boxes text-sm"></i>
                             </div>
                         </div>
                     </div>
 
-                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="metric-card metric-card-compact">
                         <div class="flex items-start justify-between gap-4">
-                            <div>
-                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Today's Sales</p>
-                                <p class="mt-4 text-3xl font-semibold text-slate-900" x-text="formatMoney(snapshot.data.sales_today.amount)">₱{{ number_format($todaySales ?? 0, 2) }}</p>
+                            <div class="min-w-0">
+                                <p class="metric-card-label">Low Stock Items</p>
+                                <p class="metric-card-value" x-text="snapshot.data.queues.low_stock_product_count">{{ $lowStockCount ?? 0 }}</p>
                             </div>
-                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#166534] shadow-sm">
-                                <i class="fas fa-coins text-lg"></i>
+                            <div class="metric-card-icon bg-[#FEF3C7] text-[#92400E]">
+                                <i class="fas fa-exclamation-triangle text-sm"></i>
                             </div>
                         </div>
                     </div>
 
-                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                    <div class="metric-card metric-card-compact">
                         <div class="flex items-start justify-between gap-4">
-                            <div>
-                                <p class="text-sm font-semibold uppercase tracking-[0.14em] text-slate-500">Ongoing Repair Jobs</p>
-                                <p class="mt-4 text-3xl font-semibold text-slate-900" x-text="snapshot.data.queues.ongoing_repair_count">{{ $ongoingRepairJobs ?? 0 }}</p>
+                            <div class="min-w-0">
+                                <p class="metric-card-label">Today's Sales</p>
+                                <p class="metric-card-value" x-text="formatMoney(snapshot.data.sales_today.amount)">₱{{ number_format($todaySales ?? 0, 2) }}</p>
                             </div>
-                            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#DBEAFE] text-slate-900 shadow-sm">
-                                <i class="fas fa-tools text-lg"></i>
+                            <div class="metric-card-icon bg-[#ECFDF5] text-[#166534]">
+                                <i class="fas fa-coins text-sm"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="metric-card metric-card-compact">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="min-w-0">
+                                <p class="metric-card-label">Ongoing Repair Jobs</p>
+                                <p class="metric-card-value" x-text="snapshot.data.queues.ongoing_repair_count">{{ $ongoingRepairJobs ?? 0 }}</p>
+                            </div>
+                            <div class="metric-card-icon bg-[#DBEAFE] text-slate-900">
+                                <i class="fas fa-tools text-sm"></i>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="grid gap-6">
-                    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
+                    <div class="workspace-panel h-[26rem] p-5">
                         <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                             <div>
-                                <h2 class="text-lg font-semibold text-slate-900">Sales Overview</h2>
-                                <p class="mt-1 text-sm text-slate-500">Track daily performance for the selected month.</p>
+                                <h2 class="workspace-panel-title">Daily Sales</h2>
+                                <p class="workspace-panel-description">Sales for the selected month.</p>
                             </div>
                             <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $selectedMonthLabel }}</span>
                         </div>
@@ -321,7 +280,7 @@
                         </div>
                     </div>
 
-                    <div class="rounded-2xl bg-slate-950 p-6 shadow-sm text-slate-100 ring-1 ring-slate-800">
+                    <div class="flex h-[26rem] min-h-0 flex-col rounded-xl bg-slate-950 p-5 shadow-sm text-slate-100 ring-1 ring-slate-800">
                         <div class="flex items-center justify-between">
                             <div>
                                 <h2 class="text-lg font-semibold">Low Stock Alerts</h2>
@@ -330,17 +289,17 @@
                             <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">{{ $lowStockProducts->count() }} items</span>
                         </div>
 
-                        <div class="mt-6 space-y-4">
+                        <div class="mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto pr-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300" tabindex="0" role="region" aria-label="Low stock products">
                             @forelse ($lowStockProducts as $product)
-                                <div class="rounded-2xl bg-slate-950/90 p-4">
+                                <div class="border-b border-white/10 px-1 py-3 last:border-b-0">
                                     <div class="flex items-center justify-between gap-3">
-                                        <div>
-                                            <p class="font-semibold text-white">{{ $product->name }}</p>
-                                            <p class="text-xs text-slate-400 mt-1">Category: {{ $product->category?->name ?? '–' }}</p>
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-semibold text-white">{{ $product->name }}</p>
+                                            <p class="mt-1 text-xs text-slate-400">Category: {{ $product->category?->name ?? '–' }}</p>
                                         </div>
-                                        <span class="rounded-2xl bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-200">{{ $product->stock }} left</span>
+                                        <span class="shrink-0 rounded-lg bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-200">{{ $product->stock }} left</span>
                                     </div>
-                                    <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
+                                    <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-400">
                                         <span>Reorder Threshold: {{ $product->low_stock_threshold }}</span>
                                         <span>Status: {{ $product->stock <= $product->low_stock_threshold ? 'Critical' : 'Watch' }}</span>
                                     </div>
@@ -349,8 +308,8 @@
                                 <div class="rounded-2xl bg-slate-950/90 p-5 text-sm text-slate-400">No low stock products at the moment. Inventory is healthy.</div>
                             @endforelse
                         </div>
-                        <div class="mt-6 flex justify-end">
-                            <a href="{{ route('app.products.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-cyan-400 px-4 py-3 text-sm font-semibold text-[#0F172A] hover:bg-cyan-300">
+                        <div class="mt-3 flex shrink-0 justify-end border-t border-white/10 pt-3">
+                            <a href="{{ route('app.products.index') }}" class="inline-flex items-center gap-2 rounded-lg bg-cyan-400 px-3 py-2 text-sm font-semibold text-[#0F172A] hover:bg-cyan-300">
                                 View Inventory
                                 <i class="fas fa-arrow-right text-xs"></i>
                             </a>
@@ -360,11 +319,11 @@
             </section>
 
             <section class="grid gap-6 xl:grid-cols-[1.4fr_0.95fr]">
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="workspace-panel p-5">
                     <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                         <div>
-                            <h2 class="text-lg font-semibold text-slate-900">Recent Transactions</h2>
-                            <p class="mt-1 text-sm text-slate-500">Latest sales across the shop.</p>
+                            <h2 class="workspace-panel-title">Recent Transactions</h2>
+                            <p class="workspace-panel-description">Latest sales across the shop.</p>
                         </div>
                         <a href="{{ route('app.sales.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">View all</a>
                     </div>
@@ -398,11 +357,11 @@
                     </div>
                 </div>
 
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+                <div class="workspace-panel p-5">
                     <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                         <div>
-                            <h2 class="text-lg font-semibold text-slate-900">Recent Repair Jobs</h2>
-                            <p class="mt-1 text-sm text-slate-500">Open and completed jobs overview.</p>
+                            <h2 class="workspace-panel-title">Recent Repair Jobs</h2>
+                            <p class="workspace-panel-description">Latest repair jobs at the shop.</p>
                         </div>
                         <a href="{{ route('app.repair-jobs.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">Manage repairs</a>
                     </div>

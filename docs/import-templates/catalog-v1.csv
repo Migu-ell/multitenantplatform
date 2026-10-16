@@ -1,0 +1,3 @@
+sku,name,category,uom,cost_price,selling_price,critical_stock,tracks_stock
+SYN-PART,Synthetic memory module,Parts,piece,850.00,1100.00,3,true
+SYN-LABOR,Synthetic repair labor,Services,job,0.00,800.00,0,false

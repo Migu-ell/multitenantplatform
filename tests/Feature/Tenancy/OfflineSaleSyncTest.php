@@ -1,11 +1,15 @@
 <?php
 
+use App\Actions\Sales\RecordSaleAction;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\Support\Sales\ProductSaleIdentity;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 test('sale screen receives an opaque offline owner key from authenticated tenant context', function (): void {
     [$tenant, $admin] = provisionTestTenant(
@@ -18,7 +22,7 @@ test('sale screen receives an opaque offline owner key from authenticated tenant
         ->get('http://'.$tenant->domains->first()->domain.'/sales/create')
         ->assertOk()
         ->assertViewHas('offlineOwnerKey')
-        ->assertViewHas('taxBasisPoints', 1200);
+        ->assertViewHas('taxBasisPoints', 0);
 
     expect($response->viewData('offlineOwnerKey'))
         ->toMatch('/\A[a-f0-9]{64}\z/D');
@@ -54,12 +58,12 @@ test('offline catalog exposes only the safe active product snapshot to sale role
         ->assertJsonPath('data.0.name', 'Offline active product')
         ->assertJsonPath('data.0.price', '19.99')
         ->assertJsonPath('data.0.stock', 7)
-        ->assertJsonPath('meta.tax_basis_points', 1200)
+        ->assertJsonPath('meta.tax_basis_points', 0)
         ->assertJsonMissing(['name' => 'Offline inactive product'])
         ->assertHeader('Cache-Control', 'no-cache, no-store, private');
 
     expect(array_keys($response->json('data.0')))->toBe([
-        'id', 'name', 'sku', 'price', 'stock', 'updated_at',
+        'id', 'name', 'sku', 'uom', 'identity_version', 'price', 'stock', 'tracks_stock', 'warranty_days', 'updated_at',
     ])->and($response->json('meta.version'))->toMatch('/\A[a-f0-9]{64}\z/')
         ->and($response->json('meta.generated_at'))->toBeString();
 
@@ -80,12 +84,13 @@ test('offline sale is recorded once with authoritative ledger values and safely 
     tenancy()->end();
 
     $operationId = (string) Str::uuid();
-    $payload = offlineSalePayload($operationId, $product->id, [
+    $payload = offlineSalePayload($operationId, $product, [
         'amount_paid' => '50.00',
         'discount' => '0.01',
         'quantity' => 2,
         'expected_unit_price' => '19.99',
     ]) + [
+        'customer_name' => 'Luis Cruz',
         'tenant_id' => 'another-tenant',
         'cashier_id' => 999999,
         'total_amount' => '0.01',
@@ -99,13 +104,14 @@ test('offline sale is recorded once with authoritative ledger values and safely 
         ->assertJsonPath('data.client_operation_id', $operationId)
         ->assertJsonPath('data.replayed', false)
         ->assertJsonPath('data.cashier_id', $admin->id)
+        ->assertJsonPath('data.purchaser_name', 'Luis Cruz')
         ->assertJsonPath('data.payment_method', 'cash')
         ->assertJsonPath('data.subtotal', '39.98')
         ->assertJsonPath('data.discount_amount', '0.01')
-        ->assertJsonPath('data.vat_amount', '4.80')
-        ->assertJsonPath('data.total_amount', '44.77')
+        ->assertJsonPath('data.vat_amount', '0.00')
+        ->assertJsonPath('data.total_amount', '39.97')
         ->assertJsonPath('data.amount_paid', '50.00')
-        ->assertJsonPath('data.change_amount', '5.23')
+        ->assertJsonPath('data.change_amount', '10.03')
         ->assertJsonPath('data.items.0.product_id', $product->id)
         ->assertJsonPath('data.items.0.unit_price', '19.99')
         ->assertJsonPath('data.items.0.quantity', 2);
@@ -136,6 +142,7 @@ test('offline sale is recorded once with authoritative ledger values and safely 
         ->and(StockLog::query()->where('action_type', 'sale')->count())->toBe(1)
         ->and($product->fresh()->stock)->toBe(3)
         ->and($sale->cashier_id)->toBe($admin->id)
+        ->and($sale->purchaser_name)->toBe('Luis Cruz')
         ->and($sale->client_operation_id)->toBe($operationId)
         ->and($sale->toArray())->not->toHaveKey('client_payload_hash');
 });
@@ -145,15 +152,15 @@ test('offline percentage discounts replay and cannot be changed into fixed amoun
     initializeTestTenant($tenant);
     $product = Product::query()->create(offlineProductAttributes('Offline percentage product', ['price' => '19.99', 'stock' => 5]));
     tenancy()->end();
-    $payload = offlineSalePayload((string) Str::uuid(), $product->id, [
+    $payload = offlineSalePayload((string) Str::uuid(), $product, [
         'quantity' => 2, 'amount_paid' => '50.00', 'discount' => '10.00', 'expected_unit_price' => '19.99',
     ]) + ['discount_type' => 'percent'];
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->postJson($url, $payload)->assertCreated()
         ->assertJsonPath('data.discount_amount', '4.00')
-        ->assertJsonPath('data.total_amount', '40.30')
-        ->assertJsonPath('data.change_amount', '9.70');
+        ->assertJsonPath('data.total_amount', '35.98')
+        ->assertJsonPath('data.change_amount', '14.02');
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->postJson($url, $payload)->assertOk()->assertJsonPath('data.replayed', true);
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
@@ -166,7 +173,7 @@ test('offline percentage discounts replay and cannot be changed into fixed amoun
     expect(Sale::query()->count())->toBe(1)->and($product->fresh()->stock)->toBe(3);
 });
 
-test('an offline sale with a stale tenant tax setting conflicts without ledger writes', function (): void {
+test('an offline sale with a historical tax snapshot conflicts without ledger writes', function (): void {
     [$tenant, $admin] = provisionTestTenant(offlineTenantId('tax-change'), offlineDomain('tax-change'));
     initializeTestTenant($tenant);
     $product = Product::query()->create(offlineProductAttributes('Tax change product', ['stock' => 2]));
@@ -176,7 +183,7 @@ test('an offline sale with a stale tenant tax setting conflicts without ledger w
     $tenant->save();
 
     $operationId = (string) Str::uuid();
-    $payload = offlineSalePayload($operationId, $product->id);
+    $payload = offlineSalePayload($operationId, $product);
     $payload['expected_tax_basis_points'] = 1200;
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
 
@@ -219,21 +226,16 @@ test('an offline sale with a stale tenant tax setting conflicts without ledger w
         ->and($product->fresh()->stock)->toBe(1);
 });
 
-test('an operation stored with the earlier payload hash replays after tenant tax changes', function (): void {
+test('a historical operation stored with the earlier payload hash replays without a duplicate sale', function (): void {
     [$tenant, $admin] = provisionTestTenant(offlineTenantId('legacy-hash'), offlineDomain('legacy-hash'));
     initializeTestTenant($tenant);
     $product = Product::query()->create(offlineProductAttributes('Legacy hash product', ['stock' => 2]));
     tenancy()->end();
 
     $operationId = (string) Str::uuid();
-    $payload = offlineSalePayload($operationId, $product->id);
+    $payload = offlineSalePayload($operationId, $product);
     $payload['expected_tax_basis_points'] = 1200;
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
-
-    $created = $this->actingAs($admin, 'web')
-        ->withSession(['tenant_context_id' => $tenant->id])
-        ->postJson($url, $payload)
-        ->assertCreated();
 
     $legacyPayload = [
         'cashier_id' => $admin->id,
@@ -246,9 +248,18 @@ test('an operation stored with the earlier payload hash replays after tenant tax
             'expected_unit_price_cents' => 1000,
         ]],
     ];
+    unset($payload['cart_items'][0]['expected_identity_version']);
     initializeTestTenant($tenant);
-    // Simulate an already-persisted sale from before the tax field entered the hash.
-    Sale::query()->whereKey($created->json('data.sale_id'))->toBase()->update([
+    $historical = Sale::query()->create([
+        'cashier_id' => $admin->id,
+        'subtotal' => '10.00',
+        'discount_amount' => '0.00',
+        'vat_amount' => '1.20',
+        'total_amount' => '11.20',
+        'amount_paid' => '20.00',
+        'change_amount' => '8.80',
+        'payment_method' => 'cash',
+        'client_operation_id' => $operationId,
         'client_payload_hash' => hash('sha256', json_encode($legacyPayload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
     ]);
     tenancy()->end();
@@ -260,13 +271,13 @@ test('an operation stored with the earlier payload hash replays after tenant tax
         ->postJson($url, $payload)
         ->assertOk()
         ->assertJsonPath('data.replayed', true)
-        ->assertJsonPath('data.sale_id', $created->json('data.sale_id'))
+        ->assertJsonPath('data.sale_id', $historical->id)
         ->assertJsonPath('data.vat_amount', '1.20');
 
     initializeTestTenant($tenant);
     expect(Sale::query()->count())->toBe(1)
-        ->and(StockLog::query()->where('action_type', 'sale')->count())->toBe(1)
-        ->and($product->fresh()->stock)->toBe(1);
+        ->and(StockLog::query()->where('action_type', 'sale')->count())->toBe(0)
+        ->and($product->fresh()->stock)->toBe(2);
 });
 
 test('an offline stock conflict rolls back every product and can be retried under the same operation id', function (): void {
@@ -277,9 +288,10 @@ test('an offline stock conflict rolls back every product and can be retried unde
     tenancy()->end();
 
     $operationId = (string) Str::uuid();
-    $payload = offlineSalePayload($operationId, $available->id, ['amount_paid' => '30.00']);
+    $payload = offlineSalePayload($operationId, $available, ['amount_paid' => '30.00']);
     $payload['cart_items'][] = [
         'id' => $short->id,
+        'expected_identity_version' => ProductSaleIdentity::version($short),
         'quantity' => 1,
         'expected_unit_price' => '10.00',
     ];
@@ -336,7 +348,7 @@ test('offline sale reports price inventory and idempotency conflicts without par
 
     $this->actingAs($admin, 'web')
         ->withSession(['tenant_context_id' => $tenant->id])
-        ->postJson($url, offlineSalePayload($conflictedOperation, $product->id, [
+        ->postJson($url, offlineSalePayload($conflictedOperation, $product, [
             'amount_paid' => '100.00',
             'quantity' => 2,
             'expected_unit_price' => '19.99',
@@ -402,7 +414,7 @@ test('offline sale reports price inventory and idempotency conflicts without par
         ]);
 
     $operationId = (string) Str::uuid();
-    $acceptedPayload = offlineSalePayload($operationId, $product->id, [
+    $acceptedPayload = offlineSalePayload($operationId, $product, [
         'amount_paid' => '30.00',
         'expected_unit_price' => '21.00',
     ]);
@@ -452,7 +464,7 @@ test('offline sync validates the cash-only bounded request contract', function (
     tenancy()->end();
 
     $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
-    $payload = offlineSalePayload('not-a-uuid', $product->id, [
+    $payload = offlineSalePayload('not-a-uuid', $product, [
         'payment_method' => 'gcash',
         'expected_unit_price' => '10.001',
     ]);
@@ -499,19 +511,19 @@ test('shop admins and cashiers can sync their own sales while technicians cannot
 
     $this->actingAs($admin, 'web')
         ->withSession(['tenant_context_id' => $tenant->id])
-        ->postJson($url, offlineSalePayload($adminOperationId, $product->id))
+        ->postJson($url, offlineSalePayload($adminOperationId, $product))
         ->assertCreated()
         ->assertJsonPath('data.cashier_id', $admin->id);
 
     $this->actingAs($cashier, 'web')
         ->withSession(['tenant_context_id' => $tenant->id])
-        ->postJson($url, offlineSalePayload($cashierOperationId, $product->id))
+        ->postJson($url, offlineSalePayload($cashierOperationId, $product))
         ->assertCreated()
         ->assertJsonPath('data.cashier_id', $cashier->id);
 
     $this->actingAs($technician, 'web')
         ->withSession(['tenant_context_id' => $tenant->id])
-        ->postJson($url, offlineSalePayload($technicianOperationId, $product->id))
+        ->postJson($url, offlineSalePayload($technicianOperationId, $product))
         ->assertForbidden();
 
     initializeTestTenant($tenant);
@@ -537,7 +549,7 @@ test('the same offline operation identifier remains isolated across three tenant
     expect($productA->id)->toBe($productB->id)->toBe($productC->id);
 
     $operationId = (string) Str::uuid();
-    $payload = offlineSalePayload($operationId, $productA->id);
+    $payload = offlineSalePayload($operationId, $productA);
 
     $this->actingAs($adminA, 'web')
         ->withSession(['tenant_context_id' => $tenantA->id])
@@ -547,13 +559,13 @@ test('the same offline operation identifier remains isolated across three tenant
 
     $this->actingAs($adminB, 'web')
         ->withSession(['tenant_context_id' => $tenantB->id])
-        ->postJson('http://'.$tenantB->domains->first()->domain.'/sales/offline-sync', $payload)
+        ->postJson('http://'.$tenantB->domains->first()->domain.'/sales/offline-sync', offlineSalePayload($operationId, $productB))
         ->assertCreated()
         ->assertJsonPath('data.client_operation_id', $operationId);
 
     $this->actingAs($adminC, 'web')
         ->withSession(['tenant_context_id' => $tenantC->id])
-        ->postJson('http://'.$tenantC->domains->first()->domain.'/sales/offline-sync', $payload)
+        ->postJson('http://'.$tenantC->domains->first()->domain.'/sales/offline-sync', offlineSalePayload($operationId, $productC))
         ->assertCreated()
         ->assertJsonPath('data.client_operation_id', $operationId);
 
@@ -574,6 +586,120 @@ test('the same offline operation identifier remains isolated across three tenant
         ->and(SaleItem::query()->count())->toBe(1)
         ->and(StockLog::query()->where('action_type', 'sale')->count())->toBe(1)
         ->and(Product::query()->findOrFail($productC->id)->stock)->toBe(2);
+});
+
+test('cash-only pilot rejects noncash at HTTP and action boundaries without changing historical sales', function (): void {
+    [$tenant, $admin] = provisionTestTenant(offlineTenantId('cash-only'), offlineDomain('cash-only'));
+    initializeTestTenant($tenant);
+    $product = Product::query()->create(offlineProductAttributes('Cash only product'));
+    $historical = Sale::query()->create([
+        'cashier_id' => $admin->id, 'subtotal' => '10.00', 'discount_amount' => '0.00',
+        'vat_amount' => '0.00', 'total_amount' => '10.00', 'amount_paid' => '10.00',
+        'change_amount' => '0.00', 'payment_method' => 'gcash',
+    ]);
+    $product->update(['price' => '20.00']);
+    tenancy()->end();
+    $tenant->sales_tax_basis_points = 0;
+    $tenant->save();
+
+    foreach (['gcash', 'card'] as $method) {
+        $payload = ['payment_method' => $method, 'amount_paid' => '11.20',
+            'cart_items' => [['id' => $product->id, 'quantity' => 1]]];
+        $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+            ->postJson('http://'.$tenant->domains->first()->domain.'/sales', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        initializeTestTenant($tenant);
+        expect(fn () => app(RecordSaleAction::class)->execute($payload, $admin))
+            ->toThrow(ValidationException::class);
+        expect(Sale::query()->count())->toBe(1)
+            ->and(Sale::query()->findOrFail($historical->id)->amount_paid)->toBe('10.00')
+            ->and($product->fresh()->stock)->toBe(3)
+            ->and(StockLog::query()->count())->toBe(0);
+        tenancy()->end();
+    }
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get('http://'.$tenant->domains->first()->domain.'/sales/create')->assertOk()
+        ->assertDontSee('id="payment-gcash"', false)->assertDontSee('id="payment-card"', false)
+        ->assertSee('Only cash payments are supported.');
+});
+
+test('offline product identity changes require review and unchanged retry preserves the original snapshot', function (string $field, string|int $replacement): void {
+    [$tenant, $admin] = provisionTestTenant(offlineTenantId('identity-'.$field), offlineDomain('identity-'.str_replace('_', '-', $field)));
+    initializeTestTenant($tenant);
+    $product = Product::query()->create(offlineProductAttributes('Original printing item', ['stock' => 5]));
+    $payload = offlineSalePayload((string) Str::uuid(), $product);
+    $identity = ProductSaleIdentity::version($product);
+    $original = $product->$field;
+    $product->update([$field => $replacement]);
+    tenancy()->end();
+    $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $payload)->assertConflict()
+        ->assertJsonFragment(['type' => 'identity_changed', 'product_id' => $product->id]);
+    initializeTestTenant($tenant);
+    expect(Sale::query()->count())->toBe(0)->and(SaleItem::query()->count())->toBe(0)
+        ->and(StockLog::query()->count())->toBe(0)->and($product->fresh()->stock)->toBe(5);
+    $product->update([$field => $original, 'stock' => 4]);
+    expect(ProductSaleIdentity::version($product->fresh()))->toBe($identity);
+    tenancy()->end();
+    $created = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $payload)->assertCreated()
+        ->assertJsonPath('data.items.0.name', 'Original printing item')
+        ->assertJsonPath('data.items.0.uom', 'piece')
+        ->assertJsonPath('data.items.0.warranty_days', 0);
+    initializeTestTenant($tenant);
+    $product->update([$field => $replacement]);
+    tenancy()->end();
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $payload)->assertOk()->assertJsonPath('data.replayed', true)
+        ->assertJsonPath('data.sale_id', $created->json('data.sale_id'))
+        ->assertJsonPath('data.items.0.name', 'Original printing item')
+        ->assertJsonPath('data.items.0.uom', 'piece');
+    $changed = $payload;
+    $changed['cart_items'][0]['expected_identity_version'] = ProductSaleIdentity::version($product);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $changed)->assertConflict()->assertJsonPath('code', 'idempotency_conflict');
+    unset($changed['cart_items'][0]['expected_identity_version']);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $changed)->assertConflict()->assertJsonPath('code', 'idempotency_conflict');
+    initializeTestTenant($tenant);
+    expect(Sale::query()->count())->toBe(1)->and(StockLog::query()->count())->toBe(1)
+        ->and($product->fresh()->stock)->toBe(3);
+})->with(['name' => ['name', 'Renamed printing item'], 'unit' => ['uom', 'roll'], 'warranty' => ['warranty_days', 30]]);
+
+test('legacy pending identities require reconciliation while accepted pre-identity operations still replay', function (): void {
+    [$tenant, $admin] = provisionTestTenant(offlineTenantId('old-identity'), offlineDomain('old-identity'));
+    initializeTestTenant($tenant);
+    $product = Product::query()->create(offlineProductAttributes('Old identity product'));
+    $payload = offlineSalePayload((string) Str::uuid(), $product);
+    $payload['expected_tax_basis_points'] = 1200;
+    $payload['occurred_at'] = now('UTC')->subDay()->format('Y-m-d\TH:i:s.v\Z');
+    unset($payload['cart_items'][0]['expected_identity_version']);
+    tenancy()->end();
+    $url = 'http://'.$tenant->domains->first()->domain.'/sales/offline-sync';
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $payload)->assertConflict()->assertJsonFragment(['type' => 'identity_unverified']);
+    initializeTestTenant($tenant);
+    expect(Sale::query()->count())->toBe(0)->and(StockLog::query()->count())->toBe(0)
+        ->and($product->fresh()->stock)->toBe(3);
+    // Model an already accepted pre-identity operation without asking the new writer to accept it.
+    $canonical = ['cashier_id' => $admin->id, 'payment_method' => 'cash', 'amount_paid_cents' => 2000,
+        'discount_cents' => 0, 'items' => [['product_id' => $product->id, 'quantity' => 1, 'expected_unit_price_cents' => 1000]],
+        'expected_tax_basis_points' => 1200, 'occurred_at' => $payload['occurred_at']];
+    $sale = Sale::query()->create([
+        'cashier_id' => $admin->id, 'subtotal' => '10.00', 'discount_amount' => '0.00',
+        'vat_amount' => '1.20', 'total_amount' => '11.20', 'amount_paid' => '20.00',
+        'change_amount' => '8.80', 'payment_method' => 'cash', 'client_operation_id' => $payload['client_operation_id'],
+        'client_payload_hash' => hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+        'occurred_at' => CarbonImmutable::parse($payload['occurred_at']),
+    ]);
+    $product->update(['name' => 'Changed after acceptance', 'uom' => 'roll']);
+    tenancy()->end();
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->postJson($url, $payload)->assertOk()->assertJsonPath('data.replayed', true)->assertJsonPath('data.sale_id', $sale->id);
+    initializeTestTenant($tenant);
+    expect(Sale::query()->count())->toBe(1)->and(StockLog::query()->count())->toBe(0)
+        ->and($product->fresh()->stock)->toBe(3);
 });
 
 function offlineTenantId(string $purpose): string
@@ -604,17 +730,19 @@ function offlineProductAttributes(string $name, array $overrides = []): array
     ], $overrides);
 }
 
-function offlineSalePayload(string $operationId, int $productId, array $overrides = []): array
+function offlineSalePayload(string $operationId, Product $product, array $overrides = []): array
 {
     return [
         'client_operation_id' => $operationId,
+        'expected_tax_basis_points' => 0,
         'payment_method' => $overrides['payment_method'] ?? 'cash',
         'amount_paid' => $overrides['amount_paid'] ?? '20.00',
         'discount' => $overrides['discount'] ?? '0.00',
         'cart_items' => [[
-            'id' => $productId,
+            'id' => $product->id,
             'quantity' => $overrides['quantity'] ?? 1,
             'expected_unit_price' => $overrides['expected_unit_price'] ?? '10.00',
+            'expected_identity_version' => ProductSaleIdentity::version($product),
         ]],
     ];
 }

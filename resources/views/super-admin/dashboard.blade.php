@@ -4,8 +4,8 @@
             <div class="grid gap-5 lg:grid-cols-[1.35fr_1fr] lg:items-center">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Super Admin Dashboard</p>
-                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Platform Overview</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Monitor tenant health, growth, and platform activity from one focused control center.</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Platform Dashboard</h1>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Review tenant registrations and account status.</p>
                     <div class="mt-4 flex flex-wrap gap-3">
                         <x-button type="button" variant="secondary" onclick="window.location.reload()" class="border-white/10 bg-white/[0.06] text-white hover:bg-white/[0.1]">
                             <i class="fas fa-sync-alt"></i>
@@ -19,66 +19,66 @@
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <div class="rounded-2xl bg-white/[0.06] p-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Total Tenants</p>
-                        <p class="mt-3 text-3xl font-semibold">{{ $totalTenants }}</p>
-                        <p class="mt-1 text-sm text-slate-300">Registered shops</p>
+                    <div class="flex min-h-24 flex-col justify-center rounded-xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+                        <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">Total Tenants</p>
+                        <p class="mt-1 text-2xl font-semibold leading-7 tabular-nums">{{ $totalTenants }}</p>
+                        <p class="mt-1 text-xs text-slate-300">Registered shops</p>
                     </div>
-                    <div class="rounded-2xl bg-white/[0.06] p-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
-                        <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Active Tenants</p>
-                        <p class="mt-3 text-3xl font-semibold">{{ $activeTenants }}</p>
-                        <p class="mt-1 text-sm text-slate-300">Live workspaces</p>
+                    <div class="flex min-h-24 flex-col justify-center rounded-xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+                        <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">Active Tenants</p>
+                        <p class="mt-1 text-2xl font-semibold leading-7 tabular-nums">{{ $activeTenants }}</p>
+                        <p class="mt-1 text-xs text-slate-300">Active shop accounts</p>
                     </div>
                 </div>
             </div>
         </section>
 
         <div class="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="metric-card">
                 <div class="flex items-center justify-between gap-3">
-                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Total Tenants</p>
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700"><i class="fas fa-layer-group"></i></span>
+                    <p class="metric-card-label">Total Tenants</p>
+                    <span class="metric-card-icon bg-cyan-50 text-cyan-700"><i class="fas fa-layer-group"></i></span>
                 </div>
-                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $totalTenants }}</p>
+                <p class="metric-card-value">{{ $totalTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="metric-card">
                 <div class="flex items-center justify-between gap-3">
-                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Active</p>
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><i class="fas fa-check"></i></span>
+                    <p class="metric-card-label">Active</p>
+                    <span class="metric-card-icon bg-emerald-50 text-emerald-700"><i class="fas fa-check"></i></span>
                 </div>
-                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $activeTenants }}</p>
+                <p class="metric-card-value">{{ $activeTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="metric-card">
                 <div class="flex items-center justify-between gap-3">
-                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Inactive</p>
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><i class="fas fa-pause"></i></span>
+                    <p class="metric-card-label">Inactive</p>
+                    <span class="metric-card-icon bg-slate-100 text-slate-700"><i class="fas fa-pause"></i></span>
                 </div>
-                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $inactiveTenants }}</p>
+                <p class="metric-card-value">{{ $inactiveTenants }}</p>
             </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="metric-card">
                 <div class="flex items-center justify-between gap-3">
-                    <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">New This Week</p>
-                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><i class="fas fa-bolt"></i></span>
+                    <p class="metric-card-label">New This Week</p>
+                    <span class="metric-card-icon bg-amber-50 text-amber-700"><i class="fas fa-bolt"></i></span>
                 </div>
-                <p class="mt-3 text-2xl font-semibold text-slate-950">{{ $newTenants }}</p>
+                <p class="metric-card-value">{{ $newTenants }}</p>
             </div>
         </div>
 
         <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-3">
-            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:col-span-2">
+            <section class="workspace-panel flex min-h-0 flex-col overflow-hidden xl:col-span-2">
                 <div class="shrink-0 border-b border-slate-100 px-5 py-4">
-                    <h2 class="text-base font-semibold text-slate-950">Tenant Growth</h2>
-                    <p class="mt-1 text-sm text-slate-500">New tenant registrations over the last 7 days.</p>
+                    <h2 class="workspace-panel-title">Tenant Registrations</h2>
+                    <p class="workspace-panel-description">New tenant registrations over the last 7 days.</p>
                 </div>
                 <div class="min-h-0 flex-1 p-5">
                     <canvas id="tenantChart" class="h-full w-full"></canvas>
                 </div>
             </section>
 
-            <section class="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section class="workspace-panel flex min-h-0 flex-col overflow-hidden">
                 <div class="shrink-0 border-b border-slate-100 px-5 py-4">
-                    <h2 class="text-base font-semibold text-slate-950">Recent Registrations</h2>
-                    <p class="mt-1 text-sm text-slate-500">Latest tenant workspace requests.</p>
+                    <h2 class="workspace-panel-title">Recent Registrations</h2>
+                    <p class="workspace-panel-description">Newest shop accounts.</p>
                 </div>
                 <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
                     @forelse ($recentTenants as $tenant)

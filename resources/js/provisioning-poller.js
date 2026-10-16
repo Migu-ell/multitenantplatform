@@ -266,28 +266,28 @@ export default function provisioningPoller(options = {}) {
 
         statusHeading(snapshot) {
             return {
-                active: 'Workspace is active',
-                inactive: 'Workspace access is inactive',
-                pending: 'Provisioning is queued',
-                provisioning: 'Provisioning is in progress',
-                failed: 'Provisioning needs attention',
-                unknown: 'Workspace status is unavailable',
-            }[snapshot?.status] ?? 'Workspace status is unavailable';
+                active: 'Shop account is active',
+                inactive: 'Shop access is disabled',
+                pending: 'Shop setup is queued',
+                provisioning: 'Shop setup is in progress',
+                failed: 'Shop setup needs attention',
+                unknown: 'Shop status is unavailable',
+            }[snapshot?.status] ?? 'Shop status is unavailable';
         },
 
         statusSummary(snapshot) {
             if (!snapshot) {
-                return 'Workspace status is unavailable.';
+                return 'Shop status is unavailable.';
             }
 
             return {
-                active: 'Provisioning is verified and workspace access is available.',
-                inactive: 'The tenant database is retained, but tenant users cannot access this workspace.',
-                pending: 'Workspace access remains unavailable until a worker begins provisioning.',
-                provisioning: 'Workspace access remains unavailable until verification completes.',
-                failed: 'Workspace access remains unavailable until provisioning is repaired.',
-                unknown: 'MAGJP could not find a current status for this tenant.',
-            }[snapshot.status] ?? 'Workspace status is unavailable.';
+                active: 'Setup is complete. Shop staff can sign in.',
+                inactive: 'Shop records are kept, but staff cannot sign in while access is disabled.',
+                pending: 'Setup is waiting to start. Staff can sign in once it is complete.',
+                provisioning: 'Setup and checks are running. Staff can sign in once they finish.',
+                failed: 'Staff cannot sign in yet. Use Retry account setup to try again.',
+                unknown: 'Multi Tenant Platform could not find a current status for this tenant.',
+            }[snapshot.status] ?? 'Shop status is unavailable.';
         },
 
         formatRelative(milliseconds) {

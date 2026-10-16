@@ -32,10 +32,10 @@ final class TenantSchemaDeploymentRecorder
             $digest,
             $fingerprint,
         ): TenantSchemaDeployment {
-            $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->first();
+            $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->sharedLock()->first();
             $lockedAttempt = TenantProvisioningAttempt::query()
                 ->whereKey($attempt->getKey())
-                ->lockForUpdate()
+                ->sharedLock()
                 ->first();
 
             if ($lockedTenant === null

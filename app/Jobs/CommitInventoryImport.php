@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Actions\Imports\CommitInventoryImportAction;
 use App\Enums\InventoryImportDuplicateStrategy;
+use App\Exceptions\Imports\InventoryImportWorkflowException;
 use App\Support\Imports\InventoryImportQueueConfiguration;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -33,13 +34,15 @@ final class CommitInventoryImport implements ShouldBeEncrypted, ShouldBeUnique, 
     public bool $failOnTimeout = false;
 
     public function __construct(
+        public readonly string $tenantId,
         public readonly string $batchId,
         public readonly string $attemptToken,
         public readonly string $dispatchToken,
         public readonly int $attemptVersion,
         public readonly string $duplicateStrategy,
     ) {
-        if (! Str::isUuid($batchId)
+        if ($tenantId === ''
+            || ! Str::isUuid($batchId)
             || ! Str::isUuid($attemptToken)
             || ! Str::isUuid($dispatchToken)
             || $attemptVersion < 1
@@ -61,12 +64,18 @@ final class CommitInventoryImport implements ShouldBeEncrypted, ShouldBeUnique, 
 
     public function uniqueId(): string
     {
-        return $this->batchId.':'.$this->dispatchToken;
+        // Older queued payloads lack tenantId. Keep their original lock identity
+        // so the worker can release it while the leased outbox claim is replayed.
+        return (isset($this->tenantId) ? $this->tenantId.':' : '')
+            .$this->batchId.':'.$this->dispatchToken;
     }
 
     public function handle(CommitInventoryImportAction $commit): void
     {
         InventoryImportQueueConfiguration::assertValid();
+        if (! $this->hasExpectedTenant()) {
+            throw InventoryImportWorkflowException::for('tenant_context_missing');
+        }
         $commit->execute(
             $this->batchId,
             $this->attemptToken,
@@ -78,6 +87,10 @@ final class CommitInventoryImport implements ShouldBeEncrypted, ShouldBeUnique, 
 
     public function failed(?Throwable $exception): void
     {
+        if (! $this->hasExpectedTenant()) {
+            return;
+        }
+
         try {
             app(CommitInventoryImportAction::class)->markTerminalFailure(
                 $this->batchId,
@@ -90,5 +103,13 @@ final class CommitInventoryImport implements ShouldBeEncrypted, ShouldBeUnique, 
         } catch (Throwable) {
             // The original sanitized queue failure remains authoritative.
         }
+    }
+
+    private function hasExpectedTenant(): bool
+    {
+        return isset($this->tenantId)
+            && tenancy()->initialized
+            && tenant() !== null
+            && hash_equals($this->tenantId, (string) tenant()->getTenantKey());
     }
 }

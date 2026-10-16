@@ -17,15 +17,15 @@ $colorClasses = match($color) {
 };
 @endphp
 
-<x-card class="group flex items-start gap-4 transition hover:-translate-y-0.5 hover:shadow-md">
+<div class="metric-card flex items-start gap-4">
     @if ($icon)
-        <div class="{{ $colorClasses }} rounded-xl p-3 ring-1">
+        <div class="{{ $colorClasses }} inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1">
             {!! $icon !!}
         </div>
     @endif
 
     <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium text-slate-500">{{ $label }}</p>
-        <p class="mt-1 text-3xl font-semibold tracking-tight text-slate-950">{{ $value }}</p>
+        <p class="metric-card-label">{{ $label }}</p>
+        <p class="metric-card-value">{{ $value }}</p>
     </div>
-</x-card>
+</div>

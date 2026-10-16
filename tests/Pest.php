@@ -46,6 +46,10 @@ pest()->extend(TestCase::class)
         // Feature tests render Blade views but should not require a concurrently
         // running Vite development server or a checked-in production manifest.
         $this->withoutVite();
+        // Business workflow tests isolate their authorization from policy renewal.
+        // TermsAcceptanceTest explicitly enables and exercises the real gate.
+        config()->set('legal.require_terms_acceptance', false);
+        config()->set('password_codes.store', 'array');
     })
     ->afterEach(function (): void {
         cleanupProvisionedTestTenants();

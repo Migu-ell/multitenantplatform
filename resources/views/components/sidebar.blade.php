@@ -12,8 +12,8 @@
                         <i class="fas fa-microchip text-base"></i>
                     </div>
                     <div class="min-w-0">
-                        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200">CESSNET</p>
-                        <h1 class="truncate text-base font-semibold text-white">Tenancy Page</h1>
+                        <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-cyan-200">MTP</p>
+                        <h1 class="truncate text-base font-semibold text-white">Multi Tenant Platform</h1>
                     </div>
                 </div>
             </div>
@@ -48,7 +48,7 @@
                     </a>
                     <a href="{{ route('admin.tenants.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.tenants.*') ? $linkActive : $linkInactive }}">
                         <span class="{{ $iconBase }} {{ request()->routeIs('admin.tenants.*') ? $iconActive : $iconInactive }}"><i class="fas fa-store"></i></span>
-                        Tenant Management
+                        Tenants
                     </a>
                     <a href="{{ route('admin.reports.index') }}" class="{{ $linkBase }} {{ request()->routeIs('admin.reports.*') ? $linkActive : $linkInactive }}">
                         <span class="{{ $iconBase }} {{ request()->routeIs('admin.reports.*') ? $iconActive : $iconInactive }}"><i class="fas fa-file-alt"></i></span>
@@ -65,7 +65,7 @@
                 @endphp
 
                 <div class="space-y-1">
-                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Workspace</p>
+                    <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Shop</p>
 
                     <a href="{{ route('app.dashboard') }}" class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
                         <span class="{{ $iconBase }} {{ request()->routeIs('app.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-tachometer-alt"></i></span>
@@ -77,9 +77,17 @@
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.products.*') ? $iconActive : $iconInactive }}"><i class="fas fa-boxes"></i></span>
                             Inventory
                         </a>
+                        <a href="{{ route('app.rma.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.rma.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.rma.*') ? $iconActive : $iconInactive }}"><i class="fas fa-undo-alt"></i></span>
+                            Warranty &amp; RMA
+                        </a>
                     @endif
 
                     @if (in_array($role, ['shop_admin', 'cashier'], true))
+                        <a href="{{ route('app.quotations.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.quotations.*') ? $linkActive : $linkInactive }}">
+                            <span class="{{ $iconBase }} {{ request()->routeIs('app.quotations.*') ? $iconActive : $iconInactive }}"><i class="fas fa-file-invoice"></i></span>
+                            Quotations
+                        </a>
                         <a href="{{ route('app.sales.index') }}" class="{{ $linkBase }} {{ request()->routeIs('app.sales.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.sales.*') ? $iconActive : $iconInactive }}"><i class="fas fa-chart-bar"></i></span>
                             {{ $role === 'cashier' ? 'My Sales' : 'Sales' }}
@@ -115,19 +123,24 @@
         </nav>
 
         <div class="border-t border-white/10 p-4">
-            @if ($showFooterProfile && $isAdmin && $user)
+            @unless ($isAdmin)
+                <x-policy-links class="mb-4 px-1 text-xs text-slate-300" link-class="hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300" />
+            @endunless
+            @if ($showFooterProfile && ($isAdmin || $user?->role === 'shop_admin') && $user)
                 <div class="mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 shadow-sm">
                     <div class="flex items-center gap-3">
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">
-                            <i class="fas fa-user-shield text-sm"></i>
+                            <i class="fas {{ $isAdmin ? 'fa-user-shield' : 'fa-user' }} text-sm"></i>
                         </div>
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-semibold text-white">{{ $user->name }}</p>
                             <p class="mt-0.5 truncate text-xs font-medium text-cyan-200">{{ $roleLabel }}</p>
                         </div>
-                        <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
-                            <i class="fas fa-bell text-sm"></i>
-                        </button>
+                        @if ($isAdmin)
+                            <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-cyan-200 transition hover:bg-white/[0.09] hover:text-white focus:outline-none focus:ring-4 focus:ring-cyan-400/10">
+                                <i class="fas fa-bell text-sm"></i>
+                            </button>
+                        @endif
                     </div>
                 </div>
             @endif
