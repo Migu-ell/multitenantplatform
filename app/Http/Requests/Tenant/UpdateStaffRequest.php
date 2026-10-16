@@ -21,9 +21,17 @@ class UpdateStaffRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:150', Rule::unique(User::class, 'email')->ignore($this->member)],
+            'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/\A[a-z0-9][a-z0-9._-]*\z/', Rule::unique(User::class, 'username')->ignore($this->member)],
+            'email' => ['nullable', 'email:rfc', 'max:150', Rule::unique(User::class, 'email')->ignore($this->member)],
             'role' => ['required', Rule::in(['cashier', 'technician'])],
-            'password' => ['nullable', 'string', 'min:12', 'max:255'],
+            'password' => ['prohibited'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('username'))) {
+            $this->merge(['username' => strtolower(trim($this->input('username')))]);
+        }
     }
 }

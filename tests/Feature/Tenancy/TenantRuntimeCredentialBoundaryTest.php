@@ -16,6 +16,7 @@ use App\Tenancy\TenantMigrationRunner;
 use App\Tenancy\TenantRuntimeCredentialIssuer;
 use App\Tenancy\TenantRuntimePrivilegeVerifier;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -198,6 +199,97 @@ test('retry revokes an open old-generation runtime session before rotation', fun
     expect($rotated->issued_for_run_generation)->toBe((int) $attempt->run_generation)
         ->and($rotated->credential_generation)->toBe((int) $oldCredential->credential_generation + 1)
         ->and((int) runtimeCredentialPdo($tenant, $rotated)->query('SELECT 1')->fetchColumn())->toBe(1);
+});
+
+test('retry rotates runtime access with restricted production-style accounts', function (): void {
+    assertDestructiveTestEnvironment();
+    [$tenant] = provisionTestTenant(
+        'runtime-restricted-'.Str::lower(Str::random(8)),
+        'runtime-restricted.test',
+    );
+    $attempt = $tenant->currentProvisioningAttempt()->firstOrFail();
+    $oldCredential = $tenant->runtimeDatabaseCredential()->firstOrFail();
+    $oldSession = runtimeCredentialPdo($tenant, $oldCredential);
+    $admin = DB::connection('tenant_provisioner');
+    $pdo = $admin->getPdo();
+    $provisionerName = 'test_prov_'.Str::lower(Str::random(8));
+    $reaperName = 'test_reaper_'.Str::lower(Str::random(8));
+    $provisionerAccount = $pdo->quote($provisionerName)."@'%'";
+    $reaperAccount = $pdo->quote($reaperName)."@'%'";
+    $runtimeAccount = $pdo->quote((string) $oldCredential->runtime_username)
+        .'@'.$pdo->quote((string) $oldCredential->runtime_account_host);
+    $database = MySqlTenantIdentifier::quoteDatabaseGrantIdentifier(
+        MySqlTenantIdentifier::databaseNameFor($tenant),
+    );
+    $provisionerPassword = Str::random(32);
+    $reaperPassword = Str::random(32);
+    $originalProvisioner = config('database.connections.tenant_provisioner');
+    $originalReaper = config('database.connections.tenant_session_reaper');
+
+    $tenant->forceFill(['status' => 'failed', 'provisioned_at' => null])->save();
+    $attempt->forceFill([
+        'run_generation' => (int) $attempt->run_generation + 1,
+        'state' => ProvisioningAttemptState::Running,
+        'stage' => ProvisioningStage::Migrated,
+        'runtime_granted_at' => null,
+        'admin_created_at' => null,
+        'verified_at' => null,
+        'completed_at' => null,
+    ])->save();
+
+    try {
+        $pdo->exec("CREATE USER {$provisionerAccount} IDENTIFIED BY ".$pdo->quote($provisionerPassword));
+        $pdo->exec("CREATE USER {$reaperAccount} IDENTIFIED BY ".$pdo->quote($reaperPassword));
+        $pdo->exec("GRANT CREATE USER ON *.* TO {$provisionerAccount}");
+        $pdo->exec("GRANT SELECT, INSERT, UPDATE, DELETE ON {$database}.* TO {$provisionerAccount} WITH GRANT OPTION");
+        $pdo->exec("GRANT PROCESS, CONNECTION_ADMIN ON *.* TO {$reaperAccount}");
+
+        $restrictedProvisioner = $originalProvisioner;
+        $restrictedProvisioner['database'] = null;
+        $restrictedProvisioner['username'] = $provisionerName;
+        $restrictedProvisioner['password'] = $provisionerPassword;
+        $restrictedReaper = $originalReaper;
+        $restrictedReaper['database'] = null;
+        $restrictedReaper['username'] = $reaperName;
+        $restrictedReaper['password'] = $reaperPassword;
+        DB::purge('tenant_provisioner');
+        DB::purge('tenant_session_reaper');
+        config()->set('database.connections.tenant_provisioner', $restrictedProvisioner);
+        config()->set('database.connections.tenant_session_reaper', $restrictedReaper);
+
+        try {
+            DB::connection('tenant_provisioner')->select("SHOW GRANTS FOR {$runtimeAccount}");
+            $this->fail('Restricted provisioner unexpectedly inspected another account.');
+        } catch (QueryException $exception) {
+            expect((int) ($exception->errorInfo[1] ?? 0))->toBe(1142);
+        }
+
+        app(MySqlRuntimeAccountManager::class)->revokeForRotation(
+            $tenant->fresh(),
+            $oldCredential,
+            $attempt->fresh(),
+        );
+
+        expect(fn () => $oldSession->query('SELECT 1'))->toThrow(PDOException::class);
+        $remainingGrants = $pdo->query("SHOW GRANTS FOR {$runtimeAccount}")->fetchAll(PDO::FETCH_COLUMN);
+        expect($remainingGrants)->toHaveCount(1)
+            ->and($remainingGrants[0])->toStartWith('GRANT USAGE ON *.* TO ');
+
+        $rotated = app(TenantRuntimeCredentialIssuer::class)->issueFor(
+            $tenant->fresh(),
+            $attempt->fresh(),
+            true,
+        );
+        app(MySqlRuntimeAccountManager::class)->grant($tenant->fresh(), $rotated);
+        expect((int) runtimeCredentialPdo($tenant, $rotated)->query('SELECT 1')->fetchColumn())->toBe(1);
+    } finally {
+        DB::purge('tenant_provisioner');
+        DB::purge('tenant_session_reaper');
+        config()->set('database.connections.tenant_provisioner', $originalProvisioner);
+        config()->set('database.connections.tenant_session_reaper', $originalReaper);
+        $pdo->exec("DROP USER IF EXISTS {$reaperAccount}");
+        $pdo->exec("DROP USER IF EXISTS {$provisionerAccount}");
+    }
 });
 
 test('candidate credential stays unavailable until runtime grant checkpoint', function (): void {

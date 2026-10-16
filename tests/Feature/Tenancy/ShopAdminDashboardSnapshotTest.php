@@ -388,9 +388,10 @@ test('monthly chart and local FSI use occurrence across the Manila month boundar
         ->withSession(['tenant_context_id' => $tenant->id])
         ->get($url.'/analytics')
         ->assertOk();
-    $fsi = $analytics->viewData('fsiData');
-    expect($fsi['dead']->pluck('id')->all())->toContain($staleProduct->id)
-        ->and($fsi['slow']->firstWhere('id', $recentProduct->id)->velocity)->toBe(3);
+    $movement = $analytics->viewData('stockMovement');
+    expect($analytics->viewData('stockCounts'))->toBe(['fast' => 0, 'slow' => 1, 'dead' => 1])
+        ->and($movement->getCollection()->firstWhere('id', $staleProduct->id)->fsi_class)->toBe('Dead Stock')
+        ->and($movement->getCollection()->firstWhere('id', $recentProduct->id)->velocity)->toBe(3);
 });
 
 test('snapshot returns the six newest repairs without exposing sensitive repair fields', function (): void {

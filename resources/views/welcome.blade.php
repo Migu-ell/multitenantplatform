@@ -6,48 +6,48 @@
     $features = [
         [
             'icon' => 'shield-check',
-            'title' => 'Secure tenant isolation',
-            'description' => 'Every shop runs in its own protected workspace, keeping inventory, sales, and staff data separated by tenant.',
+            'title' => 'Separate shop records',
+            'description' => 'Each shop has its own inventory, sales, repair, and staff records.',
         ],
         [
             'icon' => 'users',
             'title' => 'Role-based access',
-            'description' => 'Owners, shop admins, cashiers, technicians, and platform admins see only the tools their role needs.',
+            'description' => 'Shop admins, cashiers, technicians, and platform admins have access to the tools for their role.',
         ],
         [
             'icon' => 'package',
-            'title' => 'Real-time inventory',
-            'description' => 'Monitor product quantities, movement, and reorder levels before stock gaps interrupt daily sales.',
+            'title' => 'Stock monitoring',
+            'description' => 'Check stock levels and record deliveries and stock adjustments.',
         ],
         [
             'icon' => 'bell-ring',
-            'title' => 'ROP alerts',
-            'description' => 'Automated reorder point alerts help teams act early on fast-moving computer parts and accessories.',
+            'title' => 'Low-stock alerts',
+            'description' => 'See which products have reached their reorder point.',
         ],
         [
             'icon' => 'trending-up',
             'title' => 'Forecasting and analytics',
-            'description' => 'Turn sales history into clear demand signals for smarter purchasing and branch planning.',
+            'description' => 'Review sales history and estimate product demand for the next seven days.',
         ],
         [
             'icon' => 'building-2',
-            'title' => 'Branch-ready operations',
-            'description' => 'Give growing computer shops one operational system that can scale from a single counter to multiple branches.',
+            'title' => 'Repair jobs',
+            'description' => 'Assign technicians and track repair status, parts, and labor charges.',
         ],
     ];
 
     $benefits = [
-        'Spend less time checking spreadsheets and more time serving customers.',
-        'Reduce stockouts with clearer visibility into low-stock and fast-moving items.',
-        'Make purchasing decisions from sales data instead of guesswork.',
-        'Keep staff workflows simple with dashboards tailored to each role.',
+        'Review sales, stock, and repairs in one place.',
+        'Check low-stock items before ordering supplies.',
+        'Compare recent sales with demand forecasts.',
+        'Give staff access to the tools they need for their work.',
     ];
 
     $steps = [
-        ['Register your shop', 'Create a tenant request with your shop details and primary owner account.'],
-        ['Set up operations', 'Add products, reorder thresholds, staff roles, and branch details.'],
-        ['Invite your team', 'Give cashiers and technicians focused workspaces with the right permissions.'],
-        ['Manage with confidence', 'Track sales, inventory, repair jobs, and analytics from one reliable system.'],
+        ['Get shop access', 'The project team arranges evaluation accounts. A platform administrator creates each shop account.'],
+        ['Add your products', 'Enter products, opening stock, and reorder points.'],
+        ['Set up staff accounts', 'Assign shop admin, cashier, or technician roles.'],
+        ['Record daily work', 'Record sales, update repairs, and review stock and reports.'],
     ];
 @endphp
 
@@ -57,8 +57,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>CESSNET Cloud Operations | Computer Shop Management Platform</title>
-    <meta name="description" content="A multi-tenant cloud platform for computer retail shops to manage inventory, sales, staff roles, repairs, and analytics from one secure workspace.">
+    <title>Multi Tenant Platform | Computer Shop Management Platform</title>
+    <link rel="icon" href="{{ url('/icons/magjp.svg') }}" type="image/svg+xml">
+    <meta name="description" content="Manage computer shop inventory, sales, repairs, staff accounts, and demand forecasts with Multi Tenant Platform.">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>[x-cloak]{display:none!important}</style>
 </head>
@@ -77,21 +78,21 @@
                         <x-lucide name="store" class="h-5 w-5" />
                     </span>
                     <span>
-                        <span class="block text-sm font-semibold leading-none tracking-tight">CESSNET</span>
-                        <span class="mt-1 block text-xs font-medium text-slate-300">Cloud Operations</span>
+                        <span class="block text-sm font-semibold leading-none tracking-tight">MTP</span>
+                        <span class="mt-1 block text-xs font-medium text-slate-300">Multi Tenant Platform</span>
                     </span>
                 </a>
 
                 <nav class="hidden items-center gap-8 text-sm font-medium text-slate-200 lg:flex" aria-label="Primary navigation">
                     <a href="#features" class="transition hover:text-white">Features</a>
                     <a href="#benefits" class="transition hover:text-white">Benefits</a>
-                    <a href="#pricing" class="transition hover:text-white">Pricing/Contact</a>
+                    <a href="#pricing" class="transition hover:text-white">Evaluation access</a>
                 </nav>
 
                 <div class="hidden items-center gap-3 lg:flex">
-                    <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login</a>
+                    <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Admin login</a>
                     <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
-                        Get Started
+                        Access information
                         <x-lucide name="arrow-right" class="h-4 w-4" />
                     </a>
                 </div>
@@ -106,10 +107,10 @@
                 <div class="grid gap-1 text-sm font-semibold text-slate-200">
                     <a href="#features" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Features</a>
                     <a href="#benefits" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Benefits</a>
-                    <a href="#pricing" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Pricing/Contact</a>
+                    <a href="#pricing" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Evaluation access</a>
                     <div class="mt-2 grid grid-cols-2 gap-2">
-                        <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">Login</a>
-                        <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl bg-teal-300 font-semibold text-slate-950">Register</a>
+                        <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">Admin login</a>
+                        <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl bg-teal-300 font-semibold text-slate-950">Access information</a>
                     </div>
                 </div>
             </div>
@@ -121,29 +122,29 @@
                         Built for independent computer retail shops
                     </div>
                     <h1 class="mt-8 max-w-4xl text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">Computer Shop Operations Platform</h1>
-                    <p class="mt-6 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg">Run inventory, sales, repairs, staff access, and demand forecasting from one secure cloud workspace designed for growing computer retail teams.</p>
+                    <p class="mt-6 max-w-2xl text-base leading-7 text-slate-200 sm:text-lg">Manage stock, record sales, track repairs, and review demand forecasts for your computer shop.</p>
                     <div class="mt-8 flex flex-col gap-3 sm:flex-row">
                         <a href="{{ $registerUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 shadow-lg shadow-teal-950/20 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
-                            Register Your Shop
+                            Access information
                             <x-lucide name="arrow-right" class="h-4 w-4" />
                         </a>
                         <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white transition hover:bg-white/15 focus:outline-none focus:ring-4 focus:ring-teal-300/20">
                             <x-lucide name="log-in" class="h-4 w-4" />
-                            Login
+                            Admin login
                         </a>
                     </div>
                     <dl class="mt-10 grid max-w-2xl grid-cols-3 gap-4 border-t border-white/10 pt-6 text-sm">
                         <div>
-                            <dt class="text-slate-400">Architecture</dt>
-                            <dd class="mt-1 font-semibold text-white">Multi-tenant</dd>
+                            <dt class="text-slate-400">Shop records</dt>
+                            <dd class="mt-1 font-semibold text-white">Kept separate</dd>
                         </div>
                         <div>
-                            <dt class="text-slate-400">Access</dt>
-                            <dd class="mt-1 font-semibold text-white">RBAC ready</dd>
+                            <dt class="text-slate-400">Staff access</dt>
+                            <dd class="mt-1 font-semibold text-white">Assigned by role</dd>
                         </div>
                         <div>
-                            <dt class="text-slate-400">Quality focus</dt>
-                            <dd class="mt-1 font-semibold text-white">SERVQUAL</dd>
+                            <dt class="text-slate-400">Reports</dt>
+                            <dd class="mt-1 font-semibold text-white">Sales and stock</dd>
                         </div>
                     </dl>
                 </div>
@@ -151,19 +152,19 @@
                 <aside class="self-end rounded-xl border border-white/10 bg-slate-950/70 p-5 shadow-2xl shadow-slate-950/40 backdrop-blur-md">
                     <div class="flex items-center justify-between gap-4">
                         <div>
-                            <p class="text-xs font-semibold uppercase text-teal-200">Pilot partner</p>
-                            <p class="mt-1 text-lg font-semibold text-white">Cessnet Computers</p>
+                            <p class="text-xs font-semibold uppercase text-teal-200">Evaluation setup</p>
+                            <p class="mt-1 text-lg font-semibold text-white">Two shops with sample data</p>
                         </div>
-                        <span class="rounded-full bg-teal-300/15 px-3 py-1 text-xs font-semibold text-teal-100 ring-1 ring-teal-200/20">Case study</span>
+                        <span class="rounded-full bg-teal-300/15 px-3 py-1 text-xs font-semibold text-teal-100 ring-1 ring-teal-200/20">Sample data</span>
                     </div>
-                    <p class="mt-4 text-sm leading-6 text-slate-300">Validated around practical shop workflows: stock monitoring, cashier sales, technician repair queues, and admin visibility.</p>
+                    <p class="mt-4 text-sm leading-6 text-slate-300">Evaluators use sample records to try stock management, checkout, repair jobs, and reports.</p>
                     <div class="mt-5 grid grid-cols-2 gap-3 text-sm">
                         <div class="rounded-lg bg-white/10 p-3">
                             <p class="text-slate-400">Inventory</p>
-                            <p class="mt-1 font-semibold text-white">ROP alerts</p>
+                            <p class="mt-1 font-semibold text-white">Low-stock alerts</p>
                         </div>
                         <div class="rounded-lg bg-white/10 p-3">
-                            <p class="text-slate-400">Decisions</p>
+                            <p class="text-slate-400">Planning</p>
                             <p class="mt-1 font-semibold text-white">Forecasting</p>
                         </div>
                     </div>
@@ -173,10 +174,10 @@
 
         <section class="border-y border-slate-200 bg-white">
             <div class="mx-auto grid max-w-7xl gap-4 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_auto] lg:items-center lg:px-8">
-                <p class="text-sm font-medium text-slate-600">Trusted pilot workflow with <span class="font-semibold text-slate-950">Cessnet Computers</span>, focused on reliability, responsiveness, usability, and secure tenant operations.</p>
+                <p class="text-sm font-medium text-slate-600">This capstone evaluation uses <span class="font-semibold text-slate-950">sample shop records</span>. Please keep real customer information out of the evaluation accounts.</p>
                 <div class="flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
-                    <span class="rounded-full bg-slate-100 px-3 py-1.5">ISO/IEC 25010 aligned</span>
-                    <span class="rounded-full bg-teal-50 px-3 py-1.5 text-teal-800">Role-aware dashboards</span>
+                    <span class="rounded-full bg-slate-100 px-3 py-1.5">Sales and stock records</span>
+                    <span class="rounded-full bg-teal-50 px-3 py-1.5 text-teal-800">Staff permissions</span>
                     <span class="rounded-full bg-amber-50 px-3 py-1.5 text-amber-800">Inventory controls</span>
                 </div>
             </div>
@@ -186,8 +187,8 @@
             <section id="features" class="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
                 <div class="max-w-2xl">
                     <p class="text-sm font-semibold uppercase text-teal-700">Core features</p>
-                    <h2 class="mt-3 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">Everything a computer shop needs, organized by the way teams actually work.</h2>
-                    <p class="mt-4 text-base leading-7 text-slate-600">The platform keeps daily operations clear for staff while giving owners and admins the control they need to scale safely.</p>
+                    <h2 class="mt-3 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">Tools for daily shop work.</h2>
+                    <p class="mt-4 text-base leading-7 text-slate-600">Record transactions, check stock, manage repairs, and control staff access.</p>
                 </div>
 
                 <div class="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -207,8 +208,8 @@
                 <div class="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start lg:px-8">
                     <div>
                         <p class="text-sm font-semibold uppercase text-teal-300">Benefits</p>
-                        <h2 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Modernize operations without adding complexity.</h2>
-                        <p class="mt-4 text-base leading-7 text-slate-300">Designed for small-to-medium computer retail shops that need structure, not another hard-to-maintain spreadsheet.</p>
+                        <h2 class="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Keep track of your shop.</h2>
+                        <p class="mt-4 text-base leading-7 text-slate-300">Use sales and stock records to review daily work and plan purchases.</p>
                     </div>
                     <div class="grid gap-3 sm:grid-cols-2">
                         @foreach ($benefits as $benefit)
@@ -225,8 +226,8 @@
                 <div class="grid gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-start">
                     <div>
                         <p class="text-sm font-semibold uppercase text-teal-700">How it works</p>
-                        <h2 class="mt-3 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">A clear path from sign-up to daily operations.</h2>
-                        <p class="mt-4 text-base leading-7 text-slate-600">Progressive setup keeps onboarding understandable, so shop owners can start with essentials and expand as the team grows.</p>
+                        <h2 class="mt-3 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">Getting your shop ready.</h2>
+                        <p class="mt-4 text-base leading-7 text-slate-600">Start with a shop account, then add products and staff.</p>
                     </div>
                     <div class="grid gap-4">
                         @foreach ($steps as $index => $step)
@@ -246,16 +247,16 @@
                 <div class="overflow-hidden rounded-xl bg-slate-950 shadow-xl shadow-slate-200">
                     <div class="grid gap-8 p-6 text-white sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center lg:p-10">
                         <div>
-                            <p class="text-sm font-semibold uppercase text-teal-300">Ready to modernize?</p>
-                            <h2 class="mt-3 text-3xl font-semibold tracking-tight">Register your computer shop and start with the workflows that matter most.</h2>
-                            <p class="mt-4 max-w-2xl text-sm leading-6 text-slate-300">Existing tenants can continue directly to login. New shops can submit registration details for platform review and setup.</p>
+                            <p class="text-sm font-semibold uppercase text-teal-300">Capstone evaluation</p>
+                            <h2 class="mt-3 text-3xl font-semibold tracking-tight">Access the evaluation.</h2>
+                            <p class="mt-4 max-w-2xl text-sm leading-6 text-slate-300">The MTP team provides evaluation accounts and shop login links. Shop registration is currently handled by a platform administrator.</p>
                         </div>
                         <div class="flex flex-col gap-3 sm:flex-row lg:flex-col">
                             <a href="{{ $registerUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
-                                Register Your Shop
+                                Access information
                                 <x-lucide name="arrow-right" class="h-4 w-4" />
                             </a>
-                            <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Login to your tenant</a>
+                            <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Platform admin login</a>
                         </div>
                     </div>
                 </div>
@@ -268,30 +269,31 @@
                     <div class="flex items-center gap-3">
                         <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-teal-300"><x-lucide name="store" class="h-5 w-5" /></span>
                         <div>
-                            <p class="font-semibold text-slate-950">CESSNET Cloud Operations</p>
-                            <p class="text-sm text-slate-500">Multi-tenant computer retail management</p>
+                            <p class="font-semibold text-slate-950">Multi Tenant Platform</p>
+                            <p class="text-sm text-slate-500">Computer shop management</p>
                         </div>
                     </div>
-                    <p class="mt-4 max-w-md text-sm leading-6 text-slate-600">A cloud-based platform for inventory control, sales workflows, repair visibility, and role-aware operations.</p>
+                    <p class="mt-4 max-w-md text-sm leading-6 text-slate-600">Manage inventory, sales, repairs, and staff accounts.</p>
                 </div>
                 <div>
                     <p class="text-sm font-semibold text-slate-950">Quick links</p>
                     <div class="mt-4 grid gap-2 text-sm text-slate-600">
                         <a href="#features" class="hover:text-slate-950">Features</a>
                         <a href="#benefits" class="hover:text-slate-950">Benefits</a>
-                        <a href="{{ $registerUrl }}" class="hover:text-slate-950">Register</a>
-                        <a href="{{ $loginUrl }}" class="hover:text-slate-950">Login</a>
+                        <a href="{{ $registerUrl }}" class="hover:text-slate-950">Access information</a>
+                        <a href="{{ $loginUrl }}" class="hover:text-slate-950">Admin login</a>
                     </div>
                 </div>
                 <div>
                     <p class="text-sm font-semibold text-slate-950">Contact</p>
                     <div class="mt-4 grid gap-2 text-sm text-slate-600">
-                        <span>For shop onboarding and platform inquiries.</span>
-                        <a href="mailto:support@cessnet.local" class="hover:text-slate-950">support@cessnet.local</a>
+                        <span>For evaluation access and support, contact the MTP team.</span>
+                        <a href="mailto:23-30094@g.batstate-u.edu.ph" class="break-all hover:text-slate-950">23-30094@g.batstate-u.edu.ph</a>
                     </div>
+                    <x-policy-links class="mt-5 text-sm text-slate-600" link-class="hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" />
                 </div>
             </div>
-            <div class="border-t border-slate-100 py-5 text-center text-xs text-slate-500">&copy; {{ date('Y') }} CESSNET Cloud Operations. All rights reserved.</div>
+            <div class="border-t border-slate-100 py-5 text-center text-xs text-slate-500">&copy; {{ date('Y') }} Multi Tenant Platform. All rights reserved.</div>
         </footer>
     </div>
 </body>

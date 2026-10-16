@@ -97,6 +97,11 @@ class InventoryImportBatch extends TenantModel
         return $this->belongsTo(User::class, 'actor_id');
     }
 
+    public function confirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'confirmer_id');
+    }
+
     public function stockLogs(): HasMany
     {
         return $this->hasMany(StockLog::class, 'inventory_import_batch_id');

@@ -13,14 +13,14 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex, nofollow">
-        <title>{{ $title }} | MAGJP</title>
+        <title>{{ $title }} | Multi Tenant Platform</title>
         @vite(['resources/css/app.css'])
     </head>
     <body class="app-document bg-canvas text-ink antialiased">
         <main class="flex min-h-dvh items-center justify-center px-4 py-10 sm:px-6" aria-labelledby="workspace-status-title">
             <section class="w-full max-w-xl overflow-hidden rounded-surface border border-divider bg-surface">
                 <div class="border-b border-divider bg-surface-subtle px-5 py-4 sm:px-6">
-                    <p class="text-app-label text-ink">MAGJP</p>
+                    <p class="text-app-label text-ink">Multi Tenant Platform</p>
                     @if ($shopName)
                         <p class="mt-1 break-words text-app-body-sm text-ink-muted">{{ $shopName }}</p>
                     @endif
@@ -40,7 +40,7 @@
 
                     <div class="mt-6 rounded-control bg-surface-subtle px-4 py-3">
                         <p class="text-app-body-sm text-ink-muted">
-                            This page does not refresh automatically. Check again after the workspace status changes.
+                            Use Check again to see the latest shop status. Contact the platform administrator if you need help.
                         </p>
                     </div>
 

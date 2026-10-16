@@ -1,6 +1,9 @@
 *.log
 .DS_Store
 .env
+.env.*
+!.env.example
+!.env.*.example
 .env.browser
 .env.testing
 .env.backup
@@ -11,6 +14,7 @@
 /docker/production/provisioning.env
 /docker/production/legacy-copy.env
 /docker/production/tenant-lifecycle-lock.env
+/docker/production/deployment.env
 /docker/production/secrets/*
 !/docker/production/secrets/README.md
 !/docker/production/secrets/.gitignore
@@ -39,3 +43,7 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 __pycache__/
+/.impeccable/review/
+
+/.private/
+/*.sql

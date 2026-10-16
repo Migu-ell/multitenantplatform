@@ -6,6 +6,7 @@ use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -28,8 +29,9 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
+            'remember' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -43,10 +45,12 @@ class LoginRequest extends FormRequest
         $this->ensureIsNotRateLimited();
 
         $guard = $this->guardName();
-        $credentials = $this->only('email', 'password');
+        $identity = trim((string) $this->input('email'));
+        $credentials = ['password' => $this->input('password')];
         $credentials['is_active'] = true;
 
         if ($guard === 'central') {
+            $credentials['email'] = $identity;
             $credentials['role'] = 'super_admin';
         } elseif (! tenancy()->initialized || tenant('status') !== 'active') {
             RateLimiter::hit($this->throttleKey());
@@ -54,7 +58,24 @@ class LoginRequest extends FormRequest
             throw ValidationException::withMessages([
                 'email' => 'This tenant workspace is not active.',
             ]);
+        } elseif (str_contains($identity, '@')) {
+            $credentials['email'] = $identity;
+            $credentials[] = static function ($query): void {
+                $query->where(function ($query): void {
+                    $query->where('role', 'shop_admin')
+                        ->orWhere(function ($query): void {
+                            $query->whereIn('role', ['cashier', 'technician'])->whereNull('username');
+                        });
+                });
+            };
+        } else {
+            $credentials['username'] = strtolower($identity);
+            $credentials[] = static function ($query): void {
+                $query->whereIn('role', ['cashier', 'technician']);
+            };
         }
+
+        Auth::guard($guard)->setRememberDuration((int) config('auth.remember_minutes', 43_200));
 
         if (! Auth::guard($guard)->attempt($credentials, $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
@@ -62,6 +83,10 @@ class LoginRequest extends FormRequest
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),
             ]);
+        }
+
+        if (! $this->boolean('remember')) {
+            Cookie::queue(Cookie::forget(Auth::guard($guard)->getRecallerName()));
         }
 
         RateLimiter::clear($this->throttleKey());

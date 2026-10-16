@@ -3,43 +3,36 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\RequestPasswordCodeRequest;
+use App\Models\User;
+use App\Support\Auth\TenantPasswordChallenge;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PasswordResetLinkController extends Controller
 {
-    /**
-     * Display the password reset link request view.
-     */
     public function create(): View
     {
         return view('auth.forgot-password');
     }
 
-    /**
-     * Handle an incoming password reset link request.
-     *
-     * @throws ValidationException
-     */
-    public function store(Request $request): RedirectResponse
+    public function store(RequestPasswordCodeRequest $request, TenantPasswordChallenge $codes): RedirectResponse
     {
-        $request->validate([
-            'email' => ['required', 'email'],
-        ]);
+        $email = Str::lower(trim($request->validated('email')));
+        $user = User::where('email', $email)->where('role', 'shop_admin')->where('is_active', true)->first();
+        $challenge = (string) Str::uuid();
+        if ($user !== null) {
+            try {
+                $challenge = $codes->issue($user, 'forgot');
+            } catch (ValidationException) {
+                // A rate-limited address receives the same public response.
+            }
+        }
+        $request->session()->put('password_recovery_email', $email);
+        $request->session()->put('password_recovery_challenge', $challenge);
 
-        // We will send the password reset link to this user. Once we have attempted
-        // to send the link, we will examine the response then see the message we
-        // need to show to the user. Finally, we'll send out a proper response.
-        $status = Password::sendResetLink(
-            $request->only('email')
-        );
-
-        return $status == Password::RESET_LINK_SENT
-                    ? back()->with('status', __($status))
-                    : back()->withInput($request->only('email'))
-                        ->withErrors(['email' => __($status)]);
+        return redirect()->route('password.reset')->with('status', 'If this is an active shop admin account, a six-digit code has been sent to its registered email.');
     }
 }

@@ -3,9 +3,8 @@
 @php
 $steps = [
     1 => 'Upload',
-    2 => 'Map columns',
-    3 => 'Review',
-    4 => 'Result',
+    2 => 'Review',
+    3 => 'Result',
 ];
 @endphp
 

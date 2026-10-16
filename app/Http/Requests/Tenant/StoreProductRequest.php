@@ -25,6 +25,7 @@ class StoreProductRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'tracks_stock' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists(Category::class, 'id')],
             'sku' => [
@@ -42,8 +43,13 @@ class StoreProductRequest extends FormRequest
             ],
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'cost' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
-            'stock' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'stock' => ['required', 'integer', 'min:0', 'max:2147483647', function (string $attribute, mixed $value, \Closure $fail): void {
+                if ($this->has('tracks_stock') && ! $this->boolean('tracks_stock') && (int) $value !== 0) {
+                    $fail('Services must start with zero stock. Keep physical materials as separate tracked products.');
+                }
+            }],
             'low_stock_threshold' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'warranty_days' => ['prohibited'],
             'uom' => ['nullable', 'string', 'max:50'],
             'alt_uom' => ['nullable', 'string', 'max:50'],
             'alt_factor' => ['nullable', 'decimal:0,2', 'min:0', 'max:999999.99'],

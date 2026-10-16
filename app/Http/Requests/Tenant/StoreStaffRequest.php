@@ -17,9 +17,17 @@ class StoreStaffRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:150', Rule::unique(User::class, 'email')],
+            'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/\A[a-z0-9][a-z0-9._-]*\z/', Rule::unique(User::class, 'username')],
+            'email' => ['nullable', 'email:rfc', 'max:150', Rule::unique(User::class, 'email')],
             'role' => ['required', Rule::in(['cashier', 'technician'])],
             'password' => ['required', 'string', 'min:12', 'max:255'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('username'))) {
+            $this->merge(['username' => strtolower(trim($this->input('username')))]);
+        }
     }
 }

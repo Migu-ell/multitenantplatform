@@ -8,6 +8,56 @@ use App\ValueObjects\Imports\TabularImportData;
 
 final class SafeCsvInventoryReader
 {
+    public function __construct(private readonly string $configPrefix = 'imports.inventory') {}
+
+    private function limit(string $key, int $default): int
+    {
+        return (int) config($this->configPrefix.'.'.$key, config('imports.inventory.'.$key, $default));
+    }
+
+    /** @return \Generator<int,array{headers:list<string|null>}|array{row:int,values:list<string|null>}> */
+    public function stream(InventoryImportSource $source): \Generator
+    {
+        $this->assertFileSize($source->path);
+        $handle = fopen($source->path, 'rb');
+        if ($handle === false) {
+            throw InventoryImportException::for('file_unreadable');
+        }
+        try {
+            $lineNumber = 1;
+            $headerRecord = $this->nextRecord($handle, true, $lineNumber);
+            while ($headerRecord !== null && trim($headerRecord['contents']) === '') {
+                $headerRecord = $this->nextRecord($handle, false, $lineNumber);
+            }
+            if ($headerRecord === null) {
+                throw InventoryImportException::for('no_records');
+            }
+            $delimiter = $this->delimiter($headerRecord['contents']);
+            $headers = $this->cells($headerRecord['contents'], $delimiter, true);
+            yield ['headers' => $headers];
+            $count = 0;
+            while (($record = $this->nextRecord($handle, false, $lineNumber)) !== null) {
+                if (trim($record['contents']) === '') {
+                    continue;
+                }
+                $values = $this->cells($record['contents'], $delimiter, false);
+                if (count($values) > count($headers)) {
+                    throw InventoryImportException::for('invalid_csv');
+                }
+                $count++;
+                if ($count > $this->limit('max_rows', 5_000)) {
+                    throw InventoryImportException::for('record_limit');
+                }
+                yield ['row' => $record['row'], 'values' => array_pad($values, count($headers), null)];
+            }
+            if ($count === 0) {
+                throw InventoryImportException::for('no_records');
+            }
+        } finally {
+            fclose($handle);
+        }
+    }
+
     public function read(InventoryImportSource $source): TabularImportData
     {
         $this->assertFileSize($source->path);
@@ -29,7 +79,7 @@ final class SafeCsvInventoryReader
                 }
 
                 $records[] = ['row' => $record['row'], 'record' => $record['contents']];
-                if (count($records) > (int) config('imports.inventory.max_rows', 5_000) + 1) {
+                if (count($records) > $this->limit('max_rows', 5_000) + 1) {
                     throw InventoryImportException::for('record_limit');
                 }
             }
@@ -71,7 +121,7 @@ final class SafeCsvInventoryReader
             throw InventoryImportException::for('file_unreadable');
         }
 
-        if ($size > (int) config('imports.inventory.max_file_bytes', 10_485_760)) {
+        if ($size > $this->limit('max_file_bytes', 10_485_760)) {
             throw InventoryImportException::for('file_too_large');
         }
     }
@@ -82,7 +132,7 @@ final class SafeCsvInventoryReader
         $record = '';
         $quoted = false;
         $startLine = $lineNumber;
-        $maximumBytes = (int) config('imports.inventory.max_line_bytes', 65_536);
+        $maximumBytes = $this->limit('max_line_bytes', 65_536);
 
         while (($character = fgetc($handle)) !== false) {
             if ($character === '"') {
@@ -167,13 +217,13 @@ final class SafeCsvInventoryReader
     private function cells(string $record, string $delimiter, bool $header): array
     {
         $cells = str_getcsv($record, $delimiter, '"', '');
-        if (count($cells) > (int) config('imports.inventory.max_columns', 32)) {
+        if (count($cells) > $this->limit('max_columns', 32)) {
             throw InventoryImportException::for('column_limit');
         }
 
         $normalized = [];
         foreach ($cells as $cell) {
-            if (mb_strlen($cell) > (int) config('imports.inventory.max_cell_characters', 4_096)) {
+            if (mb_strlen($cell) > $this->limit('max_cell_characters', 4_096)) {
                 throw InventoryImportException::for('cell_limit');
             }
 

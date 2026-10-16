@@ -5,8 +5,8 @@
             <a href="{{ route('app.customers.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
                 <i class="fas fa-arrow-left"></i> Back to Customers
             </a>
-            <h1 class="text-3xl font-bold text-gray-900">Edit Customer: {{ $customer->name }}</h1>
-            <p class="text-gray-600 mt-2">Update customer information</p>
+            <h1 class="text-3xl font-bold text-gray-900">Edit {{ $customer->name }}</h1>
+            <p class="text-gray-600 mt-2">Update this customer's contact details.</p>
         </div>
 
         <!-- Edit Form -->

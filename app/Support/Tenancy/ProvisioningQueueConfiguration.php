@@ -20,6 +20,7 @@ final class ProvisioningQueueConfiguration
         if (! is_array($connection)
             || ($connection['driver'] ?? null) !== 'database'
             || ($connection['connection'] ?? null) !== 'central'
+            || ($connection['central'] ?? null) !== true
             || ($connection['table'] ?? null) !== 'jobs'
             || ($connection['queue'] ?? null) !== 'provisioning'
             || ($connection['after_commit'] ?? null) !== true

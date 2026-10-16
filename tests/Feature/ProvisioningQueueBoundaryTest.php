@@ -6,9 +6,11 @@ use App\Exceptions\TenantProvisioningException;
 use App\Jobs\ProvisionTenant;
 use App\Models\Tenant;
 use App\Support\Tenancy\ProvisioningQueueConfiguration;
+use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -116,6 +118,48 @@ test('committed provisioning job has encrypted identity-only payload', function 
     }
 });
 
+test('central provisioning payload stays tenant-free and clears stale worker context', function (): void {
+    [$tenant] = provisionTestTenant(
+        'queue-context-'.Str::lower(Str::random(10)),
+        'queue-context-'.Str::lower(Str::random(10)).'.test',
+    );
+    $centralStoragePath = storage_path();
+    $central = DB::connection('central');
+    $queuedJobId = null;
+
+    try {
+        initializeTestTenant($tenant);
+        $job = new ProvisionTenant((string) Str::uuid(), 1);
+        $queuedJobId = Queue::connection('central_database')->push(
+            $job->beforeCommit(),
+            '',
+            'provisioning',
+        );
+        $payload = json_decode(
+            (string) $central->table('jobs')->where('id', $queuedJobId)->value('payload'),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+
+        expect(array_key_exists('tenant_id', $payload))->toBeFalse();
+
+        $workerJob = Mockery::mock(QueueJob::class);
+        $workerJob->shouldReceive('payload')->andReturn($payload);
+        event(new JobProcessing('central_database', $workerJob));
+
+        expect(tenancy()->initialized)->toBeFalse()
+            ->and(storage_path())->toBe($centralStoragePath);
+    } finally {
+        if (tenancy()->initialized) {
+            tenancy()->end();
+        }
+
+        if ($queuedJobId !== null) {
+            $central->table('jobs')->where('id', $queuedJobId)->delete();
+        }
+    }
+});
+
 test('queue insert failure rolls back attempt and exposes only a safe error', function (): void {
     $central = DB::connection('central');
     $tenantId = 'queue-failure-'.Str::lower(Str::random(10));
@@ -166,6 +210,7 @@ test('provisioning queue safety invariant rejects unsafe configuration', functio
         foreach ([
             ['driver' => 'redis'],
             ['connection' => 'tenant'],
+            ['central' => false],
             ['table' => 'other_jobs'],
             ['queue' => 'default'],
             ['after_commit' => false],
@@ -176,6 +221,12 @@ test('provisioning queue safety invariant rejects unsafe configuration', functio
             expect(fn () => ProvisioningQueueConfiguration::assertValid())
                 ->toThrow(RuntimeException::class, 'unsafe');
         }
+
+        $withoutCentralMarker = $original;
+        unset($withoutCentralMarker['central']);
+        config()->set('queue.connections.central_database', $withoutCentralMarker);
+        expect(fn () => ProvisioningQueueConfiguration::assertValid())
+            ->toThrow(RuntimeException::class, 'unsafe');
 
         config()->set('queue.connections.central_database', $original);
         foreach ([ProvisionTenant::TIMEOUT, (int) $original['retry_after']] as $unsafeLease) {

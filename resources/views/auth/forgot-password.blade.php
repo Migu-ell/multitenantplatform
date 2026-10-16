@@ -1,8 +1,8 @@
 <x-guest-layout>
     <div class="mb-6">
-        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">Account Recovery</p>
-        <h1 class="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Reset your password</h1>
-        <p class="mt-2 text-sm leading-6 text-slate-600">Enter your account email and we will send a secure link so you can create a new password.</p>
+        <h1 class="text-2xl font-semibold tracking-tight text-slate-950">Reset your password</h1>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Enter your shop administrator email. We will send a six-digit code to verify the reset request.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600">Staff members: ask your shop administrator to reset your password.</p>
     </div>
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
@@ -17,7 +17,7 @@
         </div>
 
         <x-primary-button class="w-full">
-            Send reset link
+            Send email code
         </x-primary-button>
 
         <div class="text-center">

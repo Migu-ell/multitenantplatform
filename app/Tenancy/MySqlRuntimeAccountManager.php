@@ -399,21 +399,9 @@ final class MySqlRuntimeAccountManager
             $connection,
             "REVOKE ALL PRIVILEGES, GRANT OPTION FROM {$account}",
         );
-        $this->assertUsageOnly($connection, $account);
         $this->terminateAccountSessions(
             (string) $credential->runtime_username,
         );
-    }
-
-    private function assertUsageOnly(Connection $connection, string $account): void
-    {
-        foreach ($connection->select("SHOW GRANTS FOR {$account}") as $grantRow) {
-            $grant = (string) array_values((array) $grantRow)[0];
-
-            if (! str_starts_with($grant, 'GRANT USAGE ON *.* TO ')) {
-                throw new \RuntimeException('Tenant runtime account still has privileges.');
-            }
-        }
     }
 
     /** @param list<int> $protectedSessionIds */

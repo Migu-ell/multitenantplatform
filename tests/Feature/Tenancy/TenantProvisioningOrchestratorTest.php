@@ -20,6 +20,7 @@ use App\Tenancy\TenantDatabaseOwnershipMarker;
 use App\Tenancy\TenantMigrationRunner;
 use App\Tenancy\TenantRuntimeCredentialIssuer;
 use App\Tenancy\TenantRuntimePrivilegeVerifier;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -65,6 +66,56 @@ test('provisioning resumes safely from every durable checkpoint', function (Prov
     'administrator created' => ProvisioningStage::AdminCreated,
     'verified' => ProvisioningStage::Verified,
 ]);
+
+test('normal activation does not read legacy copy records', function (): void {
+    [$tenant, $attempt] = prepareOrchestratorAttemptAt(ProvisioningStage::Verified);
+    $legacyCopyReads = 0;
+
+    DB::listen(static function (QueryExecuted $event) use (&$legacyCopyReads): void {
+        if ($event->connectionName === 'central'
+            && preg_match('/\btenant_data_copies\b/i', $event->sql) === 1
+        ) {
+            $legacyCopyReads++;
+        }
+    });
+
+    app(ProvisionTenantAction::class)->provision(
+        (string) $attempt->getKey(),
+        (int) $attempt->run_generation,
+    );
+
+    expect($attempt->fresh()->state)->toBe(ProvisioningAttemptState::Succeeded)
+        ->and($tenant->fresh()->status)->toBe('active')
+        ->and($legacyCopyReads)->toBe(0);
+});
+
+test('legacy readiness still requires its copy record', function (): void {
+    [$tenant, $attempt] = prepareOrchestratorAttemptAt(ProvisioningStage::Verified);
+    app(ProvisionTenantAction::class)->provision(
+        (string) $attempt->getKey(),
+        (int) $attempt->run_generation,
+    );
+
+    // Model a legacy attempt with otherwise complete provisioning evidence.
+    DB::connection('central')->table('tenant_provisioning_attempts')
+        ->where('id', $attempt->getKey())
+        ->update([
+            'workflow' => 'legacy_copy',
+            'admin_created_at' => null,
+            'data_copied_at' => now(),
+        ]);
+    $legacyCopyReads = 0;
+    DB::listen(static function (QueryExecuted $event) use (&$legacyCopyReads): void {
+        if ($event->connectionName === 'central'
+            && preg_match('/\btenant_data_copies\b/i', $event->sql) === 1
+        ) {
+            $legacyCopyReads++;
+        }
+    });
+
+    expect($tenant->fresh()->isReadyForActivation())->toBeFalse()
+        ->and($legacyCopyReads)->toBeGreaterThan(0);
+});
 
 test('duplicate job and stale failed callback cannot overwrite success', function (): void {
     [$tenant, $attempt] = prepareOrchestratorAttemptAt(ProvisioningStage::Pending);

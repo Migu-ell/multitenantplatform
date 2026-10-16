@@ -1,0 +1,18 @@
+<?php
+
+namespace App\Http\Requests\Auth;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class RequestPasswordCodeRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return tenancy()->initialized;
+    }
+
+    public function rules(): array
+    {
+        return ['email' => ['required', 'email', 'max:255']];
+    }
+}

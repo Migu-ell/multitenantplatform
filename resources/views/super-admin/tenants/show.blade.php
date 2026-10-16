@@ -47,7 +47,7 @@
                         Edit Tenant
                     </x-button>
                     @if ($tenant->status === 'failed')
-                        <button type="button" @click="$dispatch('open-modal', 'repair-tenant')" class="rounded-xl bg-amber-100 px-4 py-2.5 text-sm font-semibold text-amber-900">Repair provisioning</button>
+                        <button type="button" @click="$dispatch('open-modal', 'repair-tenant')" class="rounded-xl bg-amber-100 px-4 py-2.5 text-sm font-semibold text-amber-900">Retry account setup</button>
                     @endif
                 </div>
             </div>
@@ -102,7 +102,7 @@
                     <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"><i class="fas fa-shield-alt"></i></span>
                     <div>
                         <h2 class="text-base font-semibold text-slate-950">Account Details</h2>
-                        <p class="text-sm text-slate-500">Workspace access and domain.</p>
+                        <p class="text-sm text-slate-500">Sign-in details and domain.</p>
                     </div>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
@@ -168,18 +168,18 @@
                 @csrf
 
                 <div class="pr-10">
-                    <h2 id="repair-tenant-title" class="text-lg font-semibold text-slate-950">Repair {{ $tenant->shop_name }}</h2>
-                    <p class="mt-1 text-sm text-slate-500">Retry this failed provisioning attempt from its safe checkpoint.</p>
+                    <h2 id="repair-tenant-title" class="text-lg font-semibold text-slate-950">Retry setup for {{ $tenant->shop_name }}</h2>
+                    <p class="mt-1 text-sm text-slate-500">Setup will resume from the last completed step.</p>
                 </div>
 
                 @if ($tenant->provisioning_error)
                     <div class="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                        <p class="font-semibold">Provisioning failed</p>
-                        <p class="mt-1">The latest provisioning attempt did not complete.</p>
+                        <p class="font-semibold">Shop setup failed</p>
+                        <p class="mt-1">The last setup attempt did not finish.</p>
                     </div>
                 @endif
 
-                <p class="mt-5 text-sm text-slate-600">Enter a new temporary password for the shop administrator. CESSNET hashes it before the repair job is queued.</p>
+                <p class="mt-5 text-sm text-slate-600">Enter a new temporary password for the shop administrator. Setup will be queued after you submit it.</p>
 
                 <div class="mt-5">
                     <x-input-label for="admin_password" value="Temporary shop admin password" />
@@ -190,7 +190,7 @@
 
                 <div class="mt-6 flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
                     <button type="button" class="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100" x-on:click="$dispatch('close-modal', 'repair-tenant')">Cancel</button>
-                    <x-button type="submit">Queue repair</x-button>
+                    <x-button type="submit">Retry setup</x-button>
                 </div>
             </form>
         </x-modal>

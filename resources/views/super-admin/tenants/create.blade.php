@@ -8,7 +8,7 @@
                 </a>
                 <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Onboarding</p>
                 <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Create New Tenant</h1>
-                <p class="max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">Add a shop to the platform and configure its primary owner account.</p>
+                <p class="max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">Add a shop and its owner account.</p>
             </div>
         </section>
         <x-card>
@@ -29,7 +29,6 @@
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <x-input label="Contact Number" name="phone_number" type="tel" placeholder="+63 9XX XXXX XXX" />
-                    <x-input label="Username" name="username" placeholder="admin username" required />
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

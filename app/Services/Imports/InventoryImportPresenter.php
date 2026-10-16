@@ -19,6 +19,7 @@ final class InventoryImportPresenter
         'staged_hash_mismatch' => 'The prepared data failed its integrity check. Start a new import.',
         'lock_timeout' => 'Another inventory import is running. Wait for it to finish, then try again.',
         'import_failed' => 'The import could not be completed. Start a new import or contact the platform operator.',
+        'approval_missing' => 'This import has no recorded approver. No inventory was changed. Keep the source for manager reconciliation.',
         'validation_interrupted' => 'Validation was interrupted safely. Review the mapping and try again.',
     ];
 

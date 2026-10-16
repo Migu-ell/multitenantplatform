@@ -8,6 +8,7 @@ function requestBody(operation) {
         client_operation_id: operation.client_operation_id,
         occurred_at: operation.created_at_local,
         payment_method: 'cash',
+        customer_name: operation.customer_name ?? null,
         amount_paid: operation.amount_paid,
         discount: operation.discount ?? null,
         discount_type: operation.discount_type ?? 'amount',
@@ -16,6 +17,8 @@ function requestBody(operation) {
             id: item.id,
             quantity: item.quantity,
             expected_unit_price: item.expected_unit_price,
+            ...(Object.hasOwn(item, 'expected_identity_version')
+                ? { expected_identity_version: item.expected_identity_version } : {}),
         })),
     };
 }
@@ -38,6 +41,64 @@ function safeMessage(payload, fallback) {
     return typeof payload?.message === 'string' && payload.message.trim() !== ''
         ? payload.message
         : fallback;
+}
+
+function retryAfterSeconds(response) {
+    const seconds = Number(response.headers.get('Retry-After'));
+    return Number.isInteger(seconds) && seconds > 0 ? Math.min(seconds, 300) : null;
+}
+
+export async function refreshOfflineSession({ ownerKey, url }) {
+    let endpoint;
+    try {
+        const syncUrl = new URL(url, window.location.href);
+        if (syncUrl.origin !== window.location.origin || !ownerKey) {
+            return { status: 'blocked', message: 'The saved sale account or sync address could not be verified.' };
+        }
+        endpoint = new URL('/sales/offline-session', syncUrl.origin);
+    } catch {
+        return { status: 'blocked', message: 'The sale sync address could not be verified.' };
+    }
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    try {
+        const response = await fetch(endpoint, {
+            signal: controller.signal,
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            redirect: 'manual',
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        if ([401, 419, 428].includes(response.status) || response.redirected || response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+            return { status: 'auth-required' };
+        }
+        if (response.status === 403) {
+            return { status: 'blocked', message: 'Your account cannot sync saved sales.' };
+        }
+        if (response.status === 429 || response.status >= 500) {
+            return { status: 'transient', retryAfterSeconds: retryAfterSeconds(response) };
+        }
+        if (!response.ok) {
+            return { status: 'blocked', message: 'The account verification response was not recognized.' };
+        }
+        const payload = await responseJson(response);
+        const data = payload?.data;
+        if (typeof data?.owner_key !== 'string' || typeof data?.csrf_token !== 'string' || data.csrf_token.trim() === '') {
+            return { status: 'blocked', message: 'The account verification response was incomplete.' };
+        }
+        if (data.owner_key !== ownerKey) {
+            return { status: 'blocked', message: 'The signed-in account changed. Pending sales have been kept. Sign in with the original account to recover them.' };
+        }
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) meta.content = data.csrf_token;
+        return { status: 'ready', csrfToken: data.csrf_token };
+    } catch {
+        return { status: 'transient' };
+    } finally {
+        window.clearTimeout(timeout);
+    }
 }
 
 async function syncOfflineSalesUnlocked({
@@ -83,33 +144,46 @@ async function syncOfflineSalesUnlocked({
     onProgress({ operation, synced: 0, total: operations.length });
 
     let response;
-    try {
-        response = await fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            body: JSON.stringify(requestBody(operation)),
-        });
-    } catch {
-        await updateOfflineSale(ownerKey, operation.client_operation_id, {
-            attempts: Number(operation.attempts ?? 0) + 1,
-            last_error: 'The connection was interrupted before this sale could sync.',
-        });
-
-        return { status: 'transient', synced: 0 };
+    let payload;
+    const body = JSON.stringify(requestBody(operation));
+    let token = csrfToken;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 15_000);
+        try {
+            response = await fetch(url, {
+                signal: controller.signal,
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': token,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body,
+            });
+            payload = await responseJson(response);
+        } catch {
+            await updateOfflineSale(ownerKey, operation.client_operation_id, {
+                attempts: Number(operation.attempts ?? 0) + 1,
+                last_error: 'The connection was interrupted before this sale could sync.',
+            });
+            return { status: 'transient', synced: 0 };
+        } finally {
+            window.clearTimeout(timeout);
+        }
+        if (response.status !== 419 || attempt === 1) break;
+        const session = await refreshOfflineSession({ ownerKey, url });
+        if (session.status !== 'ready') return { ...session, synced: 0 };
+        token = session.csrfToken;
     }
-
-    const payload = await responseJson(response);
 
     if (
         response.status === 401
         || response.status === 419
+        || response.status === 428
         || response.redirected
     ) {
         return { status: 'auth-required', synced: 0 };
@@ -132,8 +206,10 @@ async function syncOfflineSalesUnlocked({
             state: 'synced-awaiting-catalog',
             review_code: null,
             conflicts: [],
-            last_error: 'Sale accepted. Waiting for a fresh catalog before releasing reserved stock.',
+            last_error: 'Sale recorded. Refresh the product list to update available stock.',
             synced_at_local: new Date().toISOString(),
+            server_sale_id: result.sale_id ?? null,
+            server_receipt: result,
         });
 
         return {
@@ -183,13 +259,10 @@ async function syncOfflineSalesUnlocked({
             ),
         });
 
-        const retryAfter = Number(response.headers.get('Retry-After'));
         return {
             status: 'transient',
             synced: 0,
-            retryAfterSeconds: Number.isInteger(retryAfter) && retryAfter > 0
-                ? Math.min(retryAfter, 300)
-                : null,
+            retryAfterSeconds: retryAfterSeconds(response),
         };
     }
 
@@ -205,15 +278,20 @@ async function syncOfflineSalesUnlocked({
     return { status: 'review', synced: 0 };
 }
 
-export async function syncOfflineSales(options) {
-    if (navigator.locks?.request) {
-        return navigator.locks.request(
-            `magjp-pos-sync:${options.ownerKey}`,
-            { mode: 'exclusive' },
-            () => syncOfflineSalesUnlocked(options),
-        );
+export async function withOfflinePosSyncLock(ownerKey, callback) {
+    if (!navigator.locks?.request) {
+        throw new Error('This browser cannot coordinate sale sync safely. Open the POS in a supported browser over HTTPS. Saved sales remain on this device.');
     }
 
-    // The server deduplicates client_operation_id when the browser has no Web Locks API.
-    return syncOfflineSalesUnlocked(options);
+    return navigator.locks.request(
+        `magjp-pos-sync:${ownerKey}`,
+        { mode: 'exclusive' },
+        callback,
+    );
+}
+
+export async function syncOfflineSales(options) {
+    return options.lockHeld
+        ? syncOfflineSalesUnlocked(options)
+        : withOfflinePosSyncLock(options.ownerKey, () => syncOfflineSalesUnlocked(options));
 }

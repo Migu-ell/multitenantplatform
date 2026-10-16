@@ -1,18 +1,27 @@
 <x-layouts.app>
     <div class="max-w-7xl mx-auto">
         <!-- Page Header -->
-        <div class="mb-8 flex justify-between items-center">
-            <div>
-                <h1 class="text-3xl font-bold text-gray-900">Customers</h1>
-                <p class="text-gray-600 mt-2">Manage your customer database</p>
-            </div>
-            <x-button href="{{ route('app.customers.create') }}" variant="primary">
-                <i class="fas fa-plus"></i> Add Customer
-            </x-button>
+        <div class="mb-6">
+            <x-page-summary-hero page="customers" eyebrow="Shop Customers" title="Customers"
+                                 description="Find and update customer records." :stats="$pageSummary">
+                <x-slot:actions>
+                    <x-button href="{{ route('app.customers.create') }}" variant="primary">
+                        <i class="fas fa-plus"></i> Add Customer
+                    </x-button>
+                </x-slot:actions>
+            </x-page-summary-hero>
         </div>
 
         <!-- Customers Table -->
         <x-card>
+            <form method="GET" action="{{ route('app.customers.index') }}" role="search" class="mb-5 flex flex-wrap items-end gap-3">
+                <div class="min-w-0 flex-1">
+                    <label for="customers-search" class="form-label">Customer name</label>
+                    <input id="customers-search" name="q" type="search" value="{{ $search }}" maxlength="100" class="form-control w-full" placeholder="Search customer">
+                </div>
+                <x-list-sort id="customers-sort" :value="$sort" />
+                <button type="submit" class="btn-secondary">Apply filters</button>
+            </form>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="border-b border-gray-200">
@@ -37,7 +46,7 @@
                                         </a>
                                         <form action="{{ route('app.customers.destroy', $customer->id) }}"
                                               method="POST" class="inline"
-                                              onsubmit="return confirm('Are you sure?')">
+                                              data-confirm-title="Delete this customer?" data-confirm-message="This removes the customer contact from the directory. Check that you selected the correct customer.">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="text-red-600 hover:text-red-900 text-sm font-medium">
@@ -50,7 +59,7 @@
                         @empty
                             <tr>
                                 <td colspan="4" class="py-8 text-center text-gray-500">
-                                    No customers found. <a href="{{ route('app.customers.create') }}" class="text-green-600 hover:underline">Add one</a>
+                                    No customers yet. <a href="{{ route('app.customers.create') }}" class="text-green-600 hover:underline">Add a customer</a>
                                 </td>
                             </tr>
                         @endforelse
@@ -62,7 +71,7 @@
         <!-- Pagination -->
         @if ($customers->hasPages())
             <div class="mt-6">
-                {{ $customers->links() }}
+                <x-analytics-pagination :paginator="$customers" label="Customer pages" />
             </div>
         @endif
     </div>

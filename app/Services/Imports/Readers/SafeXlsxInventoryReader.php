@@ -15,6 +15,13 @@ use ZipArchive;
 
 final class SafeXlsxInventoryReader
 {
+    public function __construct(private readonly string $configPrefix = 'imports.inventory') {}
+
+    private function limit(string $key, int|float $default): int|float
+    {
+        return config($this->configPrefix.'.'.$key, config('imports.inventory.'.$key, $default));
+    }
+
     /** @return list<string> */
     public function worksheetNames(InventoryImportSource $source): array
     {
@@ -28,7 +35,7 @@ final class SafeXlsxInventoryReader
         }
 
         if ($names === []
-            || count($names) > (int) config('imports.inventory.xlsx.max_worksheets', 32)
+            || count($names) > (int) $this->limit('xlsx.max_worksheets', 32)
         ) {
             throw InventoryImportException::for('worksheet_limit');
         }
@@ -49,7 +56,7 @@ final class SafeXlsxInventoryReader
 
             $worksheetInfo = $reader->listWorksheetInfo($source->path);
             if ($worksheetInfo === []
-                || count($worksheetInfo) > (int) config('imports.inventory.xlsx.max_worksheets', 32)) {
+                || count($worksheetInfo) > (int) $this->limit('xlsx.max_worksheets', 32)) {
                 throw InventoryImportException::for('worksheet_limit');
             }
 
@@ -59,13 +66,18 @@ final class SafeXlsxInventoryReader
                 throw InventoryImportException::for('worksheet_required');
             }
 
-            $maximumRows = (int) config('imports.inventory.max_rows', 5_000) + 1;
-            $maximumColumns = (int) config('imports.inventory.max_columns', 32);
+            $maximumRows = (int) $this->limit('max_rows', 5_000) + 1;
+            $maximumColumns = (int) $this->limit('max_columns', 32);
             if ((int) $selectedInfo['totalRows'] > $maximumRows) {
                 throw InventoryImportException::for('record_limit');
             }
             if ((int) $selectedInfo['totalColumns'] > $maximumColumns) {
                 throw InventoryImportException::for('column_limit');
+            }
+            $maximumLoadedCells = $this->limit('xlsx.max_loaded_cells', 0);
+            if ($maximumLoadedCells > 0
+                && (int) $selectedInfo['totalRows'] * (int) $selectedInfo['totalColumns'] > $maximumLoadedCells) {
+                throw InventoryImportException::for('record_limit');
             }
 
             $reader->setLoadSheetsOnly([$selectedWorksheet]);
@@ -110,7 +122,7 @@ final class SafeXlsxInventoryReader
                         throw InventoryImportException::for('invalid_xlsx');
                     }
 
-                    if (is_string($value) && mb_strlen($value) > (int) config('imports.inventory.max_cell_characters', 4_096)) {
+                    if (is_string($value) && mb_strlen($value) > (int) $this->limit('max_cell_characters', 4_096)) {
                         throw InventoryImportException::for('cell_limit');
                     }
 
@@ -153,7 +165,7 @@ final class SafeXlsxInventoryReader
         if ($size === false) {
             throw InventoryImportException::for('file_unreadable');
         }
-        if ($size > (int) config('imports.inventory.max_file_bytes', 10_485_760)) {
+        if ($size > (int) $this->limit('max_file_bytes', 10_485_760)) {
             throw InventoryImportException::for('file_too_large');
         }
 
@@ -163,13 +175,13 @@ final class SafeXlsxInventoryReader
         }
 
         try {
-            if ($zip->numFiles > (int) config('imports.inventory.xlsx.max_zip_entries', 1_024)) {
+            if ($zip->numFiles > (int) $this->limit('xlsx.max_zip_entries', 1_024)) {
                 throw InventoryImportException::for('unsafe_archive');
             }
 
             $totalUncompressed = 0;
-            $maxUncompressed = (int) config('imports.inventory.xlsx.max_uncompressed_bytes', 67_108_864);
-            $maxRatio = (float) config('imports.inventory.xlsx.max_compression_ratio', 100);
+            $maxUncompressed = (int) $this->limit('xlsx.max_uncompressed_bytes', 67_108_864);
+            $maxRatio = (float) $this->limit('xlsx.max_compression_ratio', 100);
 
             for ($index = 0; $index < $zip->numFiles; $index++) {
                 $stat = $zip->statIndex($index);
@@ -196,8 +208,8 @@ final class SafeXlsxInventoryReader
                 }
 
                 if (str_ends_with($lowerName, '.xml') || str_ends_with($lowerName, '.rels')) {
-                    $content = $zip->getFromIndex($index, $maxUncompressed + 1);
-                    if ($content === false) {
+                    $content = $zip->getFromIndex($index, $entrySize + 1);
+                    if ($content === false || strlen($content) !== $entrySize) {
                         throw InventoryImportException::for('unsafe_archive');
                     }
                     if (stripos($content, '<!DOCTYPE') !== false || stripos($content, '<!ENTITY') !== false) {

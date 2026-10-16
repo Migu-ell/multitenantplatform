@@ -21,6 +21,7 @@ final class InventoryImportWorkflowException extends RuntimeException
         'storage_failed' => 'The inventory import could not be stored safely.',
         'validation_failed' => 'The inventory import contains validation errors.',
         'import_failed' => 'The inventory import could not be completed.',
+        'approval_missing' => 'This import has no recorded approver. No inventory was changed. Keep the source for manager reconciliation.',
         'tenant_context_missing' => 'The tenant context is unavailable for this inventory import.',
     ];
 

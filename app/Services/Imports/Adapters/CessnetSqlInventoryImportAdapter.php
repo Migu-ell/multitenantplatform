@@ -22,6 +22,13 @@ final class CessnetSqlInventoryImportAdapter implements InventoryImportAdapter
         ],
     ];
 
+    public function __construct(private readonly string $configPrefix = 'imports.inventory') {}
+
+    private function limit(string $key, int $default): int
+    {
+        return (int) config($this->configPrefix.'.'.$key, $default);
+    }
+
     public function supports(InventoryImportSource $source): bool
     {
         return in_array($source->extension, ['sql', 'txt'], true);
@@ -47,7 +54,7 @@ final class CessnetSqlInventoryImportAdapter implements InventoryImportAdapter
 
     public function parseContents(string $sql): InventoryImportDataset
     {
-        if (strlen($sql) > (int) config('imports.inventory.max_file_bytes', 10_485_760)) {
+        if (strlen($sql) > $this->limit('max_file_bytes', 10_485_760)) {
             throw InventoryImportException::for('file_too_large');
         }
 
@@ -131,7 +138,7 @@ final class CessnetSqlInventoryImportAdapter implements InventoryImportAdapter
                 $recordCount++;
             }
 
-            if ($recordCount > (int) config('imports.inventory.max_rows', 5_000)) {
+            if ($recordCount > $this->limit('max_rows', 5_000)) {
                 throw InventoryImportException::for('record_limit');
             }
         }
@@ -160,8 +167,8 @@ final class CessnetSqlInventoryImportAdapter implements InventoryImportAdapter
     {
         $statement = '';
         $inQuote = false;
-        $maximumFileBytes = (int) config('imports.inventory.max_file_bytes', 10_485_760);
-        $maximumStatementBytes = (int) config('imports.inventory.max_line_bytes', 65_536);
+        $maximumFileBytes = $this->limit('max_file_bytes', 10_485_760);
+        $maximumStatementBytes = $this->limit('max_line_bytes', 65_536);
 
         while (($character = fgetc($handle)) !== false) {
             $bytesRead++;

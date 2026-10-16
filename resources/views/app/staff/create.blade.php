@@ -2,30 +2,15 @@
     <div class="max-w-4xl mx-auto">
         <!-- Page Header -->
         <div class="mb-8">
-            <a href="{{ route('app.staff.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+            <a href="{{ route('app.staff.index') }}" class="inline-flex min-h-11 items-center text-teal-700 hover:text-teal-900 text-sm font-medium mb-4">
                 <i class="fas fa-arrow-left"></i> Back to Staff
             </a>
-            <h1 class="text-3xl font-bold text-gray-900">Add New Staff Member</h1>
-            <p class="text-gray-600 mt-2">Create account for cashier or technician</p>
+            <h1 class="text-3xl font-bold text-gray-900">Add Staff Member</h1>
+            <p class="text-gray-600 mt-2">Create a cashier or technician account.</p>
         </div>
 
         <!-- Create Form -->
-        <x-card x-data="{
-            showPassword: false,
-            generatedPassword: '',
-            generatePassword() {
-                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-                this.generatedPassword = '';
-                for (let i = 0; i < 12; i++) {
-                    this.generatedPassword += chars.charAt(Math.floor(Math.random() * chars.length));
-                }
-                document.getElementById('password').value = this.generatedPassword;
-            },
-            copyPassword() {
-                navigator.clipboard.writeText(this.generatedPassword);
-                alert('Password copied to clipboard!');
-            }
-        }">
+        <x-card>
             <x-form-errors />
 
             <form action="{{ route('app.staff.store') }}" method="POST" class="space-y-6">
@@ -39,11 +24,18 @@
                 />
 
                 <x-input
-                    label="Email"
+                    label="Username"
+                    name="username"
+                    placeholder="e.g., ana.reyes"
+                    required
+                />
+                <p class="-mt-3 text-xs text-slate-600">Staff sign in with this username. Use 3–50 letters, numbers, dots, underscores or hyphens.</p>
+
+                <x-input
+                    label="Email (optional)"
                     name="email"
                     type="email"
                     placeholder="staff@example.com"
-                    required
                 />
 
                 <x-select
@@ -54,23 +46,8 @@
                     required
                 />
 
-                <!-- Password Generation -->
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Password</label>
-                    <div class="flex gap-2">
-                        <input type="text" id="password" name="password"
-                               class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500"
-                               placeholder="Generated password" readonly>
-                        <button type="button" @click="generatePassword()" class="px-4 py-2 bg-gray-200 text-gray-900 rounded-lg hover:bg-gray-300 font-medium text-sm">
-                            Generate
-                        </button>
-                        <button type="button" @click="copyPassword()" x-show="generatedPassword"
-                                class="px-4 py-2 bg-blue-200 text-blue-900 rounded-lg hover:bg-blue-300 font-medium text-sm">
-                            Copy
-                        </button>
-                    </div>
-                    <p class="text-xs text-gray-600 mt-1">Password will be auto-generated. Staff can change it on first login.</p>
-                </div>
+                <x-input label="Password" name="password" type="password" placeholder="At least 12 characters" required />
+                <p class="-mt-3 text-xs text-slate-600">If it is forgotten, reset it with a code sent to the shop administrator email.</p>
 
                 <div class="pt-4 flex justify-end gap-3">
                     <x-button href="{{ route('app.staff.index') }}" variant="secondary">

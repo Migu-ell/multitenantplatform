@@ -44,7 +44,6 @@ final class AssessTenantRuntimeReadiness
         $tenant->loadMissing([
             'currentProvisioningAttempt',
             'runtimeDatabaseCredential',
-            'dataCopy',
         ]);
 
         $attempt = $tenant->currentProvisioningAttempt;

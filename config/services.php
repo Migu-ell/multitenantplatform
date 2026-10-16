@@ -35,7 +35,13 @@ return [
         ],
     ],
 
+    'forecasting' => [
+        'model_version' => 'daily-v3-sarima101-0107-prophet-weekly-selective-refit',
+        'key' => env('ML_FORECASTING_KEY', ''),
+        'cache_connection' => env('ML_FORECAST_CACHE_CONNECTION', 'cache'),
+    ],
+
     'ml_service_url' => env('ML_SERVICE_URL', 'http://localhost:8001'),
-    'ml_forecasting_enabled' => env('ML_FORECASTING_ENABLED', true),
+    'ml_forecasting_enabled' => env('ML_FORECASTING_ENABLED', false),
 
 ];

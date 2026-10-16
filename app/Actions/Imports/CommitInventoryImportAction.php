@@ -11,6 +11,8 @@ use App\Models\Category;
 use App\Models\InventoryImportBatch;
 use App\Models\Product;
 use App\Models\StockLog;
+use App\Models\User;
+use App\Services\Forecasting\ForecastCache;
 use App\Services\Imports\InventoryImportDatasetCodec;
 use App\Services\Imports\InventoryImportReportWriter;
 use App\Services\Imports\PrivateInventoryImportStorage;
@@ -19,6 +21,7 @@ use App\ValueObjects\Imports\CanonicalInventoryProduct;
 use App\ValueObjects\Imports\InventoryImportDataset;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -93,7 +96,7 @@ final class CommitInventoryImportAction
             }
 
             try {
-                $completed = DB::connection('tenant')->transaction(
+                $completed = ForecastCache::withoutAutomaticInvalidation(fn () => DB::connection('tenant')->transaction(
                     fn (): InventoryImportBatch => $this->commitTransaction(
                         $batchId,
                         $dataset->products,
@@ -103,7 +106,7 @@ final class CommitInventoryImportAction
                         $claimedStrategy,
                     ),
                     3,
-                );
+                ));
             } catch (InventoryImportWorkflowException $exception) {
                 $this->markTerminalFailure(
                     $batchId,
@@ -239,6 +242,17 @@ final class CommitInventoryImportAction
             throw InventoryImportWorkflowException::for('batch_expired');
         }
 
+        if ($batch->confirmed_at === null || $batch->confirmer_id === null) {
+            throw InventoryImportWorkflowException::for('approval_missing');
+        }
+
+        $actor = $batch->confirmer_id === null
+            ? null
+            : User::query()->whereKey($batch->confirmer_id)->lockForUpdate()->first();
+        if ($actor === null || ! $actor->is_active || ! Gate::forUser($actor)->allows('update', $batch)) {
+            throw InventoryImportWorkflowException::for('import_failed');
+        }
+
         $batch->transitionTo(InventoryImportBatchStatus::Importing, [
             'import_started_at' => now(),
             'safe_failure_code' => null,
@@ -275,7 +289,15 @@ final class CommitInventoryImportAction
                     throw InventoryImportWorkflowException::for('duplicate_sku');
                 }
 
-                $existing->update($this->catalogAttributes($row, $categories));
+                $attributes = $this->catalogAttributes($row, $categories);
+                if (is_array($batch->mapping) && $batch->mapping !== []) {
+                    foreach (['cost', 'alt_uom', 'alt_factor', 'alt_price'] as $field) {
+                        if (! array_key_exists($field, $batch->mapping)) {
+                            unset($attributes[$field]);
+                        }
+                    }
+                }
+                $existing->update($attributes);
                 $updated++;
 
                 continue;
@@ -292,7 +314,7 @@ final class CommitInventoryImportAction
             if ($row->openingStock > 0) {
                 StockLog::query()->create([
                     'product_id' => $product->getKey(),
-                    'action_by' => $batch->actor_id,
+                    'action_by' => $batch->confirmer_id,
                     'inventory_import_batch_id' => $batch->getKey(),
                     'old_stock' => 0,
                     'new_stock' => $row->openingStock,
@@ -312,6 +334,10 @@ final class CommitInventoryImportAction
             'dispatch_state' => $attemptToken === null ? $batch->dispatch_state : 'completed',
             'dispatch_lease_expires_at' => null,
         ]);
+
+        if ($created > 0 || $updated > 0) {
+            app(ForecastCache::class)->invalidateTenant((string) tenant('id'));
+        }
 
         return $batch;
     }

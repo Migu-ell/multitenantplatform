@@ -3,61 +3,49 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\ConfirmPasswordCodeRequest;
 use App\Models\User;
+use App\Support\Auth\TenantPasswordChallenge;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class NewPasswordController extends Controller
 {
-    /**
-     * Display the password reset view.
-     */
-    public function create(Request $request): View
+    public function create(Request $request): View|RedirectResponse
     {
-        return view('auth.reset-password', ['request' => $request]);
+        if (! $request->session()->has('password_recovery_challenge')) {
+            return redirect()->route('password.request');
+        }
+
+        return view('auth.reset-password', [
+            'email' => $request->session()->get('password_recovery_email'),
+            'challengeId' => $request->session()->get('password_recovery_challenge'),
+        ]);
     }
 
-    /**
-     * Handle an incoming new password request.
-     *
-     * @throws ValidationException
-     */
-    public function store(Request $request): RedirectResponse
+    public function store(ConfirmPasswordCodeRequest $request, TenantPasswordChallenge $codes): RedirectResponse
     {
-        $request->validate([
-            'token' => ['required'],
-            'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
-        ]);
+        $data = $request->validated();
+        $email = Str::lower(trim($data['email']));
+        $user = User::where('email', $email)->where('role', 'shop_admin')->where('is_active', true)->first();
+        if ($user === null || $request->session()->get('password_recovery_email') !== $email
+            || $request->session()->get('password_recovery_challenge') !== $data['challenge_id']) {
+            throw ValidationException::withMessages(['code' => 'The code is invalid or expired. Request a new code.']);
+        }
+        $updated = $codes->complete($data['challenge_id'], $data['code'], $user, 'forgot', null,
+            function (User $target) use ($data): User {
+                $target->forceFill(['password' => $data['password'], 'remember_token' => Str::random(60)])->save();
 
-        // Here we will attempt to reset the user's password. If it is successful we
-        // will update the password on an actual user model and persist it to the
-        // database. Otherwise we will parse the error and return the response.
-        $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user) use ($request) {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
+                return $target;
+            });
+        event(new PasswordReset($updated));
+        $request->session()->forget(['password_recovery_email', 'password_recovery_challenge']);
+        $request->session()->regenerate();
 
-                event(new PasswordReset($user));
-            }
-        );
-
-        // If the password was successfully reset, we will redirect the user back to
-        // the application's home authenticated view. If there is an error we can
-        // redirect them back to where they came from with their error message.
-        return $status == Password::PASSWORD_RESET
-                    ? redirect()->route('login')->with('status', __($status))
-                    : back()->withInput($request->only('email'))
-                        ->withErrors(['email' => __($status)]);
+        return redirect()->route('login')->with('status', 'Password reset. Sign in with your new password.');
     }
 }

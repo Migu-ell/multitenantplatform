@@ -9,20 +9,27 @@ use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\TermsAcceptanceController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Tenant\AnalyticsController;
 use App\Http\Controllers\Tenant\CustomerController;
 use App\Http\Controllers\Tenant\DashboardController;
 use App\Http\Controllers\Tenant\DashboardSnapshotController;
+use App\Http\Controllers\Tenant\HistoricalImportController;
 use App\Http\Controllers\Tenant\ImportController;
 use App\Http\Controllers\Tenant\OfflineCatalogController;
 use App\Http\Controllers\Tenant\OfflineSaleSyncController;
+use App\Http\Controllers\Tenant\OfflineSessionController;
+use App\Http\Controllers\Tenant\PageSummaryController;
 use App\Http\Controllers\Tenant\ProductController;
+use App\Http\Controllers\Tenant\QuotationController;
 use App\Http\Controllers\Tenant\RepairJobController;
+use App\Http\Controllers\Tenant\RmaController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SettingsController;
 use App\Http\Controllers\Tenant\StaffController;
+use App\Http\Middleware\EnsureHistoricalImportsEnabled;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest:web')->group(function (): void {
@@ -34,42 +41,75 @@ Route::middleware('guest:web')->group(function (): void {
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
         ->middleware('throttle:5,1')
         ->name('password.email');
-    Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
+    Route::get('reset-password', [NewPasswordController::class, 'create'])
         ->name('password.reset');
+    Route::get('reset-password/{token}', fn () => redirect()->route('password.request'));
     Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->middleware('throttle:10,1')
         ->name('password.store');
 });
 
 Route::middleware(['auth:web', 'tenant.user'])->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::get('/legal/accept', [TermsAcceptanceController::class, 'create'])
+        ->name('tenant.legal.accept');
+    Route::post('/legal/accept', [TermsAcceptanceController::class, 'store'])
+        ->middleware('throttle:5,1')
+        ->name('tenant.legal.accept.store');
 
-    Route::get('verify-email', EmailVerificationPromptController::class)->name('verification.notice');
-    Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
-        ->middleware(['signed', 'throttle:6,1'])
-        ->name('verification.verify');
-    Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
-        ->middleware('throttle:6,1')
-        ->name('verification.send');
-    Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
-        ->name('password.confirm');
-    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
-    Route::put('password', [PasswordController::class, 'update'])->name('password.update');
+    // Existing offline sales remain replayable during policy renewal only.
+    Route::post('/sales/offline-sync', OfflineSaleSyncController::class)
+        ->middleware(['terms.accepted:web', 'role:shop_admin,cashier', 'throttle:sales'])
+        ->name('app.sales.offline-sync');
+
+    Route::middleware('terms.accepted:web')->group(function (): void {
+        Route::get('/page-summary/{page}', PageSummaryController::class)
+            ->middleware('throttle:dashboard-snapshots')
+            ->name('app.page-summary');
+
+        Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+        Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+        Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+        Route::get('verify-email', EmailVerificationPromptController::class)->name('verification.notice');
+        Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
+            ->middleware(['signed', 'throttle:6,1'])
+            ->name('verification.verify');
+        Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
+            ->middleware('throttle:6,1')
+            ->name('verification.send');
+        Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
+            ->name('password.confirm');
+        Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+        Route::put('password', [PasswordController::class, 'update'])->middleware('throttle:10,1')->name('password.update');
+        Route::get('/password/change', [PasswordController::class, 'edit'])->name('password.change');
+        Route::post('/password/code', [PasswordController::class, 'sendCode'])->middleware('throttle:5,1')->name('password.code');
+        Route::post('/profile/email-code', [ProfileController::class, 'sendEmailCode'])->middleware('throttle:5,1')->name('profile.email.code');
+    });
 });
 
-Route::middleware(['auth:web', 'tenant.user'])->name('app.')->group(function (): void {
+Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.')->group(function (): void {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::middleware('role:shop_admin')->group(function (): void {
+        Route::get('/rma', [RmaController::class, 'index'])->name('rma.index');
+        Route::post('/rma', [RmaController::class, 'store'])->middleware('throttle:tenant-writes')->name('rma.store');
+        Route::get('/rma/{claim}', [RmaController::class, 'show'])->name('rma.show');
+        Route::post('/rma/{claim}/resolve', [RmaController::class, 'resolve'])->middleware('throttle:tenant-writes')->name('rma.resolve');
+        Route::post('/rma/{claim}/release', [RmaController::class, 'release'])->middleware('throttle:tenant-writes')->name('rma.release');
+        Route::post('/rma/{claim}/manufacturer', [RmaController::class, 'recordManufacturerReview'])->middleware('throttle:tenant-writes')->name('rma.manufacturer');
         Route::get('/dashboard/snapshot', DashboardSnapshotController::class)
             ->middleware('throttle:dashboard-snapshots')
             ->name('dashboard.snapshot');
         Route::resource('products', ProductController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::post('/products/{product}/stock', [ProductController::class, 'moveStock'])
+            ->middleware('throttle:tenant-writes')->name('products.stock');
+        Route::get('/quotations/create', [QuotationController::class, 'create'])->name('quotations.create');
+        Route::post('/quotations', [QuotationController::class, 'store'])
+            ->middleware('throttle:tenant-writes')->name('quotations.store');
         Route::resource('customers', CustomerController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
@@ -97,22 +137,53 @@ Route::middleware(['auth:web', 'tenant.user'])->name('app.')->group(function ():
         Route::get('/import/{batch}/report', [ImportController::class, 'report'])
             ->middleware('throttle:import-reads')
             ->name('products.import.report');
+        Route::middleware(EnsureHistoricalImportsEnabled::class)->group(function (): void {
+            Route::get('/history-imports', [HistoricalImportController::class, 'index'])->name('history-imports.index');
+            Route::post('/history-imports', [HistoricalImportController::class, 'upload'])
+                ->middleware('throttle:import-uploads')->name('history-imports.upload');
+            Route::get('/history-imports/template', [HistoricalImportController::class, 'template'])
+                ->name('history-imports.template');
+            Route::get('/history-imports/{batch}/mapping', [HistoricalImportController::class, 'mapping'])
+                ->middleware('throttle:import-reads')->name('history-imports.mapping');
+            Route::post('/history-imports/{batch}/prepare', [HistoricalImportController::class, 'prepare'])
+                ->middleware('throttle:imports')->name('history-imports.prepare');
+            Route::get('/history-imports/{batch}', [HistoricalImportController::class, 'show'])
+                ->middleware('throttle:import-reads')->name('history-imports.show');
+            Route::post('/history-imports/{batch}/confirm', [HistoricalImportController::class, 'confirm'])
+                ->middleware('throttle:imports')->name('history-imports.confirm');
+        });
         Route::resource('staff', StaffController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::get('/staff/{staff}/password', [StaffController::class, 'password'])->name('staff.password.edit');
+        Route::post('/staff/{staff}/password/code', [StaffController::class, 'passwordCode'])->middleware('throttle:5,1')->name('staff.password.code');
+        Route::post('/staff/{staff}/password', [StaffController::class, 'resetPassword'])->middleware('throttle:10,1')->name('staff.password.reset');
         Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
         Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
+            ->middleware('throttle:forecasts')
             ->name('analytics.forecast');
+        Route::post('/analytics/forecast', [AnalyticsController::class, 'forecast'])
+            ->middleware('throttle:forecasts')->name('analytics.forecast.request');
+        Route::get('/analytics/forecast/{batchId}/status', [AnalyticsController::class, 'forecastStatus'])
+            ->middleware('throttle:forecasts')->name('analytics.forecast.status');
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
+            ->middleware('throttle:tenant-writes')
+            ->name('settings.appearance.update');
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function (): void {
+        Route::get('/sales/offline-session', OfflineSessionController::class)
+            ->middleware('throttle:offline-catalog')
+            ->name('sales.offline-session');
+        Route::get('/quotations', [QuotationController::class, 'index'])->name('quotations.index');
+        Route::get('/quotations/{quotation}', [QuotationController::class, 'show'])->name('quotations.show');
+        Route::get('/quotations/{quotation}/print', [QuotationController::class, 'print'])->name('quotations.print');
+        Route::post('/quotations/{quotation}/convert', [QuotationController::class, 'convert'])
+            ->middleware('throttle:sales')->name('quotations.convert');
         Route::get('/sales/offline-catalog', OfflineCatalogController::class)
             ->middleware('throttle:offline-catalog')
             ->name('sales.offline-catalog');
-        Route::post('/sales/offline-sync', OfflineSaleSyncController::class)
-            ->middleware('throttle:sales')
-            ->name('sales.offline-sync');
         Route::resource('sales', SaleController::class)
             ->except(['show'])
             ->middlewareFor('store', 'throttle:sales');

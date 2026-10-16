@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title ?? 'CESSNET' }}</title>
+    <title>{{ $title ?? 'Multi Tenant Platform' }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <meta name="theme-color" content="#047857">
     <meta name="magjp-pwa" content="tenant">
@@ -17,14 +17,34 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="{{ ($fixedViewport ?? false) ? 'h-screen overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
+@php
+    $shopAdminHeaderless = auth()->user()?->role === 'shop_admin' && ! request()->routeIs('admin.*');
+    $tenantTheme = null;
+    if (tenancy()->initialized && ! request()->routeIs('admin.*')) {
+        $storedTheme = tenant('ui_theme');
+        $presets = config('tenant_appearance.presets', []);
+        $tenantTheme = is_string($storedTheme) && array_key_exists($storedTheme, $presets)
+            ? $storedTheme
+            : config('tenant_appearance.default', 'classic');
+    }
+@endphp
+<body @if ($tenantTheme) data-tenant-theme="{{ $tenantTheme }}" @endif class="{{ ($fixedViewport ?? false) ? 'h-[100dvh] overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
     <div x-data="{ sidebarOpen: false }">
-        <x-sidebar :show-footer-profile="$sidebarFooterProfile ?? false" />
+        <x-sidebar :show-footer-profile="($sidebarFooterProfile ?? false) || $shopAdminHeaderless" />
 
-        <div class="lg:ml-72 flex {{ ($fixedViewport ?? false) ? 'h-screen min-h-0' : 'min-h-screen' }} flex-col">
-            @unless ($hideHeader ?? false)
+        <div class="lg:ml-72 flex {{ ($fixedViewport ?? false) ? 'h-[100dvh] min-h-0' : 'min-h-screen' }} flex-col">
+            @unless (($hideHeader ?? false) || $shopAdminHeaderless)
                 <x-header />
             @endunless
+
+            @if ($shopAdminHeaderless)
+                <div class="flex h-12 shrink-0 items-center border-b border-slate-200 bg-white px-4 lg:hidden">
+                    <button type="button" @click="sidebarOpen = true" aria-label="Open navigation"
+                            class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600">
+                        <i class="fas fa-bars" aria-hidden="true"></i>
+                    </button>
+                </div>
+            @endif
 
             <main class="min-h-0 flex-1 {{ ($fixedViewport ?? false) ? 'overflow-hidden' : 'overflow-auto' }}">
                 <div class="{{ ($fixedViewport ?? false) ? 'h-full min-h-0' : '' }} p-4 sm:p-6 lg:p-8">

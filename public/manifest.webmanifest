@@ -1,8 +1,8 @@
 {
     "id": "/sales/create",
-    "name": "CESSNET Offline POS",
-    "short_name": "CESSNET POS",
-    "description": "Offline cash checkout for CESSNET shops.",
+    "name": "Multi Tenant Platform Offline POS",
+    "short_name": "MTP POS",
+    "description": "Offline cash checkout for Multi Tenant Platform shops.",
     "start_url": "/sales/create",
     "scope": "/",
     "display": "standalone",

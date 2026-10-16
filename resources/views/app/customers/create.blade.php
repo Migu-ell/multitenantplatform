@@ -5,8 +5,8 @@
             <a href="{{ route('app.customers.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
                 <i class="fas fa-arrow-left"></i> Back to Customers
             </a>
-            <h1 class="text-3xl font-bold text-gray-900">Add New Customer</h1>
-            <p class="text-gray-600 mt-2">Create a new customer record</p>
+            <h1 class="text-3xl font-bold text-gray-900">Add Customer</h1>
+            <p class="text-gray-600 mt-2">Save a customer's contact details.</p>
         </div>
 
         <!-- Create Form -->

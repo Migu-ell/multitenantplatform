@@ -8,7 +8,10 @@ use App\Enums\InventoryImportBatchStatus;
 use App\Enums\InventoryImportDuplicateStrategy;
 use App\Exceptions\Imports\InventoryImportWorkflowException;
 use App\Models\InventoryImportBatch;
+use App\Models\User;
+use App\Support\Imports\InventoryImportQueueConfiguration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -22,6 +25,7 @@ final class ConfirmInventoryImportAction
     /** @return array{batch: InventoryImportBatch, queued: bool} */
     public function execute(
         string $batchId,
+        User $confirmer,
         ?InventoryImportDuplicateStrategy $strategy = null,
         ?int $expectedVersion = null,
         ?string $confirmationToken = null,
@@ -37,6 +41,7 @@ final class ConfirmInventoryImportAction
 
         $claim = DB::connection('tenant')->transaction(function () use (
             $batchId,
+            $confirmer,
             $strategy,
             $expectedVersion,
             $confirmationToken,
@@ -44,6 +49,13 @@ final class ConfirmInventoryImportAction
             $batch = InventoryImportBatch::query()->whereKey($batchId)->lockForUpdate()->first();
             if ($batch === null) {
                 throw InventoryImportWorkflowException::for('batch_not_found');
+            }
+
+            $currentConfirmer = User::query()->whereKey($confirmer->getKey())->lockForUpdate()->first();
+            if ($currentConfirmer === null || ! $currentConfirmer->is_active
+                || ! Gate::forUser($currentConfirmer)->allows('update', $batch)
+            ) {
+                throw InventoryImportWorkflowException::for('import_failed');
             }
 
             if ($batch->status === InventoryImportBatchStatus::Completed) {
@@ -54,8 +66,12 @@ final class ConfirmInventoryImportAction
             }
 
             if ($batch->confirmed_at !== null) {
+                if ($batch->confirmer_id === null) {
+                    throw InventoryImportWorkflowException::for('approval_missing');
+                }
                 if (! is_string($batch->confirmation_token)
                     || ! hash_equals($batch->confirmation_token, $confirmationToken)
+                    || (int) $batch->confirmer_id !== (int) $currentConfirmer->getKey()
                 ) {
                     throw InventoryImportWorkflowException::for('stale_batch');
                 }
@@ -76,10 +92,14 @@ final class ConfirmInventoryImportAction
 
             $strategy ??= $batch->duplicate_strategy;
             $queued = (int) $batch->valid_rows > (int) config('imports.inventory.queue.threshold_rows', 500);
+            if ($queued) {
+                InventoryImportQueueConfiguration::assertValid();
+            }
             $claimVersion = (int) $batch->version + 1;
             $batch->forceFill([
                 'duplicate_strategy' => $strategy,
                 'confirmed_at' => now(),
+                'confirmer_id' => $currentConfirmer->getKey(),
                 'confirmation_token' => $confirmationToken,
                 'queued_at' => $queued ? now() : null,
                 'dispatch_token' => null,
@@ -136,6 +156,7 @@ final class ConfirmInventoryImportAction
 
             $batch->forceFill([
                 'confirmed_at' => null,
+                'confirmer_id' => null,
                 'confirmation_token' => null,
                 'queued_at' => null,
                 'dispatch_token' => null,

@@ -1,475 +1,139 @@
-<x-layouts.app>
-    <div class="max-w-7xl mx-auto space-y-8">
-        <div>
-            <h1 class="text-3xl font-bold text-gray-900">Analytics & Forecasting</h1>
-            <p class="text-gray-600 mt-2">Demand forecasting and FSI classification insights.</p>
-        </div>
+<x-layouts.app title="Forecast and stock movement">
+    @php
+        $navigationQuery = ['product_q' => $productSearch, 'movement_q' => $movementSearch, 'movement_per_page' => $movementPerPage, 'movement' => $movementClass];
+        $movementLabels = ['all' => 'All products', 'fast' => 'Fast moving', 'slow' => 'Slow moving', 'dead' => 'Dead stock'];
+    @endphp
+    <div class="page-shell max-w-7xl forecast-workspace">
+        <x-page-summary-hero page="analytics" eyebrow="Shop Forecast" title="Forecast and stock movement"
+                             description="Explore product demand and recorded sales over the last 30 days." :stats="$pageSummary" />
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div class="lg:col-span-2">
-                <x-card title="Demand Forecasting">
-                    @if(! ($forecastEnabled ?? true))
-                        <p class="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700" role="status">
-                            Forecasting is currently unavailable. Stock movement reports remain available below.
-                        </p>
-                    @endif
+        <section id="demand-forecasting" class="surface-panel scroll-mt-4 p-4 sm:p-6" aria-labelledby="demand-heading">
+            <h2 id="demand-heading" class="section-heading">Demand forecast</h2>
+            @if (! $forecastEnabled)
+                <div class="mt-4 flex items-start gap-3 rounded-lg bg-slate-50 p-4 text-slate-700" role="status">
+                    <x-lucide name="chart-line" class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                    <div>
+                        <p class="font-semibold text-slate-900">Forecasting is currently unavailable.</p>
+                        <p class="mt-1 text-sm">You can still search and compare stock movement below.</p>
+                    </div>
+                </div>
+            @else
+                <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p class="section-description !mt-0">Tomorrow’s demand for up to 10 recent top sellers across your shop.</p>
+                    <button id="run-forecast" type="button" class="btn-primary shrink-0">Generate forecasts</button>
+                </div>
+                <p class="mt-3 text-sm text-slate-600">Products are ranked by units sold in the last 30 complete days. Each needs 56 complete history days and sales on at least 14 days. Missing recorded sales count as zero; stockouts and incomplete imports can affect an estimate.</p>
+                <p id="forecast-status" role="status" aria-live="polite" class="mt-4 text-sm text-slate-700">Generate forecasts to see your recent top sellers.</p>
+                <div id="forecast-error" role="alert" class="hidden mt-4 alert alert-danger"></div>
+                <div id="forecast-results" class="hidden mt-6 grid gap-5 border-t border-slate-200 pt-5 lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
+                    <section aria-labelledby="recent-sellers-heading" class="min-w-0">
+                        <h3 id="recent-sellers-heading" class="font-semibold text-slate-900">Recent top sellers</h3>
+                        <p id="forecast-period" class="mt-1 text-xs text-slate-600"></p>
+                        <label for="forecast-product-search" class="form-label mt-4">Find a top seller</label>
+                        <input id="forecast-product-search" type="search" maxlength="100" autocomplete="off" placeholder="Name or SKU in this list" class="form-control mt-1 w-full">
+                        <ul id="product-list" class="mt-3 max-h-[32rem] overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-200" aria-label="Recent top sellers"></ul>
+                        <p id="forecast-list-footer" class="mt-2 text-xs text-slate-600"></p>
+                    </section>
+                    <section id="forecast-detail" class="hidden min-w-0 rounded-lg border border-slate-200 bg-white" aria-labelledby="selected-product">
+                        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 p-4 sm:p-5">
+                            <div><h3 id="selected-product" class="font-semibold text-slate-900"></h3><p id="selected-sku" class="mt-1 text-xs text-slate-600"></p></div>
+                            <span id="selected-rank" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"></span>
+                        </div>
+                        <div class="grid gap-4 border-b border-slate-200 bg-teal-50/50 p-4 sm:grid-cols-2 sm:p-5">
+                            <div><p id="forecast-target-label" class="text-sm font-medium text-teal-900"></p><p id="tomorrow-forecast" class="mt-1 text-3xl font-semibold tabular-nums text-slate-900"></p><p class="mt-1 text-xs text-teal-800">Rounded estimate</p></div>
+                            <div><p class="text-sm font-medium text-teal-900">Possible sales range</p><p id="tomorrow-range" class="mt-1 text-lg font-semibold tabular-nums text-slate-900"></p><p class="mt-1 text-xs text-teal-800">An estimate, not a guaranteed sale.</p></div>
+                        </div>
+                        <div class="p-4 sm:p-5">
+                            <h4 class="font-semibold text-slate-900">Actual sales · Last 30 complete days</h4>
+                            <p id="history-summary" class="mt-1 text-sm text-slate-600"></p>
+                            <p class="mt-4 text-xs text-slate-600">Units sold per day</p>
+                            <svg id="history-chart" class="mt-2 h-56 w-full rounded-lg bg-slate-50" viewBox="0 0 600 220" role="img" tabindex="0" aria-labelledby="history-chart-title history-chart-desc"><title id="history-chart-title">Actual daily sales</title><desc id="history-chart-desc">Use arrow keys to inspect a day, or open the daily sales table.</desc></svg>
+                            <p id="chart-day" class="mt-2 min-h-5 text-sm text-slate-700" aria-live="polite">Use arrow keys or point at the chart to inspect a day.</p>
+                            <details id="daily-data" class="mt-4 rounded-lg border border-slate-200 p-3"><summary class="cursor-pointer font-medium text-teal-800">View daily sales data</summary><div class="mt-3 max-h-64 overflow-auto" tabindex="0" role="region" aria-label="Daily sales data"><table class="table-soft w-full text-sm"><caption class="sr-only">Actual units sold on each day</caption><thead><tr><th scope="col">Date</th><th scope="col" class="numeric-cell">Units sold</th></tr></thead><tbody id="daily-table-body"></tbody></table></div></details>
+                            <p id="history-note" class="mt-4 text-xs text-slate-600"></p>
+                        </div>
+                    </section>
+                </div>
+            @endif
+        </section>
+
+        <section id="stock-movement" class="surface-panel scroll-mt-4 p-4 sm:p-6" aria-labelledby="stock-heading">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 id="stock-heading" class="section-heading">Stock movement</h2>
+                    <p class="section-description">Active products with tracked stock, grouped by recorded units sold in the last 30 days.</p>
+                </div>
+                <p class="text-sm text-slate-600">{{ number_format(array_sum($stockCounts)) }} tracked products</p>
+            </div>
+            <nav aria-label="Stock movement classification" class="mt-5 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                @foreach ($movementLabels as $key => $label)
                     @php
-                        $topProducts = collect($forecastableProducts)
-                            ->sortByDesc(function ($item) {
-                                return $item['total_sold'] ?? 0;
-                            })
-                            ->take(10);
+                        $count = $key === 'all' ? array_sum($stockCounts) : $stockCounts[$key];
+                        $rule = match ($key) { 'fast' => '50+ units sold', 'slow' => '1–49 units sold', 'dead' => 'No recorded sales', default => 'All classifications' };
                     @endphp
-                    <div class="space-y-6">
-                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                            <div class="lg:col-span-2 space-y-4">
-                                <div>
-                                    <label for="product-search" class="block text-sm font-medium text-gray-700 mb-2">
-                                        Search products
-                                    </label>
-                                    <input id="product-search" type="text"
-                                           placeholder="Search by name or SKU"
-                                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500" />
-                                    <p class="text-xs text-gray-500 mt-2">
-                                        Forecasts use 30 days of sales history from your ML service.
-                                    </p>
-                                </div>
-
-                                <div class="rounded-lg border border-gray-200 overflow-hidden">
-                                    <div class="bg-gray-50 px-4 py-2 text-xs text-gray-600">
-                                        Select a product
-                                    </div>
-                                    <div id="product-list" class="max-h-60 overflow-y-auto divide-y divide-gray-100">
-                                        @forelse ($forecastableProducts as $product)
-                                            @php
-                                                $productLabel = trim(($product['name'] ?? 'Unnamed Product') .
-                                                    ((isset($product['sku']) && $product['sku']) ? ' - ' . $product['sku'] : ''));
-                                            @endphp
-                                            <button type="button"
-                                                    class="product-item w-full text-left px-4 py-3 hover:bg-green-50"
-                                                    data-product-id="{{ $product['id'] ?? '' }}"
-                                                    data-product-label="{{ $productLabel }}">
-                                                <div class="flex items-center justify-between">
-                                                    <span class="text-sm font-medium text-gray-900">{{ $productLabel }}</span>
-                                                    <span class="text-xs text-gray-500">{{ $product['total_sold'] ?? 0 }} sold</span>
-                                                </div>
-                                            </button>
-                                        @empty
-                                            <div class="px-4 py-6 text-sm text-gray-500">No forecastable products.</div>
-                                        @endforelse
-                                    </div>
-                                </div>
-
-                                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                                    <p class="text-sm text-gray-600" id="selected-product">No product selected.</p>
-                                    <x-button id="run-forecast" type="button" variant="primary" :disabled="! ($forecastEnabled ?? true)">
-                                        Generate Forecast
-                                    </x-button>
-                                </div>
+                    <a href="{{ route('app.analytics.index', array_merge($navigationQuery, ['movement' => $key])).'#stock-movement' }}" @if ($movementClass === $key) aria-current="page" @endif class="flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-3 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 {{ $movementClass === $key ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50' }}">
+                        <span class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm font-semibold"><span>{{ $label }}</span><span class="tabular-nums">{{ number_format($count) }}</span></span>
+                        <span class="text-xs">{{ $rule }}</span>
+                    </a>
+                @endforeach
+            </nav>
+            <p class="mt-3 text-sm text-slate-600">Dead stock here means no recorded sales in this period; it does not prove that an item is obsolete.</p>
+            <form method="GET" action="{{ route('app.analytics.index') }}#stock-movement" role="search" aria-label="Stock movement products" class="mt-5 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="movement" value="{{ $movementClass }}">
+                @if ($productSearch !== '')<input type="hidden" name="product_q" value="{{ $productSearch }}">@endif
+                <div class="w-full min-w-0 flex-none sm:flex-1 sm:max-w-lg">
+                    <label for="movement-search" class="form-label">Search stock movement</label>
+                    <input id="movement-search" name="movement_q" type="search" maxlength="100" value="{{ $movementSearch }}" placeholder="Search product name or SKU" class="form-control w-full">
+                </div>
+                <div>
+                    <label for="movement-per-page" class="form-label">Rows per page</label>
+                    <select id="movement-per-page" name="movement_per_page" class="form-control w-28">
+                        @foreach ([10, 15, 25, 50] as $size)<option value="{{ $size }}" @selected($movementPerPage === $size)>{{ $size }}</option>@endforeach
+                    </select>
+                </div>
+                <button type="submit" class="btn-secondary">Apply filters</button>
+                @if ($movementSearch !== '')<a href="{{ route('app.analytics.index', array_diff_key($navigationQuery, ['movement_q' => true])).'#stock-movement' }}" class="btn-ghost">Clear search</a>@endif
+            </form>
+            <div class="mt-4 max-w-full overflow-x-auto" tabindex="0" role="region" aria-label="Stock movement results">
+                <ul class="divide-y divide-slate-200 sm:hidden" aria-label="Stock movement product list">
+                    @forelse ($stockMovement as $product)
+                        <li class="py-4">
+                            <p class="break-words font-medium text-slate-900">{{ $product->name }}</p>
+                            <p class="mt-1 text-xs text-slate-600">{{ $product->sku ?? 'No SKU' }}</p>
+                            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
+                                <span><span class="font-semibold tabular-nums">{{ number_format($product->velocity) }}</span> units sold</span>
+                                <span class="whitespace-nowrap rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{{ $product->fsi_class }}</span>
                             </div>
-
-                            <div class="space-y-3">
-                                <div class="text-sm font-semibold text-gray-900">Top 10 forecast picks</div>
-                                <div class="space-y-2">
-                                    @forelse ($topProducts as $product)
-                                        @php
-                                            $productLabel = trim(($product['name'] ?? 'Unnamed Product') .
-                                                ((isset($product['sku']) && $product['sku']) ? ' - ' . $product['sku'] : ''));
-                                        @endphp
-                                        <button type="button"
-                                                class="top-product-item w-full text-left px-3 py-2 rounded-lg border border-gray-200 hover:border-green-400 hover:bg-green-50"
-                                                data-product-id="{{ $product['id'] ?? '' }}"
-                                                data-product-label="{{ $productLabel }}">
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-xs font-medium text-gray-900">{{ $productLabel }}</span>
-                                                <span class="text-xs text-gray-500">{{ $product['total_sold'] ?? 0 }}</span>
-                                            </div>
-                                        </button>
-                                    @empty
-                                        <div class="text-xs text-gray-500">No products available.</div>
-                                    @endforelse
-                                </div>
-
-                            </div>
-                        </div>
-
-                        <div id="forecast-loading" class="hidden rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
-                            Training models... this can take up to 60 seconds.
-                        </div>
-
-                        <div id="forecast-error" class="hidden rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"></div>
-
-                        <div id="forecast-results" class="hidden space-y-6">
-                            <div class="rounded-lg border border-green-200 bg-green-50 p-4">
-                                <p class="text-sm font-medium text-green-700">Tomorrow's Forecast (Selected Model)</p>
-                                <p id="tomorrow-forecast" class="text-2xl font-bold text-green-900 mt-1">--</p>
-                                <p id="tomorrow-range" class="text-xs text-green-700 mt-1"></p>
-                                <p id="tomorrow-model" class="text-xs text-green-700 mt-1"></p>
-                            </div>
-
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div class="rounded-lg border border-blue-200 bg-blue-50 p-4">
-                                    <p class="text-sm font-medium text-blue-700">Prophet MAE</p>
-                                    <p id="prophet-mae" class="text-2xl font-bold text-blue-900 mt-1">--</p>
-                                    <p id="prophet-badge" class="text-xs text-blue-700 mt-1"></p>
-                                </div>
-                                <div class="rounded-lg border border-purple-200 bg-purple-50 p-4">
-                                    <p class="text-sm font-medium text-purple-700">SARIMA MAE</p>
-                                    <p id="sarima-mae" class="text-2xl font-bold text-purple-900 mt-1">--</p>
-                                    <p id="sarima-badge" class="text-xs text-purple-700 mt-1"></p>
-                                </div>
-                            </div>
-
-                            <div id="winner-banner" class="hidden rounded-lg border px-4 py-3 text-sm font-medium"></div>
-
-                            <div class="rounded-lg border border-gray-200 bg-white p-4">
-                                <div class="flex items-center justify-between">
-                                    <p class="text-sm font-semibold text-gray-900">Next 7 days (rounded units)</p>
-                                    <p class="text-xs text-gray-500">Point forecast with prediction interval</p>
-                                </div>
-                                <div class="overflow-x-auto mt-3">
-                                    <table class="w-full text-sm">
-                                        <thead class="border-b border-gray-200">
-                                            <tr class="bg-gray-50">
-                                                <th class="text-left py-2 px-3 font-semibold text-gray-700">Date</th>
-                                                <th class="text-left py-2 px-3 font-semibold text-gray-700">Expected</th>
-                                                <th class="text-left py-2 px-3 font-semibold text-gray-700">Range</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody id="forecast-table"></tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            <div class="relative h-80">
-                                <canvas id="forecastChart"></canvas>
-                            </div>
-                        </div>
-                    </div>
-                </x-card>
-            </div>
-
-            <div class="space-y-6">
-                <x-stat-card
-                    label="Fast Moving"
-                    value="{{ count($fsiData['fast']) }}"
-                    color="green"
-                    icon='<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>'
-                />
-                <x-stat-card
-                    label="Slow Moving"
-                    value="{{ count($fsiData['slow']) }}"
-                    color="yellow"
-                    icon='<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 6v6l4 2"/></svg>'
-                />
-                <x-stat-card
-                    label="Dead Stock"
-                    value="{{ count($fsiData['dead']) }}"
-                    color="red"
-                    icon='<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>'
-                />
-
-                <x-card title="FSI Rules">
-                    <div class="space-y-2 text-sm text-gray-600">
-                        <p><span class="font-semibold text-gray-900">Fast Moving</span> - 50+ units in 30 days</p>
-                        <p><span class="font-semibold text-gray-900">Slow Moving</span> - 1 to 49 units in 30 days</p>
-                        <p><span class="font-semibold text-gray-900">Dead Stock</span> - no sales in 30 days</p>
-                    </div>
-                </x-card>
-            </div>
-        </div>
-
-        <x-card title="FSI Classification">
-            @php
-                $fsiRows = collect($fsiData['fast'])
-                    ->concat($fsiData['slow'])
-                    ->concat($fsiData['dead']);
-            @endphp
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead class="border-b border-gray-200">
-                        <tr class="bg-gray-50">
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Product</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Units Sold (30d)</th>
-                            <th class="text-left py-3 px-4 font-semibold text-gray-900">Classification</th>
-                        </tr>
-                    </thead>
+                        </li>
+                    @empty
+                        <li class="py-6 text-sm text-slate-600">No matching products. Try another name, SKU, or classification.</li>
+                    @endforelse
+                </ul>
+                <table class="table-soft hidden min-w-[560px] w-full sm:table">
+                    <thead><tr><th scope="col">Product</th><th scope="col" class="numeric-cell">Units sold (30 days)</th><th scope="col">Classification</th></tr></thead>
                     <tbody>
-                        @forelse ($fsiRows as $product)
+                        @forelse ($stockMovement as $product)
                             @php
-                                $badgeClass = $product->fsi_class === 'Fast Moving'
-                                    ? 'bg-green-100 text-green-800'
-                                    : ($product->fsi_class === 'Slow Moving'
-                                        ? 'bg-yellow-100 text-yellow-800'
-                                        : 'bg-red-100 text-red-800');
+                                $badgeClass = match ($product->fsi_class) { 'Fast Moving' => 'bg-emerald-50 text-emerald-900', 'Slow Moving' => 'bg-amber-50 text-amber-900', default => 'bg-slate-100 text-slate-700' };
                             @endphp
-                            <tr class="border-b border-gray-200 hover:bg-gray-50">
-                                <td class="py-3 px-4 text-gray-900">{{ $product->name }}</td>
-                                <td class="py-3 px-4 text-gray-600">{{ $product->velocity }}</td>
-                                <td class="py-3 px-4">
-                                    <span class="px-2 py-1 text-xs rounded-full {{ $badgeClass }}">
-                                        {{ $product->fsi_class }}
-                                    </span>
-                                </td>
+                            <tr>
+                                <td class="min-w-[200px] max-w-md"><span class="break-words font-medium">{{ $product->name }}</span><span class="mt-1 block text-xs text-slate-600">{{ $product->sku ?? 'No SKU' }}</span></td>
+                                <td class="numeric-cell">{{ number_format($product->velocity) }}</td>
+                                <td><span class="inline-flex whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium {{ $badgeClass }}">{{ $product->fsi_class }}</span></td>
                             </tr>
                         @empty
-                            <tr>
-                                <td colspan="3" class="py-8 text-center text-gray-500">
-                                    No products found for FSI classification.
-                                </td>
-                            </tr>
+                            <tr><td colspan="3" class="py-8"><p class="font-semibold">No matching products</p><p class="mt-1 text-slate-600">Try another name, SKU, or classification.</p></td></tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
-        </x-card>
+            <div class="stock-movement-pagination mt-5 overflow-x-auto border-t border-slate-200 pt-4">
+                <x-analytics-pagination :paginator="$stockMovement" label="Stock movement pages" />
+            </div>
+        </section>
     </div>
-
-    <script>
-        let forecastChart = null;
-        let selectedProductId = null;
-        let selectedProductLabel = '';
-
-        const forecastUrl = @json(route('app.analytics.forecast'));
-
-        const loadingEl = document.getElementById('forecast-loading');
-        const errorEl = document.getElementById('forecast-error');
-        const resultsEl = document.getElementById('forecast-results');
-        const bannerEl = document.getElementById('winner-banner');
-        const selectedProductEl = document.getElementById('selected-product');
-
-        function setLoading(isLoading) {
-            if (isLoading) {
-                loadingEl.classList.remove('hidden');
-            } else {
-                loadingEl.classList.add('hidden');
-            }
-        }
-
-        function setError(message) {
-            errorEl.textContent = message;
-            errorEl.classList.remove('hidden');
-        }
-
-        function clearError() {
-            errorEl.textContent = '';
-            errorEl.classList.add('hidden');
-        }
-
-        function setWinner(winner) {
-            if (!winner) {
-                bannerEl.classList.add('hidden');
-                return;
-            }
-
-            const isProphet = winner === 'prophet';
-            bannerEl.textContent = `${winner.toUpperCase()} has lower MAE for this product.`;
-            bannerEl.className = `rounded-lg border px-4 py-3 text-sm font-medium ${isProphet ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-purple-50 text-purple-800 border-purple-200'}`;
-            bannerEl.classList.remove('hidden');
-        }
-
-        function selectProduct(productId, productLabel) {
-            selectedProductId = productId;
-            selectedProductLabel = productLabel || '';
-            selectedProductEl.textContent = selectedProductLabel
-                ? `Selected: ${selectedProductLabel}`
-                : 'No product selected.';
-
-            document.querySelectorAll('.product-item, .top-product-item').forEach((button) => {
-                const isSelected = button.dataset.productId === selectedProductId;
-                button.classList.toggle('bg-green-50', isSelected);
-                button.classList.toggle('border-green-300', isSelected);
-            });
-        }
-
-        async function runForecast() {
-            const productId = selectedProductId;
-            if (!productId) {
-                setError('Please select a product to forecast.');
-                return;
-            }
-
-            clearError();
-            setLoading(true);
-            resultsEl.classList.add('hidden');
-
-            try {
-                const response = await fetch(`${forecastUrl}?product_id=${encodeURIComponent(productId)}`);
-                const data = await response.json();
-
-                if (!response.ok || data.error) {
-                    throw new Error(data.error || 'Forecast failed.');
-                }
-
-                const prophet = data.models?.prophet;
-                const sarima = data.models?.sarima;
-
-                if (!prophet || !sarima) {
-                    throw new Error('Forecast response missing model data.');
-                }
-
-                document.getElementById('prophet-mae').textContent = Number(prophet.mae).toFixed(2);
-                document.getElementById('sarima-mae').textContent = Number(sarima.mae).toFixed(2);
-
-                const winner = data.winner || (prophet.mae <= sarima.mae ? 'prophet' : 'sarima');
-                document.getElementById('prophet-badge').textContent = winner === 'prophet' ? 'Best MAE' : 'Higher MAE';
-                document.getElementById('sarima-badge').textContent = winner === 'sarima' ? 'Best MAE' : 'Higher MAE';
-                setWinner(winner);
-
-                const prophetForecasts = prophet.forecasts || [];
-                const sarimaForecasts = sarima.forecasts || [];
-
-                const roundUnits = (value) => Math.max(0, Math.round(Number(value) || 0));
-
-                const winnerModelForecasts = winner === 'sarima' ? sarimaForecasts : prophetForecasts;
-                const otherModelForecasts = winner === 'sarima' ? prophetForecasts : sarimaForecasts;
-
-                const labels = winnerModelForecasts.map(item => item.date);
-                const winnerQty = winnerModelForecasts.map(item => roundUnits(item.predicted_qty));
-                const otherQty = otherModelForecasts.map(item => roundUnits(item.predicted_qty));
-
-                const hasBounds = winnerModelForecasts.some(item => item.upper_bound !== undefined);
-                const upperBound = hasBounds
-                    ? winnerModelForecasts.map(item => roundUnits(item.upper_bound))
-                    : [];
-                const lowerBound = hasBounds
-                    ? winnerModelForecasts.map(item => roundUnits(item.lower_bound))
-                    : [];
-
-                const tomorrowPoint = winnerModelForecasts[0];
-                const tomorrowValue = roundUnits(tomorrowPoint?.predicted_qty);
-                const tomorrowUpper = hasBounds ? roundUnits(tomorrowPoint?.upper_bound) : null;
-                const tomorrowLower = hasBounds ? roundUnits(tomorrowPoint?.lower_bound) : null;
-
-                document.getElementById('tomorrow-forecast').textContent = `${tomorrowValue} units`;
-                document.getElementById('tomorrow-range').textContent = hasBounds
-                    ? `Range: ${tomorrowLower} to ${tomorrowUpper} units`
-                    : 'Range: not available for this model';
-                document.getElementById('tomorrow-model').textContent = `Model: ${winner.toUpperCase()}`;
-
-                const forecastTable = document.getElementById('forecast-table');
-                const tableRows = winnerModelForecasts.slice(0, 7).map((item) => {
-                    const expected = roundUnits(item.predicted_qty);
-                    const range = hasBounds
-                        ? `${roundUnits(item.lower_bound)} to ${roundUnits(item.upper_bound)}`
-                        : 'N/A';
-
-                    return `
-                        <tr class="border-b border-gray-100">
-                            <td class="py-2 px-3 text-gray-700">${item.date}</td>
-                            <td class="py-2 px-3 text-gray-900 font-medium">${expected}</td>
-                            <td class="py-2 px-3 text-gray-600">${range}</td>
-                        </tr>
-                    `;
-                }).join('');
-
-                forecastTable.innerHTML = tableRows || '<tr><td colspan="3" class="py-4 text-center text-gray-500">No forecast data.</td></tr>';
-
-                if (forecastChart) {
-                    forecastChart.destroy();
-                }
-
-                const ctx = document.getElementById('forecastChart').getContext('2d');
-                const datasets = [
-                    {
-                        label: `${winner.toUpperCase()} Forecast`,
-                        data: winnerQty,
-                        borderColor: 'rgb(34, 197, 94)',
-                        backgroundColor: 'rgba(34, 197, 94, 0.1)',
-                        tension: 0.3,
-                        fill: false,
-                    },
-                    {
-                        label: `${winner === 'sarima' ? 'Prophet' : 'SARIMA'} Forecast`,
-                        data: otherQty,
-                        borderColor: 'rgb(148, 163, 184)',
-                        backgroundColor: 'rgba(148, 163, 184, 0.1)',
-                        tension: 0.3,
-                        borderDash: [6, 4],
-                        fill: false,
-                    }
-                ];
-
-                if (hasBounds) {
-                    datasets.push(
-                        {
-                            label: `${winner.toUpperCase()} Upper Bound`,
-                            data: upperBound,
-                            borderColor: 'rgba(34, 197, 94, 0.4)',
-                            borderDash: [5, 5],
-                            fill: false,
-                            pointRadius: 0,
-                        },
-                        {
-                            label: `${winner.toUpperCase()} Lower Bound`,
-                            data: lowerBound,
-                            borderColor: 'rgba(34, 197, 94, 0.4)',
-                            borderDash: [5, 5],
-                            fill: false,
-                            pointRadius: 0,
-                        }
-                    );
-                }
-
-                forecastChart = new Chart(ctx, {
-                    type: 'line',
-                    data: {
-                        labels: labels,
-                        datasets: datasets
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: {
-                                display: true,
-                                labels: {
-                                    usePointStyle: true,
-                                    padding: 12,
-                                }
-                            }
-                        },
-                        scales: {
-                            y: {
-                                beginAtZero: true,
-                                title: {
-                                    display: true,
-                                    text: 'Units'
-                                }
-                            },
-                            x: {
-                                title: {
-                                    display: true,
-                                    text: 'Date'
-                                }
-                            }
-                        }
-                    }
-                });
-
-                resultsEl.classList.remove('hidden');
-            } catch (error) {
-                setError(error.message || 'Forecast failed.');
-            } finally {
-                setLoading(false);
-            }
-        }
-
-        document.getElementById('run-forecast').addEventListener('click', runForecast);
-
-        document.querySelectorAll('.product-item, .top-product-item').forEach((button) => {
-            button.addEventListener('click', () => {
-                selectProduct(button.dataset.productId, button.dataset.productLabel);
-            });
-        });
-
-        const productSearch = document.getElementById('product-search');
-        productSearch.addEventListener('input', () => {
-            const query = productSearch.value.trim().toLowerCase();
-            document.querySelectorAll('.product-item').forEach((button) => {
-                const label = (button.dataset.productLabel || '').toLowerCase();
-                button.classList.toggle('hidden', query && !label.includes(query));
-            });
-        });
-    </script>
+    @if ($forecastEnabled)
+        <div id="forecast-config" data-url="{{ route('app.analytics.forecast') }}" data-status-url="{{ route('app.analytics.forecast.status', ['batchId' => '__BATCH_ID__']) }}"></div>
+        @vite('resources/js/analytics-forecast.js')
+    @endif
 </x-layouts.app>

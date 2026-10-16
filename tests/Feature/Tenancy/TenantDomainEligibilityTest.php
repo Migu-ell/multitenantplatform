@@ -328,6 +328,8 @@ test('session cookies are host-only for central and tenant domains', function ()
 
 test('production-like environments reject shared session cookie domains at startup', function (): void {
     $originalDomain = config('session.domain');
+    $originalSecure = config('session.secure');
+    $originalHttpOnly = config('session.http_only');
 
     try {
         config()->set('session.domain', '.example.test');
@@ -339,13 +341,31 @@ test('production-like environments reject shared session cookie domains at start
             );
 
         HostOnlySessionConfiguration::assertValid('testing');
+        config()->set('session.secure', true);
+        config()->set('session.http_only', true);
         config()->set('session.domain', '');
         HostOnlySessionConfiguration::assertValid('staging');
         config()->set('session.domain', null);
         HostOnlySessionConfiguration::assertValid('production');
     } finally {
         config()->set('session.domain', $originalDomain);
+        config()->set('session.secure', $originalSecure);
+        config()->set('session.http_only', $originalHttpOnly);
     }
+});
+
+test('production authentication cookies must be secure and HttpOnly', function (): void {
+    config()->set('session.domain', null);
+    config()->set('session.secure', false);
+    config()->set('session.http_only', true);
+    expect(fn () => HostOnlySessionConfiguration::assertValid('production'))
+        ->toThrow(RuntimeException::class, 'Secure and HttpOnly');
+    config()->set('session.secure', true);
+    config()->set('session.http_only', false);
+    expect(fn () => HostOnlySessionConfiguration::assertValid('staging'))
+        ->toThrow(RuntimeException::class, 'Secure and HttpOnly');
+    config()->set('session.http_only', true);
+    HostOnlySessionConfiguration::assertValid('production');
 });
 
 function makeTenantDomainState(

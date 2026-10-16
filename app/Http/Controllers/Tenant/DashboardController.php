@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildShopAdminDashboardSnapshot;
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Product;
@@ -13,7 +14,7 @@ use Illuminate\Support\Str;
 
 class DashboardController extends Controller
 {
-    public function index(BuildShopAdminDashboardSnapshot $buildShopAdminSnapshot)
+    public function index(BuildShopAdminDashboardSnapshot $buildShopAdminSnapshot, BuildTenantPageSummary $buildPageSummary)
     {
         $user = auth()->user();
         $role = $user->role;
@@ -176,6 +177,7 @@ class DashboardController extends Controller
         }
 
         if ($role === 'cashier') {
+            $pageSummary = $buildPageSummary->forPage('dashboard', $user, $monthStart->toImmutable());
             $recentTransactions = (clone $salesQuery)
                 ->with(['customer', 'items'])
                 ->latestOccurrence()
@@ -193,10 +195,13 @@ class DashboardController extends Controller
                 'cashierTotalSales' => $cashierTotalSales,
                 'cashierTransactionCount' => $cashierTransactionCount,
                 'recentTransactions' => $recentTransactions,
+                'pageSummary' => $pageSummary,
             ]);
         }
 
         if ($role === 'technician') {
+            $pageSummary = $buildPageSummary->forPage('repairs', $user);
+
             return view('app.dashboards.technician', [
                 'technicianAssignedRepairs' => $technicianAssignedRepairs,
                 'technicianInProgressRepairs' => $technicianInProgressRepairs,
@@ -206,17 +211,19 @@ class DashboardController extends Controller
                 'assignedRepairJobs' => $assignedRepairJobs,
                 'newAssignmentsCount' => $newAssignmentsCount,
                 'activityLog' => $activityLog,
+                'pageSummary' => $pageSummary,
             ]);
         }
 
         $recentTransactions = collect($shopAdminSnapshot['data']['recent_sales']);
 
-        $lowStockProducts = Product::whereColumn('stock', '<=', 'low_stock_threshold')
+        $lowStockProducts = Product::where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
             ->limit(6)
             ->get();
 
         return view('app.dashboard', [
+            'pageSummary' => $buildPageSummary->forPage('dashboard', $user, $monthStart->toImmutable()),
             'todaySales' => $todaySales,
             'todaySalesLabel' => $todaySalesLabel,
             'totalProducts' => $totalProducts,

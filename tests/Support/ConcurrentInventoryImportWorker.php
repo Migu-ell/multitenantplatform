@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
-use App\Actions\Imports\CommitInventoryImportAction;
+use App\Actions\Imports\ConfirmInventoryImportAction;
+use App\Models\InventoryImportBatch;
 use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
@@ -11,7 +13,7 @@ require dirname(__DIR__, 2).'/vendor/autoload.php';
 $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
-[$script, $tenantId, $batchId, $ready, $gate, $result] = array_slice($argv, 0, 6);
+[$script, $tenantId, $batchId, $ready, $gate, $result, $confirmationToken] = array_slice($argv, 0, 7);
 
 try {
     tenancy()->initialize(Tenant::query()->findOrFail($tenantId));
@@ -25,7 +27,9 @@ try {
         usleep(10_000);
     }
 
-    $batch = app(CommitInventoryImportAction::class)->execute($batchId);
+    $prepared = InventoryImportBatch::query()->findOrFail($batchId);
+    $admin = User::query()->findOrFail($prepared->actor_id);
+    $batch = app(ConfirmInventoryImportAction::class)->execute($batchId, $admin, confirmationToken: $confirmationToken)['batch'];
     file_put_contents($result, json_encode([
         'status' => 'success',
         'batch_status' => $batch->status->value,

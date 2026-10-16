@@ -38,12 +38,13 @@ final class SyncOfflineSaleAction
         }
 
         $occurredAt = OfflineSaleContext::parseOccurredAt($validated['occurred_at'] ?? null);
-        [$payloadHash, $preTimestampPayloadHash, $legacyPayloadHash, $expectedTaxBasisPoints, $expectedUnitPriceCents] = $this->canonicalPayload($validated, $cashier, $occurredAt?->format('Y-m-d\TH:i:s.v\Z'));
+        [$payloadHash, $preTimestampPayloadHash, $legacyPayloadHash, $expectedTaxBasisPoints, $expectedUnitPriceCents, $expectedIdentityVersions] = $this->canonicalPayload($validated, $cashier, $occurredAt?->format('Y-m-d\TH:i:s.v\Z'));
         $context = new OfflineSaleContext(
             $clientOperationId,
             $payloadHash,
             $expectedTaxBasisPoints,
             $expectedUnitPriceCents,
+            $expectedIdentityVersions,
         );
 
         if ($existing = $this->findExisting($clientOperationId)) {
@@ -64,7 +65,7 @@ final class SyncOfflineSaleAction
     }
 
     /**
-     * @return array{0: string, 1: string, 2: ?string, 3: int, 4: array<int, int>}
+     * @return array{0: string, 1: string, 2: ?string, 3: int, 4: array<int, int>, 5: array<int, ?string>}
      */
     private function canonicalPayload(array $validated, User $cashier, ?string $occurredAt): array
     {
@@ -80,6 +81,8 @@ final class SyncOfflineSaleAction
         $expectedTaxBasisPoints = (int) $expectedTax;
         $quantities = [];
         $expectedUnitPriceCents = [];
+        $expectedIdentityVersions = [];
+        $hasIdentity = false;
 
         foreach ($validated['cart_items'] ?? [] as $index => $row) {
             if (! is_array($row)) {
@@ -110,6 +113,21 @@ final class SyncOfflineSaleAction
             }
 
             $expectedUnitPriceCents[$productId] = $expectedPrice;
+            $identity = $row['expected_identity_version'] ?? null;
+            if (array_key_exists('expected_identity_version', $row)) {
+                if (! is_string($identity) || preg_match('/\Av1:[a-f0-9]{64}\z/D', $identity) !== 1) {
+                    throw ValidationException::withMessages([
+                        "cart_items.{$index}.expected_identity_version" => 'Use the product identity from the saved catalog.',
+                    ]);
+                }
+                $hasIdentity = true;
+            }
+            if (array_key_exists($productId, $expectedIdentityVersions) && $expectedIdentityVersions[$productId] !== $identity) {
+                throw ValidationException::withMessages([
+                    'cart_items' => 'Repeated products must use the same expected product identity.',
+                ]);
+            }
+            $expectedIdentityVersions[$productId] = $identity;
             $quantities[$productId] = ($quantities[$productId] ?? 0) + $quantity;
             if ($quantities[$productId] > 100_000) {
                 throw ValidationException::withMessages([
@@ -134,6 +152,9 @@ final class SyncOfflineSaleAction
                 'quantity' => $quantity,
                 'expected_unit_price_cents' => $expectedUnitPriceCents[$productId],
             ];
+            if ($hasIdentity) {
+                $items[array_key_last($items)]['expected_identity_version'] = $expectedIdentityVersions[$productId];
+            }
         }
 
         $canonical = [
@@ -155,6 +176,11 @@ final class SyncOfflineSaleAction
             $canonical['discount_type'] = 'percent';
         }
 
+        $customerName = trim((string) ($validated['customer_name'] ?? ''));
+        if ($customerName !== '') {
+            $canonical['customer_name'] = $customerName;
+        }
+
         $legacyPayloadHash = $expectedTaxBasisPoints === TenantSalesTax::DEFAULT_BASIS_POINTS && $discountType === 'amount'
             ? hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))
             : null;
@@ -170,6 +196,7 @@ final class SyncOfflineSaleAction
             $legacyPayloadHash,
             $expectedTaxBasisPoints,
             $expectedUnitPriceCents,
+            $expectedIdentityVersions,
         ];
     }
 

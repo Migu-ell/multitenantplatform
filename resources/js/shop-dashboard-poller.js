@@ -30,10 +30,18 @@ const repairStatuses = Object.freeze({
     }),
 });
 
-export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
+export default function shopDashboardPoller({
+    endpoint = null,
+    initialSnapshot = null,
+    summaryEndpoint = null,
+    initialSummary = [],
+}) {
     return {
         endpoint,
-        snapshot: initialSnapshot,
+        summaryEndpoint,
+        snapshot: initialSnapshot ?? { meta: { poll_after_seconds: 30 } },
+        pageSummary: initialSummary,
+        summaryPollAfterSeconds: 30,
         ready: false,
         isFetching: false,
         stopped: false,
@@ -68,10 +76,14 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
             this.onlineHandler = () => this.resume();
             this.offlineHandler = () => {
                 this.pause('offline');
-                this.announcement = 'You are offline. The on-screen dashboard data may be outdated.';
+                this.announcement =
+                    'You are offline. The on-screen dashboard data may be outdated.';
             };
 
-            document.addEventListener('visibilitychange', this.visibilityHandler);
+            document.addEventListener(
+                'visibilitychange',
+                this.visibilityHandler,
+            );
             window.addEventListener('online', this.onlineHandler);
             window.addEventListener('offline', this.offlineHandler);
 
@@ -85,17 +97,27 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
         },
 
         destroy() {
+            this.stopped = true;
             this.clearPollTimer();
             window.clearInterval(this.clockTimer);
-            document.removeEventListener('visibilitychange', this.visibilityHandler);
+            document.removeEventListener(
+                'visibilitychange',
+                this.visibilityHandler,
+            );
             window.removeEventListener('online', this.onlineHandler);
             window.removeEventListener('offline', this.offlineHandler);
         },
 
         get pollAfterSeconds() {
-            const configured = Number(this.snapshot?.meta?.poll_after_seconds);
+            const configured = Number(
+                this.summaryEndpoint
+                    ? this.summaryPollAfterSeconds
+                    : this.snapshot?.meta?.poll_after_seconds,
+            );
 
-            return Number.isFinite(configured) && configured >= 5 && configured <= 60
+            return Number.isFinite(configured) &&
+                configured >= 5 &&
+                configured <= 60
                 ? configured
                 : 10;
         },
@@ -113,7 +135,9 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
         },
 
         get isStale() {
-            return this.now - this.lastSuccessAt >= this.pollAfterSeconds * 3000;
+            return (
+                this.now - this.lastSuccessAt >= this.pollAfterSeconds * 3000
+            );
         },
 
         get retryInSeconds() {
@@ -121,11 +145,17 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
                 return 0;
             }
 
-            return Math.max(0, Math.ceil((this.nextAttemptAt - this.now) / 1000));
+            return Math.max(
+                0,
+                Math.ceil((this.nextAttemptAt - this.now) / 1000),
+            );
         },
 
         get freshnessText() {
-            const seconds = Math.max(0, Math.floor((this.now - this.lastSuccessAt) / 1000));
+            const seconds = Math.max(
+                0,
+                Math.floor((this.now - this.lastSuccessAt) / 1000),
+            );
 
             if (seconds < 5) {
                 return 'Updated just now';
@@ -154,7 +184,9 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
             }
 
             if (this.failureCount > 0) {
-                const state = this.isStale ? 'Update delayed' : 'Retrying update';
+                const state = this.isStale
+                    ? 'Update delayed'
+                    : 'Retrying update';
 
                 return `${state} · ${this.freshnessText} · retrying in ${this.retryInSeconds}s`;
             }
@@ -192,12 +224,42 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
             this.isFetching = true;
 
             try {
-                const response = await window.axios.get(this.endpoint, {
+                const requestOptions = {
                     headers: { Accept: 'application/json' },
                     timeout: 8000,
-                });
+                };
+                const [response, summaryResponse] = await Promise.all([
+                    this.endpoint
+                        ? window.axios.get(this.endpoint, requestOptions)
+                        : null,
+                    this.summaryEndpoint
+                        ? window.axios.get(this.summaryEndpoint, requestOptions)
+                        : null,
+                ]);
 
-                this.snapshot = response.data;
+                if (
+                    summaryResponse &&
+                    (!Array.isArray(summaryResponse.data?.data) ||
+                        summaryResponse.data.data.some(
+                            (stat) =>
+                                typeof stat?.label !== 'string' ||
+                                typeof stat?.value !== 'string' ||
+                                typeof stat?.description !== 'string',
+                        ))
+                ) {
+                    throw new Error('Page summary response is invalid.');
+                }
+
+                if (response) {
+                    this.snapshot = response.data;
+                } else if (summaryResponse) {
+                    this.snapshot = { meta: summaryResponse.data.meta };
+                }
+                if (summaryResponse) {
+                    this.pageSummary = summaryResponse.data.data;
+                    this.summaryPollAfterSeconds =
+                        summaryResponse.data.meta?.poll_after_seconds ?? 30;
+                }
                 this.failureCount = 0;
                 this.lastSuccessAt = Date.now();
                 this.now = this.lastSuccessAt;
@@ -205,7 +267,9 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
                 this.visualState = 'healthy';
 
                 if (manual) {
-                    this.announcement = 'Dashboard updated.';
+                    this.announcement = this.endpoint
+                        ? 'Dashboard updated.'
+                        : 'Summary updated.';
                 }
 
                 this.schedule(this.pollAfterSeconds);
@@ -220,9 +284,12 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
 
                 this.failureCount += 1;
                 this.visualState = navigator.onLine ? 'retrying' : 'offline';
-                const delay = retryDelays[Math.min(this.failureCount - 1, retryDelays.length - 1)];
+                const delay =
+                    retryDelays[
+                        Math.min(this.failureCount - 1, retryDelays.length - 1)
+                    ];
                 this.announcement = navigator.onLine
-                    ? 'Dashboard update failed. The last successful data remains visible.'
+                    ? 'Update failed. The last successful summary remains visible.'
                     : 'You are offline. The on-screen dashboard data may be outdated.';
                 this.schedule(delay);
             } finally {
@@ -231,7 +298,12 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
         },
 
         resume() {
-            if (this.stopped || this.isFetching || document.hidden || !navigator.onLine) {
+            if (
+                this.stopped ||
+                this.isFetching ||
+                document.hidden ||
+                !navigator.onLine
+            ) {
                 return;
             }
 
@@ -276,19 +348,24 @@ export default function shopDashboardPoller({ endpoint, initialSnapshot }) {
             this.visualState = 'session-ended';
             this.nextAttemptAt = null;
             this.clearPollTimer();
-            this.announcement = 'Your session ended. Sign in again to resume dashboard updates.';
+            this.announcement =
+                'Your session ended. Sign in again to resume updates.';
         },
 
         formatMoney(amount) {
             const numeric = Number(amount);
 
-            return Number.isFinite(numeric) ? currencyFormatter.format(numeric) : '₱0.00';
+            return Number.isFinite(numeric)
+                ? currencyFormatter.format(numeric)
+                : '₱0.00';
         },
 
         formatRecordedAt(value) {
             const date = new Date(value);
 
-            return Number.isNaN(date.getTime()) ? 'Time unavailable' : dateTimeFormatter.format(date);
+            return Number.isNaN(date.getTime())
+                ? 'Time unavailable'
+                : dateTimeFormatter.format(date);
         },
 
         paymentLabel(value) {

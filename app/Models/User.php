@@ -10,10 +10,32 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'role', 'is_active'])]
+#[Fillable(['name', 'username', 'email', 'password', 'role', 'is_active'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
+    private ?string $originDatabase = null;
+
+    protected static function booted(): void
+    {
+        $remember = static function (User $user): void {
+            $user->originDatabase = $user->getConnection()->getDatabaseName();
+        };
+        static::retrieved($remember);
+        static::created($remember);
+    }
+
+    public function originDatabaseName(): ?string
+    {
+        return $this->originDatabase;
+    }
+
+    public function belongsToCurrentTenant(): bool
+    {
+        return tenancy()->initialized && $this->originDatabase !== null
+            && $this->originDatabase === $this->getConnection()->getDatabaseName();
+    }
+
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 

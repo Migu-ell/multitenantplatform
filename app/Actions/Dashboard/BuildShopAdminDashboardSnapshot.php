@@ -76,6 +76,7 @@ final class BuildShopAdminDashboardSnapshot
 
             $lowStockProductCount = Product::query()
                 ->where('is_active', true)
+                ->where('tracks_stock', true)
                 ->whereColumn('stock', '<=', 'low_stock_threshold')
                 ->count();
 

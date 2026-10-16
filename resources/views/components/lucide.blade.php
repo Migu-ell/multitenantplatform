@@ -6,6 +6,9 @@
 
 @php
 $icons = [
+    'arrow-down' => '<path d="m5 12 7 7 7-7"/><path d="M12 5v14"/>',
+    'arrow-up' => '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    'arrow-up-down' => '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
     'arrow-right' => '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
     'bar-chart-3' => '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
     'bell-ring' => '<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M4 8a8 8 0 0 1 16 0c0 7 3 7 3 9H1c0-2 3-2 3-9"/><path d="M19.7 4.3a2.5 2.5 0 0 1 0 3.4"/><path d="M4.3 4.3a2.5 2.5 0 0 0 0 3.4"/>',

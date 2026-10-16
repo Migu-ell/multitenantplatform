@@ -9,7 +9,7 @@
                     </a>
                     <p class="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
                     <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Edit {{ $tenant->shop_name }}</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update tenant information, ownership details, and account status.</p>
+                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update shop, owner, and account details.</p>
                 </div>
                 <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Current Status</p>
@@ -21,7 +21,7 @@
         <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="shrink-0 border-b border-slate-100 px-5 py-4">
                 <h2 class="text-base font-semibold text-slate-950">Tenant Information</h2>
-                <p class="mt-1 text-sm text-slate-500">Keep shop ownership and access details accurate.</p>
+                <p class="mt-1 text-sm text-slate-500">Shop, owner, and sign-in details.</p>
             </div>
 
             <div class="min-h-0 flex-1 overflow-y-auto p-5">
@@ -58,7 +58,7 @@
                             <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"><i class="fas fa-user-tie"></i></span>
                             <div>
                                 <h3 class="text-sm font-semibold text-slate-950">Owner Details</h3>
-                                <p class="text-sm text-slate-500">Primary contact for this tenant.</p>
+                                <p class="text-sm text-slate-500">The shop's primary contact.</p>
                             </div>
                         </div>
                         <div class="grid gap-4 md:grid-cols-2">
@@ -80,7 +80,7 @@
                             <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100"><i class="fas fa-shield-alt"></i></span>
                             <div>
                                 <h3 class="text-sm font-semibold text-slate-950">Account Access</h3>
-                                <p class="text-sm text-slate-500">Username and workspace availability.</p>
+                                <p class="text-sm text-slate-500">Username and account status.</p>
                             </div>
                         </div>
                         <div class="grid gap-4 md:grid-cols-2">

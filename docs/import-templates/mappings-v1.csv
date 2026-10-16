@@ -1,0 +1,3 @@
+source_system,mapping_key,revision,source_key_type,source_key,source_sku,destination_sku,source_uom,accept_blank_uom,destination_uom,quantity_meaning,conversion_factor,effective_from,effective_to,approved,provenance
+synthetic-pos,ram-pieces,1,product_id,old-ram,SYN-RAM,SYN-RAM,,true,piece,Legacy quantity counts individual pieces,1,2026-01-01,2026-10-04,false,Synthetic example only; requires client review
+synthetic-pos,cable-meters,1,product_id,old-cable,SYN-CABLE,SYN-CABLE,roll,false,meter,Legacy quantity counts rolls of ten meters,10,2026-01-01,2026-10-04,false,Synthetic example only; requires client review

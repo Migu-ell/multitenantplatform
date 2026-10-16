@@ -17,3 +17,13 @@ Schedule::command('imports:dispatch-pending')
     ->everyMinute()
     ->withoutOverlapping()
     ->onOneServer();
+
+Schedule::command('history-imports:dispatch-pending')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('history-imports:purge')
+    ->dailyAt('02:30')
+    ->withoutOverlapping()
+    ->onOneServer();
