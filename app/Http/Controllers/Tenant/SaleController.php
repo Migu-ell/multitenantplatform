@@ -22,13 +22,16 @@ class SaleController extends Controller
     public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
     {
         Gate::authorize('viewAny', Sale::class);
-        $salesQuery = Sale::with(['customer', 'items']);
+        $salesQuery = Sale::with(['customer', 'items', 'historicalSale']);
         $request->validate(['sort' => ['nullable', 'in:newest,oldest,name_asc,name_desc'], 'q' => ['nullable', 'string', 'max:100']]);
         $sort = $request->query('sort', 'newest');
         $search = trim((string) $request->query('q', ''));
         $salesQuery->when($search !== '', fn ($query) => $query->where(function ($matches) use ($search): void {
             $matches->where('purchaser_name', 'like', '%'.$search.'%')
-                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', '%'.$search.'%'));
+                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', '%'.$search.'%'))
+                ->orWhereHas('historicalSale', fn ($history) => $history
+                    ->where('source_sale_id', 'like', '%'.$search.'%')
+                    ->orWhere('financials->cashier_name', 'like', '%'.$search.'%'));
         }));
 
         if (auth()->user()->role === 'cashier') {

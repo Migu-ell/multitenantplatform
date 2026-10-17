@@ -142,6 +142,7 @@ class TenantCopyManifest
         'tenant_database_credentials',
         'tenant_cutover_evidences',
         'tenant_schema_deployments',
+        'tenant_activity_logs',
         'backup_runs',
         'backup_artifacts',
         'restore_drills',

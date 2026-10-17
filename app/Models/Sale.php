@@ -105,4 +105,9 @@ class Sale extends TenantModel
     {
         return $this->belongsTo(Quotation::class);
     }
+
+    public function historicalSale()
+    {
+        return $this->belongsTo(HistoricalSale::class);
+    }
 }

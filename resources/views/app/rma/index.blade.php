@@ -3,7 +3,7 @@
         <x-page-summary-hero page="warranty" eyebrow="Shop Warranty" title="Warranty and returns"
                              description="Look up an order, verify its warranty with the customer, and manage open claims." :stats="$pageSummary">
             <x-slot:actions>
-                <a href="#claims-heading" class="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-cyan-200 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 xl:hidden">View claims ({{ number_format($claims->total()) }})</a>
+                <a href="#claims-heading" class="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-semibold text-cyan-200 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300">View claims ({{ number_format($claims->total()) }})</a>
             </x-slot:actions>
         </x-page-summary-hero>
 
@@ -12,13 +12,14 @@
         @endif
         <x-form-errors />
 
-        <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <div class="min-w-0 space-y-6">
         <div class="min-w-0 space-y-4">
 
         <section class="surface-panel p-4 sm:p-6" aria-labelledby="receipt-search-heading">
             <h2 id="receipt-search-heading" class="section-heading">Find an order</h2>
             <p class="section-description">Find the purchase, then check the customer's receipt and applicable warranty terms.</p>
             <form method="GET" action="{{ route('app.rma.index') }}" role="search" class="mt-4 grid gap-4 sm:grid-cols-2">
+                @if ($importedSalesSources->isNotEmpty())
                 <div class="min-w-0">
                     <label for="rma-receipt-scope" class="form-label">Receipt type</label>
                     <select id="rma-receipt-scope" name="receipt_scope" class="form-control text-base placeholder:text-slate-600 min-h-11 w-full pr-10">
@@ -36,6 +37,9 @@
                     </select>
                     <p id="rma-source-help" class="form-help">Used only for original imported receipts.</p>
                 </div>
+                @else
+                    <input type="hidden" name="receipt_scope" value="native">
+                @endif
                 <div class="min-w-0 sm:col-span-2">
                     <label for="rma-search" class="form-label">Order reference or receipt number</label>
                     <input id="rma-search" name="q" type="search" value="{{ $search }}" maxlength="191" placeholder="e.g. ORD-20261009-00001A" class="form-control text-base placeholder:text-slate-600 w-full min-h-11" />
@@ -197,14 +201,14 @@
         @endif
         </div>
 
-        <section class="surface-panel p-4 sm:p-6" aria-labelledby="claims-heading">
+        <section class="surface-panel min-w-0 p-4 sm:p-6" aria-labelledby="claims-heading">
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                    <h2 id="claims-heading" class="section-heading">Claims to manage</h2>
+                    <h2 id="claims-heading" class="section-heading scroll-mt-6">Claims to manage</h2>
                     <p class="section-description">{{ number_format($claims->total()) }} {{ $claims->total() === 1 ? 'claim' : 'claims' }} · Open a claim to update its customer outcome or manufacturer review.</p>
                 </div>
             </div>
-            <form method="GET" action="{{ route('app.rma.index') }}" class="mt-4 grid gap-3 sm:grid-cols-2">
+            <form method="GET" action="{{ route('app.rma.index') }}#claims-heading" class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     @if (request('q'))
                         <input type="hidden" name="q" value="{{ request('q') }}">
                         <input type="hidden" name="receipt_scope" value="{{ request('receipt_scope', 'native') }}">
@@ -247,14 +251,14 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="sm:col-span-2 flex flex-wrap gap-2">
+                    <div class="sm:col-span-2 flex flex-wrap items-end gap-2 xl:col-span-3">
                         <button type="submit" class="btn-secondary min-h-11">Apply filters</button>
                         @if (request()->filled('claim_q') || request()->filled('status') || request()->filled('manufacturer_status') || request()->filled('sort') || request()->filled('claims_per_page'))
                             <a href="{{ route('app.rma.index', request('q') ? ['q' => request('q'), 'receipt_scope' => request('receipt_scope', 'native'), 'source_system' => request('source_system')] : []) }}" class="btn-ghost min-h-11 inline-flex items-center">Clear filters</a>
                         @endif
                     </div>
             </form>
-            <div class="mt-5 space-y-3" role="region" aria-label="Warranty claims">
+            <div class="mt-5 h-[28rem] space-y-3 overflow-y-auto overscroll-contain pr-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600" tabindex="0" role="region" aria-label="Warranty claims">
                         @forelse ($claims as $claim)
                             @php
                                 $statusClass = match ($claim->status) {
@@ -280,9 +284,9 @@
                             <p class="rounded-lg bg-slate-50 px-4 py-6 text-sm text-slate-600">No claims match these filters. Find an order to file a claim.</p>
                         @endforelse
             </div>
-            @if ($claims->hasPages())
-                <div class="mt-5"><x-analytics-pagination :paginator="$claims" label="Warranty claim pages" /></div>
-            @endif
+            <div class="mt-4 border-t border-slate-200 pt-4">
+                <x-analytics-pagination :paginator="$claims" label="Warranty claim pages" :show-controls="true" />
+            </div>
         </section>
         </div>
     </div>

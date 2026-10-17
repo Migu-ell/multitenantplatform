@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\TermsAcceptanceController;
 use App\Http\Controllers\LegalController;
 use App\Http\Controllers\SuperAdmin\DashboardController as SuperAdminDashboard;
 use App\Http\Controllers\SuperAdmin\ProvisioningSnapshotController;
+use App\Http\Controllers\SuperAdmin\PasswordController as SuperAdminPasswordController;
 use App\Http\Controllers\SuperAdmin\ReportController;
 use App\Http\Controllers\SuperAdmin\SettingsController;
 use App\Http\Controllers\SuperAdmin\TenantController;
@@ -36,7 +37,7 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
         ))->middleware('throttle:registration')->name('register.submit');
     });
 
-    Route::middleware(['auth:central', 'role:super_admin'])
+    Route::middleware(['auth:central', 'auth.session', 'role:super_admin'])
         ->prefix('admin')
         ->name('admin.')
         ->group(function (): void {
@@ -44,6 +45,12 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
             Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
             Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
             Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+            Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
+                ->middleware('throttle:central-admin-writes')->name('settings.appearance.update');
+            Route::put('/settings/password', [SuperAdminPasswordController::class, 'update'])
+                ->middleware('throttle:5,1')->name('settings.password.update');
+            Route::get('/settings/password', [SuperAdminPasswordController::class, 'edit'])
+                ->name('settings.password.edit');
             Route::get('/tenants/provisioning-snapshot', ProvisioningSnapshotController::class)
                 ->name('tenants.provisioning-snapshot');
             Route::post('tenants/{tenant}/repair', [TenantController::class, 'repair'])

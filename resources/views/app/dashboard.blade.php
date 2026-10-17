@@ -319,8 +319,8 @@
             </section>
 
             <section class="grid gap-6 xl:grid-cols-[1.4fr_0.95fr]">
-                <div class="workspace-panel p-5">
-                    <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                <div class="workspace-panel flex h-[26rem] min-h-0 flex-col p-5">
+                    <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
                             <h2 class="workspace-panel-title">Recent Transactions</h2>
                             <p class="workspace-panel-description">Latest sales across the shop.</p>
@@ -328,9 +328,9 @@
                         <a href="{{ route('app.sales.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">View all</a>
                     </div>
 
-                    <div class="mt-6 overflow-x-auto">
+                    <div class="mt-4 min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600" tabindex="0" role="region" aria-label="Recent transactions">
                         <table class="min-w-full text-left text-sm text-slate-600">
-                            <thead class="bg-slate-50 text-slate-900">
+                            <thead class="sticky top-0 z-10 bg-slate-50 text-slate-900">
                                 <tr>
                                     <th class="px-4 py-3 font-semibold">ID</th>
                                     <th class="px-4 py-3 font-semibold">Customer</th>
@@ -344,9 +344,9 @@
                                 <template x-for="sale in recentSales" :key="sale.id">
                                     <tr class="hover:bg-slate-50">
                                         <td class="px-4 py-4 font-mono text-xs text-slate-900" x-text="sale.id"></td>
-                                        <td class="px-4 py-4" x-text="sale.customer_name || 'Walk-in'"></td>
+                                        <td class="px-4 py-4" x-text="sale.summary_only ? 'Imported summary' : (sale.customer_name || 'Walk-in')"></td>
                                         <td class="px-4 py-4 font-semibold text-slate-900" x-text="formatMoney(sale.amount)"></td>
-                                        <td class="px-4 py-4" x-text="`${sale.item_count} items`"></td>
+                                        <td class="px-4 py-4" x-text="sale.summary_only ? 'Not itemized' : `${sale.item_count} items`"></td>
                                         <td class="px-4 py-4" x-text="paymentLabel(sale.payment_method)"></td>
                                         <td class="px-4 py-4" x-text="formatRecordedAt(sale.occurred_at || sale.recorded_at)"></td>
                                     </tr>
@@ -357,8 +357,8 @@
                     </div>
                 </div>
 
-                <div class="workspace-panel p-5">
-                    <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
+                <div class="workspace-panel flex h-[26rem] min-h-0 flex-col p-5">
+                    <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
                             <h2 class="workspace-panel-title">Recent Repair Jobs</h2>
                             <p class="workspace-panel-description">Latest repair jobs at the shop.</p>
@@ -366,7 +366,7 @@
                         <a href="{{ route('app.repair-jobs.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">Manage repairs</a>
                     </div>
 
-                    <div class="mt-6 space-y-4">
+                    <div class="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600" tabindex="0" role="region" aria-label="Recent repair jobs">
                         <template x-for="job in recentRepairs" :key="job.id">
                             <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                                 <div class="flex items-start justify-between gap-3">

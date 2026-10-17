@@ -207,10 +207,12 @@ test('snapshot uses the Manila business day and returns the six newest safe sale
         ->and($recentSales[0]['item_count'])->toBe(7)
         ->and($recentSales[0]['amount'])->toBe('7.00')
         ->and($recentSales[0]['customer_name'])->toBe('Walk-in customer')
+        ->and($recentSales[0]['summary_only'])->toBeFalse()
         ->and($recentSales[1]['customer_name'])->toBe('Snapshot Customer')
         ->and(array_keys($recentSales[0]))->toBe([
             'id',
             'customer_name',
+            'summary_only',
             'amount',
             'item_count',
             'payment_method',

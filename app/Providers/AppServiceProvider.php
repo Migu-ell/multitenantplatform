@@ -55,6 +55,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        foreach ([Product::class, Sale::class, StockLog::class, Quotation::class, RepairJob::class,
+            RmaClaim::class, User::class, Customer::class, InventoryImportBatch::class, HistoricalImportBatch::class] as $model) {
+            $model::observe(\App\Observers\CaptureTenantActivityChanges::class);
+        }
         ProvisioningQueueConfiguration::assertValid();
         HostOnlySessionConfiguration::assertValid();
         if (! $this->app->environment(['local', 'testing'])) {

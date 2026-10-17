@@ -35,6 +35,7 @@ final class BuildShopAdminDashboardSnapshot
      *         recent_sales: list<array{
      *             id: int,
      *             customer_name: string,
+     *             summary_only: bool,
      *             amount: string,
      *             item_count: int,
      *             payment_method: string,
@@ -114,6 +115,7 @@ final class BuildShopAdminDashboardSnapshot
      * @return list<array{
      *     id: int,
      *     customer_name: string,
+     *     summary_only: bool,
      *     amount: string,
      *     item_count: int,
      *     payment_method: string,
@@ -130,6 +132,7 @@ final class BuildShopAdminDashboardSnapshot
         return Sale::query()
             ->select([
                 "{$salesTable}.id",
+                "{$salesTable}.historical_sale_id",
                 "{$salesTable}.total_amount",
                 "{$salesTable}.payment_method",
                 "{$salesTable}.occurred_at",
@@ -167,6 +170,7 @@ final class BuildShopAdminDashboardSnapshot
                 return [
                     'id' => (int) $sale->getKey(),
                     'customer_name' => (string) ($sale->getAttribute('customer_name') ?: 'Walk-in customer'),
+                    'summary_only' => $sale->historical_sale_id !== null,
                     'amount' => $this->moneyString($sale->total_amount),
                     'item_count' => (int) $sale->getAttribute('item_count'),
                     'payment_method' => (string) $sale->payment_method,

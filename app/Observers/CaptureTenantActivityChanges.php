@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Observers;
+
+use Illuminate\Database\Eloquent\Model;
+
+final class CaptureTenantActivityChanges
+{
+    private const FIELDS = [
+        'stock', 'old_stock', 'new_stock', 'qty_changed', 'action_type', 'price', 'cost',
+        'low_stock_threshold', 'is_active', 'tracks_stock', 'status', 'role',
+        'total_amount', 'discount_amount', 'vat_amount', 'estimated_cost', 'final_cost',
+        'quantity', 'refund_amount', 'manufacturer_status', 'converted_sale_id',
+        'created_count', 'skipped_count',
+    ];
+
+    public function created(Model $model): void
+    {
+        $this->capture($model, 'created');
+    }
+
+    public function updated(Model $model): void
+    {
+        $this->capture($model, 'updated');
+    }
+
+    public function deleted(Model $model): void
+    {
+        $this->capture($model, 'deleted');
+    }
+
+    private function capture(Model $model, string $operation): void
+    {
+        $request = request();
+        if (! $request->attributes->get('capture_tenant_activity')
+            || ! tenancy()->initialized || $model->getConnectionName() !== 'tenant') {
+            return;
+        }
+        $records = $request->attributes->get('tenant_activity_records', []);
+        $count = $request->attributes->get('tenant_activity_record_count', 0);
+        $request->attributes->set('tenant_activity_record_count', $count + 1);
+        if (count($records) >= 20) {
+            return;
+        }
+        $fields = [];
+        $attributes = $operation === 'updated' ? $model->getChanges() : $model->getAttributes();
+        foreach (self::FIELDS as $key) {
+            if (! array_key_exists($key, $attributes)) {
+                continue;
+            }
+            $fields[$key] = [
+                'before' => $operation === 'created' ? null : $model->getRawOriginal($key),
+                'after' => $operation === 'deleted' ? null : $attributes[$key],
+            ];
+        }
+        $records[] = [
+            'type' => class_basename($model), 'id' => (string) $model->getKey(),
+            'operation' => $operation, 'fields' => $fields,
+        ];
+        $request->attributes->set('tenant_activity_records', $records);
+    }
+}

@@ -155,6 +155,8 @@ Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.
         Route::resource('staff', StaffController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
+        Route::patch('/staff/{staff}/activate', [StaffController::class, 'activate'])
+            ->middleware('throttle:tenant-writes')->name('staff.activate');
         Route::get('/staff/{staff}/password', [StaffController::class, 'password'])->name('staff.password.edit');
         Route::post('/staff/{staff}/password/code', [StaffController::class, 'passwordCode'])->middleware('throttle:5,1')->name('staff.password.code');
         Route::post('/staff/{staff}/password', [StaffController::class, 'resetPassword'])->middleware('throttle:10,1')->name('staff.password.reset');

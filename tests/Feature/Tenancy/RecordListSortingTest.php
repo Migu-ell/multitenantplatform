@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Customer;
+use App\Models\RepairJob;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,4 +70,29 @@ test('cashier sales sort by the customer name shown for legacy sales and stay wi
         ->assertViewHas('salesTotalAmount', fn ($total) => (float) $total === 37.0)
         ->assertSeeInOrder(['Aaron Current Customer', 'Walk-in', 'Zed Legacy Customer'])
         ->assertDontSee('Abby Other Cashier');
+});
+
+test('repair sorting handles device names date ties and technician scope', function (): void {
+    $suffix = Str::lower(Str::random(6));
+    [$tenant, $admin] = provisionTestTenant('repair_sort_'.$suffix, 'repair-sort-'.$suffix.'.test');
+    $baseUrl = 'http://'.$tenant->domains->first()->domain;
+    initializeTestTenant($tenant);
+    $technician = User::create([
+        'name' => 'Sorting Technician', 'email' => 'repair-sort@example.test',
+        'password' => 'password', 'role' => 'technician', 'is_active' => true,
+    ]);
+    $first = RepairJob::create(['device' => 'Zebra laptop', 'technician_id' => $technician->id, 'status' => 'pending']);
+    $second = RepairJob::create(['device' => 'Acer laptop', 'technician_id' => $technician->id, 'status' => 'pending']);
+    $other = RepairJob::create(['device' => 'Another laptop', 'status' => 'pending']);
+    DB::connection('tenant')->table('repair_jobs')->whereIn('id', [$first->id, $second->id, $other->id])
+        ->update(['created_at' => '2026-10-01 00:00:00']);
+    tenancy()->end();
+
+    foreach (['device_asc' => [$second->id, $first->id], 'device_desc' => [$first->id, $second->id], 'oldest' => [$first->id, $second->id], 'newest' => [$second->id, $first->id]] as $sort => $ids) {
+        $this->actingAs($technician, 'web')->withSession(['tenant_context_id' => $tenant->id])
+            ->get($baseUrl.'/repair-jobs?status=pending&sort='.$sort)
+            ->assertOk()
+            ->assertViewHas('repairJobs', fn ($page) => $page->pluck('id')->all() === $ids)
+            ->assertDontSee('Another laptop');
+    }
 });

@@ -96,7 +96,8 @@ class RmaController extends Controller
                 });
             })
             ->orderBy('created_at', $direction)->orderBy('id', $direction)
-            ->paginate((int) ($filters['claims_per_page'] ?? 10), ['*'], 'claims_page')->withQueryString();
+            ->paginate((int) ($filters['claims_per_page'] ?? 10), ['*'], 'claims_page')
+            ->withQueryString()->fragment('claims-heading');
 
         $pageSummary = $buildPageSummary->forPage('warranty');
 

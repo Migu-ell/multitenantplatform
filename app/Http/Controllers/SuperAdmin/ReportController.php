@@ -2,104 +2,99 @@
 
 namespace App\Http\Controllers\SuperAdmin;
 
+use App\Actions\Reports\BuildTenantActivityReport;
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, BuildTenantActivityReport $report)
     {
-        $tenantOptions = Tenant::orderBy('shop_name')->get(['id', 'shop_name']);
-
-        $tenants = Tenant::query()
-            ->when($request->tenant_id, fn ($query, $tenantId) => $query->where('id', $tenantId))
-            ->when($request->status, fn ($query, $status) => $query->where('status', $status))
-            ->with('domains')
-            ->get();
-
-        $activityLogs = $tenants
-            ->flatMap(function (Tenant $tenant) {
-                $logs = collect([
-                    [
-                        'occurred_at' => $tenant->created_at,
-                        'tenant_id' => $tenant->id,
-                        'tenant_name' => $tenant->shop_name,
-                        'owner_name' => $tenant->owner_name,
-                        'email' => $tenant->email,
-                        'status' => $tenant->status,
-                        'action' => 'Tenant registered',
-                        'details' => 'Workspace request was created for '.$tenant->owner_name.'.',
-                        'icon' => 'fa-store',
-                        'tone' => 'cyan',
-                    ],
-                    [
-                        'occurred_at' => $tenant->updated_at,
-                        'tenant_id' => $tenant->id,
-                        'tenant_name' => $tenant->shop_name,
-                        'owner_name' => $tenant->owner_name,
-                        'email' => $tenant->email,
-                        'status' => $tenant->status,
-                        'action' => $tenant->status === 'active' ? 'Tenant active' : 'Tenant inactive',
-                        'details' => 'Current workspace status is '.ucfirst($tenant->status).'.',
-                        'icon' => $tenant->status === 'active' ? 'fa-check' : 'fa-pause',
-                        'tone' => $tenant->status === 'active' ? 'emerald' : 'slate',
-                    ],
-                ]);
-
-                if ($tenant->updated_at && $tenant->created_at && $tenant->updated_at->greaterThan($tenant->created_at->copy()->addMinute())) {
-                    $logs->push([
-                        'occurred_at' => $tenant->updated_at,
-                        'tenant_id' => $tenant->id,
-                        'tenant_name' => $tenant->shop_name,
-                        'owner_name' => $tenant->owner_name,
-                        'email' => $tenant->email,
-                        'status' => $tenant->status,
-                        'action' => 'Tenant profile updated',
-                        'details' => 'Tenant contact, ownership, domain, or platform details were recently updated.',
-                        'icon' => 'fa-pen',
-                        'tone' => 'amber',
-                    ]);
-                }
-
-                return $logs;
-            })
-            ->when($request->q, function ($logs, $search) {
-                $needle = Str::lower($search);
-
-                return $logs->filter(function ($log) use ($needle) {
-                    return Str::contains(Str::lower(implode(' ', [
-                        $log['tenant_id'],
-                        $log['tenant_name'],
-                        $log['owner_name'],
-                        $log['email'],
-                        $log['status'],
-                        $log['action'],
-                        $log['details'],
-                    ])), $needle);
-                });
-            })
-            ->sortByDesc('occurred_at')
-            ->values();
-
-        $tenantsByStatus = Tenant::selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->get();
+        $filters = $this->filters($request);
+        $query = $report->query($filters);
+        $matchedTenants = (clone $query)->select('tenant_id', 'status')->distinct()->get();
+        $statusCounts = $matchedTenants->countBy('status');
+        $eventCounts = (clone $query)->selectRaw('event_type, COUNT(*) AS total')->groupBy('event_type')->pluck('total', 'event_type');
+        $activityLogs = $report->ordered($query, $filters)
+            ->paginate((int) ($filters['per_page'] ?? 15))->withQueryString()
+            ->through(fn (object $row): array => $report->record($row));
 
         return view('super-admin.reports.index', [
             'activityLogs' => $activityLogs,
-            'tenantOptions' => $tenantOptions,
-            'tenantsByStatus' => $tenantsByStatus,
-            'totalTenants' => Tenant::count(),
-            'activeTenants' => Tenant::where('status', 'active')->count(),
-            'inactiveTenants' => Tenant::where('status', 'inactive')->count(),
+            'filters' => $filters,
+            'tenantOptions' => Tenant::orderBy('shop_name')->get(['id', 'shop_name']),
+            'statusCounts' => $statusCounts,
+            'eventCounts' => $eventCounts,
+            'totalTenants' => $matchedTenants->count(),
+            'activeTenants' => $statusCounts->get('active', 0),
+            'inactiveTenants' => $statusCounts->get('inactive', 0),
         ]);
     }
 
-    public function export()
+    public function export(Request $request, BuildTenantActivityReport $report)
     {
-        return redirect()->route('admin.reports.index')
-            ->with('success', 'Report export is not yet implemented.');
+        $filters = $this->filters($request);
+        $query = $report->ordered($report->query($filters), $filters);
+
+        return response()->streamDownload(function () use ($query, $report): void {
+            $output = fopen('php://output', 'wb');
+            fwrite($output, "\xEF\xBB\xBF");
+            fputcsv($output, [
+                'Occurred at (Asia/Manila)', 'Tenant ID', 'Shop', 'Owner', 'Email', 'Phone', 'Domains',
+                'Current tenant status', 'Requested status', 'Category', 'Activity', 'Details',
+                'Attempt ID', 'Attempt number', 'Run generation', 'Workflow', 'Current run state',
+                'Last recorded stage', 'Error code',
+                    'Staff ID', 'Staff member', 'Staff role', 'Action outcome', 'Affected records and changes', 'Viewed or targeted records',
+            ], ',', '"', '');
+            foreach ($query->lazy(500) as $row) {
+                $log = $report->record($row);
+                $cells = [
+                    $log['occurred_at']->format('Y-m-d H:i:s'), $log['tenant_id'], $log['tenant_name'],
+                    $log['owner_name'], $log['email'], $log['phone_number'], $log['domains'],
+                    $log['status'], $log['requested_status'], $log['type_label'], $log['action'], $log['details'],
+                    $log['attempt_id'], $log['attempt_number'], $log['run_generation'], $log['workflow_label'],
+                    $log['run_state'], $log['stage_label'], $log['error_code'],
+                    $log['actor_id'], $log['actor_name'], $log['actor_role'], $log['outcome'],
+                    collect($log['activity_records'])->map(function (array $record): string {
+                        $fields = collect($record['fields'])->map(fn (array $change, string $field): string =>
+                            $field.': '.json_encode($change['before']).' -> '.json_encode($change['after']))->implode('; ');
+
+                        return $record['type'].' #'.$record['id'].' '.$record['operation'].($fields ? ' ('.$fields.')' : '');
+                    })->implode(' | '),
+                    collect($log['activity_references'])->map(fn (string $id, string $type): string => $type.' #'.$id)->implode('; '),
+                ];
+                fputcsv($output, array_map($this->csvCell(...), $cells), ',', '"', '');
+            }
+            fclose($output);
+        }, 'tenant-activity-'.now()->format('Ymd-His').'.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function filters(Request $request): array
+    {
+        return $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
+            'tenant_id' => ['nullable', 'string', Rule::exists('central.tenants', 'id')],
+            'status' => ['nullable', Rule::in(BuildTenantActivityReport::STATUSES)],
+            'event_type' => ['nullable', Rule::in(array_keys(BuildTenantActivityReport::TYPES))],
+            'actor_role' => ['nullable', Rule::in(['shop_admin', 'cashier', 'technician'])],
+            'outcome' => ['nullable', Rule::in(['completed', 'failed', 'validation_failed'])],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
+            'sort' => ['nullable', Rule::in(['newest', 'oldest'])],
+            'per_page' => ['nullable', Rule::in(['10', '15', '25', '50'])],
+        ]);
+    }
+
+    private function csvCell(mixed $value): string
+    {
+        $text = (string) ($value ?? '');
+
+        return preg_match('/\A[\s\x00-\x1F]*[=+@-]/u', $text) ? "'".$text : $text;
     }
 }

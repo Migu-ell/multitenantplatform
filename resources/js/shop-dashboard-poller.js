@@ -369,7 +369,11 @@ export default function shopDashboardPoller({
         },
 
         paymentLabel(value) {
-            return String(value || 'cash')
+            if (!value) {
+                return 'Not recorded';
+            }
+
+            return String(value)
                 .replaceAll('_', ' ')
                 .replace(/\b\w/g, (character) => character.toUpperCase());
         },

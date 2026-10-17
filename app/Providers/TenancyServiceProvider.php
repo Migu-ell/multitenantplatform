@@ -154,6 +154,7 @@ class TenancyServiceProvider extends ServiceProvider
                     PreventAccessFromCentralDomains::class,
                     EnsureTenantDomainIsEligible::class,
                     InitializeTenancyByDomain::class,
+                    \App\Http\Middleware\RecordTenantActivity::class,
                 ];
 
                 Route::middleware($tenantMiddleware)->group(function (): void {
