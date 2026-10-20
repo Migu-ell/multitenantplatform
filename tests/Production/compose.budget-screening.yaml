@@ -1,0 +1,47 @@
+# Disposable local capacity screen. Apply after production, pilot, and forecasting.
+# This replaces the production edge subnet, which overlaps a separate local test network.
+services:
+  mysql: {cpuset: "0"}
+  redis: {cpuset: "0"}
+  php:
+    cpuset: "0"
+    networks:
+      edge:
+        ipv4_address: ${SAAS_BUDGET_EDGE_PREFIX:-172.31.80}.3
+      backend: {}
+  web:
+    cpuset: "0"
+    ports: !override
+      - "127.0.0.1:${SAAS_BUDGET_PORT:-18443}:8443"
+    networks:
+      edge:
+        ipv4_address: ${SAAS_BUDGET_EDGE_PREFIX:-172.31.80}.2
+  worker: {cpuset: "0"}
+  central-provisioning-worker:
+    cpuset: "0"
+  scheduler: {cpuset: "0"}
+  ml: {cpuset: "0"}
+  central-migrator:
+    cpuset: "0"
+    mem_limit: 176m
+  tenant-migrator:
+    cpuset: "0"
+    mem_limit: 176m
+  mysql-grant-reconciler:
+    cpuset: "0"
+    mem_limit: 96m
+  backup-full:
+    cpuset: "0"
+    mem_limit: 256m
+  binlog-archive:
+    cpuset: "0"
+    mem_limit: 256m
+networks:
+  outbound:
+    ipam:
+      config: !override
+        - subnet: 10.249.54.0/24
+  edge:
+    ipam:
+      config: !override
+        - subnet: ${SAAS_BUDGET_EDGE_PREFIX:-172.31.80}.0/24

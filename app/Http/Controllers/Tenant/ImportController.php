@@ -138,6 +138,7 @@ final class ImportController extends Controller
                 $request->integer('batch_version'),
                 $request->string('confirmation_token')->value(),
             );
+            request()->attributes->set('tenant_activity_outcome', $result['queued'] ? 'queued' : 'completed');
 
             return redirect()->route('app.products.import.show', $batch)->with(
                 'success',

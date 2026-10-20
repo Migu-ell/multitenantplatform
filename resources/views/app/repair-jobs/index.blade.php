@@ -17,20 +17,22 @@
             </x-page-summary-hero>
         </div>
 
-        <form method="GET" action="{{ route('app.repair-jobs.index') }}" class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
+        <form method="GET" action="{{ route('app.repair-jobs.index') }}" x-data class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
             @if ($status)<input type="hidden" name="status" value="{{ $status }}">@endif
             <div>
                 <label for="sort" class="mb-1 block text-sm font-medium text-slate-700">Sort</label>
-                <select id="sort" name="sort" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:ring-2 focus:ring-emerald-600">
+                <select id="sort" name="sort" x-on:change="$el.form.requestSubmit()" class="min-h-11 w-full min-w-48 rounded-lg border border-slate-300 bg-white pl-3 pr-10 text-sm focus:ring-2 focus:ring-emerald-600">
                     <option value="newest" @selected($sort === 'newest')>Newest first</option>
                     <option value="oldest" @selected($sort === 'oldest')>Oldest first</option>
-                    <option value="name_asc" @selected($sort === 'name_asc')>Name A–Z</option>
-                    <option value="name_desc" @selected($sort === 'name_desc')>Name Z–A</option>
+                    <option value="name_asc" @selected($sort === 'name_asc')>Customer A–Z</option>
+                    <option value="name_desc" @selected($sort === 'name_desc')>Customer Z–A</option>
+                    <option value="device_asc" @selected($sort === 'device_asc')>Device A–Z</option>
+                    <option value="device_desc" @selected($sort === 'device_desc')>Device Z–A</option>
                 </select>
             </div>
             <div>
                 <label for="per_page" class="mb-1 block text-sm font-medium text-slate-700">Rows per page</label>
-                <select id="per_page" name="per_page" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:ring-2 focus:ring-emerald-600">
+                <select id="per_page" name="per_page" x-on:change="$el.form.requestSubmit()" class="min-h-11 min-w-24 rounded-lg border border-slate-300 bg-white pl-3 pr-10 text-sm focus:ring-2 focus:ring-emerald-600">
                     @foreach ([10, 15, 25, 50] as $size)<option value="{{ $size }}" @selected($perPage === $size)>{{ $size }}</option>@endforeach
                 </select>
             </div>
@@ -96,7 +98,7 @@
                                 <td>
                                     <div class="flex items-center gap-2">
                                         <a href="{{ route('app.repair-jobs.edit', $job->id) }}"
-                                           class="text-cyan-300 hover:text-blue-800 text-sm font-medium">
+                                           class="text-teal-700 hover:text-teal-900 text-sm font-medium">
                                             Edit
                                         </a>
                                         @if (! $isTechnician)
@@ -116,10 +118,10 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="py-8 text-center text-cyan-300">
+                                <td colspan="7" class="py-8 text-center text-slate-600">
                                     {{ request('status') ? 'No repair jobs with this status.' : 'No repair jobs yet.' }}
                                     @if (! $isTechnician)
-                                        <a href="{{ route('app.repair-jobs.create') }}" class="text-cyan-300 hover:underline">Create one</a>
+                                        <a href="{{ route('app.repair-jobs.create') }}" class="text-teal-700 hover:underline">Create one</a>
                                     @endif
                                 </td>
                             </tr>

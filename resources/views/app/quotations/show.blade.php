@@ -15,7 +15,7 @@
             <x-card>
                 <h2 class="text-lg font-bold">Order {{ $quotation->convertedSale->order_reference }} recorded</h2>
                 <div class="mt-4 rounded-xl bg-emerald-50 p-5 text-emerald-950" role="status">
-                    <p class="font-semibold">Give customer</p>
+                    <p class="font-semibold">Change</p>
                     <p class="mt-1 text-3xl font-bold tabular-nums sm:text-4xl">₱{{ number_format($quotation->convertedSale->change_amount, 2) }}</p>
                     <p class="mt-3 text-sm">Cash received: ₱{{ number_format($quotation->convertedSale->amount_paid, 2) }} · Sale total: ₱{{ number_format($quotation->convertedSale->total_amount, 2) }}</p>
                 </div>
@@ -34,7 +34,7 @@
                             <input type="number" name="amount_paid" step="0.01" min="{{ $quotation->total_amount }}" required x-model="paid" class="mt-1 block w-full rounded-lg border-gray-300 sm:max-w-xs">
                         </label>
                         <div class="rounded-xl bg-emerald-50 p-5 text-emerald-950" aria-live="polite">
-                            <p class="font-semibold">Give customer</p>
+                            <p class="font-semibold">Change</p>
                             <p class="mt-1 text-3xl font-bold tabular-nums sm:text-4xl" x-text="'₱' + Math.max(0, Number(paid || 0) - total).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })">₱0.00</p>
                             <p class="mt-3 text-sm">Sale total: ₱{{ number_format($quotation->total_amount, 2) }}</p>
                             <p x-show="paid !== '' && Number(paid) < total" x-cloak class="mt-2 text-sm font-semibold text-red-800">Cash received must cover the sale total.</p>

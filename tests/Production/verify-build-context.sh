@@ -32,8 +32,9 @@ fi
 cat >"$dockerfile" <<'DOCKERFILE'
 FROM alpine:3.22
 COPY . /context
-CMD ["sh", "-c", "test ! -e /context/docker/production/secrets && test ! -e /context/docker/production/runtime.env && test ! -e /context/.env.production && test ! -e /context/auth.json && test ! -e /context/.npmrc"]
+CMD ["sh", "-c", "test ! -e /context/docker/production/secrets && test ! -e /context/docker/production/runtime.env && test ! -e /context/.env.production && test ! -e /context/auth.json && test ! -e /context/.npmrc && test -f /context/docs/legal/terms-of-service.md && test -f /context/docs/legal/privacy-policy.md && test \"$(find /context/docs -type f -exec printf x ';' | wc -c)\" -eq 2"]
 DOCKERFILE
 
-docker build --quiet --no-cache --file "$dockerfile" --tag "$image" "$repository" >/dev/null
+python3 "$repository/scripts/production-build-context.py" --dockerfile "$dockerfile" | \
+    docker build --quiet --no-cache --file Dockerfile.production --tag "$image" - >/dev/null
 docker run --rm "$image"

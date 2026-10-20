@@ -1332,7 +1332,7 @@ export default function posSystem(config = {}) {
                 const snapshot = JSON.stringify([this.cart, this.discount, this.discountType, this.customerName, this.amountPaid]);
                 const accepted = await confirmDecision({
                     title: this.online ? 'Record this cash sale?' : 'Save this offline cash sale?',
-                    message: `Customer: ${this.customerName.trim() || 'Walk-in'}\nTotal: ${this.formatMoney(this.totalCents)}\nCash received: ${this.formatMoney(this.parsedAmountPaidCents)}\nGive customer: ${this.formatMoney(this.changeCents)}\n\nConfirm only after receiving the cash.`,
+                    message: `Customer: ${this.customerName.trim() || 'Walk-in'}\nTotal: ${this.formatMoney(this.totalCents)}\nCash received: ${this.formatMoney(this.parsedAmountPaidCents)}\nChange: ${this.formatMoney(this.changeCents)}\n\nConfirm only after receiving the cash.`,
                 });
                 if (!accepted) { this.submitting = false; return; }
                 if (snapshot !== JSON.stringify([this.cart, this.discount, this.discountType, this.customerName, this.amountPaid])) {

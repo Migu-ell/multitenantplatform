@@ -293,6 +293,12 @@ function cleanupProvisionedTestTenants(): void
     $tenantIds = array_keys($GLOBALS['provisioned_test_tenant_ids'] ?? []);
     if ($tenantIds !== []) {
         try {
+            DB::connection('central')->table('tenant_activity_logs')->whereIn('tenant_id', $tenantIds)->delete();
+        } catch (Throwable $exception) {
+            $firstException ??= $exception;
+        }
+
+        try {
             TenantSchemaDeployment::query()->whereIn('tenant_id', $tenantIds)->delete();
         } catch (Throwable $exception) {
             $firstException ??= $exception;

@@ -2,7 +2,7 @@
     <div class="max-w-4xl mx-auto">
         <!-- Page Header -->
         <div class="mb-8">
-            <a href="{{ route('app.customers.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+            <a href="{{ route('app.customers.index') }}" class="text-teal-700 hover:text-teal-900 text-sm font-medium mb-4 inline-block">
                 <i class="fas fa-arrow-left"></i> Back to Customers
             </a>
             <h1 class="text-3xl font-bold text-gray-900">Edit {{ $customer->name }}</h1>
@@ -38,8 +38,12 @@
                         label="Contact Number"
                         name="contact_number"
                         type="tel"
+                        inputmode="numeric"
+                        maxlength="11"
+                        pattern="09[0-9]{9}"
+                        data-mobile-number
                         value="{{ $customer->contact_number }}"
-                        placeholder="+63 9XX XXXX XXX"
+                        placeholder="09171234567"
                     />
                 </div>
 

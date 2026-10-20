@@ -183,6 +183,8 @@ services:
     restart: unless-stopped
     init: true
     read_only: true
+    # Match the writable Nginx tmpfs owner without root filesystem capabilities.
+    user: "101:101"
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN to the apex production domain}
     tmpfs:
@@ -211,9 +213,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - SETGID
-      - SETUID
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
       interval: 30s
@@ -639,6 +638,7 @@ networks:
     ipam:
       config:
         - subnet: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.0/24
+          ip_range: ${SAAS_BACKEND_NETWORK_PREFIX:-10.248.0}.128/25
   outbound:
     driver: bridge
   recovery:

@@ -2,6 +2,10 @@
     $hideHeader = $hideHeader ?? true;
     $sidebarFooterProfile = $sidebarFooterProfile ?? true;
     $fixedViewport = $fixedViewport ?? false;
+    $presets = config('tenant_appearance.presets');
+    $storedTheme = auth('central')->user()?->ui_theme;
+    $adminTheme = is_string($storedTheme) && array_key_exists($storedTheme, $presets)
+        ? $storedTheme : config('tenant_appearance.default');
 @endphp
 
 <!DOCTYPE html>
@@ -16,7 +20,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="bg-slate-50 font-sans {{ $fixedViewport ? 'overflow-hidden' : 'min-h-screen' }}">
+<body data-tenant-theme="{{ $adminTheme }}" class="bg-slate-50 font-sans {{ $fixedViewport ? 'overflow-hidden' : 'min-h-screen' }}">
     <div x-data="{ sidebarOpen: false, toastOpen: @js(session()->has('success')), toastMessage: @js(session('success')), toastType: @js(session('success') ? 'success' : null) }" class="min-h-screen">
         <x-sidebar :show-footer-profile="$sidebarFooterProfile" />
 

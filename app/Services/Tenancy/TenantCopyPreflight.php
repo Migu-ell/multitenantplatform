@@ -66,6 +66,26 @@ class TenantCopyPreflight
             $targetMetadata = $this->columnsByName($tenantSchema->getColumns($table));
             unset($sourceMetadata['tenant_id']);
 
+            foreach ($this->manifest->sourceOnlyColumns($table) as $column => $type) {
+                $sourceColumn = $sourceMetadata[$column] ?? null;
+                // Frozen legacy sources can predate central-only preferences.
+                if ($sourceColumn === null) {
+                    continue;
+                }
+                if ($this->compatibleType($sourceColumn) !== $type
+                    || ($sourceColumn['nullable'] ?? false) !== true
+                    || ($sourceColumn['auto_increment'] ?? false) === true
+                    || ($sourceColumn['default'] ?? null) !== null
+                    || trim((string) ($sourceColumn['generation'] ?? '')) !== ''
+                ) {
+                    throw new RuntimeException(
+                        "Central source metadata [{$table}.{$column}] is incompatible."
+                    );
+                }
+
+                unset($sourceMetadata[$column]);
+            }
+
             foreach ($this->manifest->targetOnlyColumns($table) as $column => $contract) {
                 $targetColumn = $targetMetadata[$column] ?? null;
                 if ($targetColumn === null

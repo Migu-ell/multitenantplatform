@@ -24,6 +24,12 @@ storage
 bootstrap/cache/*.php
 tests
 docs
+!docs/
+docs/*
+!docs/legal/
+docs/legal/*
+!docs/legal/terms-of-service.md
+!docs/legal/privacy-policy.md
 *.sql
 Dockerfile*
 compose*.yaml

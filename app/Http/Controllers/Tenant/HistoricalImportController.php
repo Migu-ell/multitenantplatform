@@ -127,6 +127,7 @@ final class HistoricalImportController extends Controller
                 $batch, $request->user(), $request->integer('batch_version'),
                 $request->string('confirmation_token')->value(),
             );
+            request()->attributes->set('tenant_activity_outcome', $result['queued'] ? 'queued' : 'completed');
 
             return redirect()->route('app.history-imports.show', $batch)->with(
                 'success', $result['queued'] ? 'Historical import queued.' : 'Historical import completed.',

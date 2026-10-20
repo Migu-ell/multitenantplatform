@@ -148,7 +148,7 @@
                     >
                         <p class="font-semibold">Cash sale saved on this device</p>
                         <div x-show="lastCashReceipt" class="mt-3 border-b border-emerald-300 pb-3">
-                            <p class="text-sm font-semibold">Give customer</p>
+                            <p class="text-sm font-semibold">Change</p>
                             <p class="mt-1 text-3xl font-bold tabular-nums" x-text="lastCashReceipt?.change"></p>
                             <p class="mt-1 text-sm" x-text="`Cash received ${lastCashReceipt?.paid} · Total ${lastCashReceipt?.total}`"></p>
                         </div>
@@ -450,7 +450,7 @@
                                 class="mt-3 rounded-control bg-success-soft px-4 py-4 text-success"
                                 aria-live="polite"
                             >
-                                <p class="text-sm font-semibold">Give customer</p>
+                                <p class="text-sm font-semibold">Change</p>
                                 <p class="mt-1 text-3xl font-bold tabular-data" x-text="formatMoney(changeCents)"></p>
                             </div>
                         </div>

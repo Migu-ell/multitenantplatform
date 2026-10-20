@@ -1,0 +1,66 @@
+# Apply after production + pilot for the capstone forecasting trial.
+# Adds the privately authenticated 256-MiB model service to the pilot.
+services:
+  php:
+    environment:
+      ML_FORECASTING_ENABLED: 'true'
+      ML_SERVICE_URL: http://ml:8000
+      ML_FORECASTING_KEY_FILE: /run/secrets/ml_forecasting_key
+    secrets:
+      - ml_forecasting_key
+  worker:
+    environment:
+      ML_FORECASTING_ENABLED: 'true'
+      ML_SERVICE_URL: http://ml:8000
+      ML_FORECASTING_KEY_FILE: /run/secrets/ml_forecasting_key
+    secrets:
+      - ml_forecasting_key
+    command: ["php", "artisan", "queue:work", "redis", "--queue=tenant,default,forecasts", "--sleep=3", "--tries=3", "--backoff=10", "--timeout=90", "--memory=96", "--max-time=3600"]
+  scheduler:
+    environment:
+      ML_FORECASTING_ENABLED: 'true'
+      ML_SERVICE_URL: http://ml:8000
+      ML_FORECASTING_KEY_FILE: /run/secrets/ml_forecasting_key
+    secrets:
+      - ml_forecasting_key
+  ml:
+    image: ${ML_IMAGE:-saas-capstone-ml:trial}
+    build:
+      context: ${ML_BUILD_CONTEXT:-../ml_service}
+      dockerfile: Dockerfile
+    mem_limit: 256m
+    cpus: 0.70
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      ML_FORECASTING_KEY_FILE: /run/secrets/ml_forecasting_key
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    secrets:
+      - ml_forecasting_key
+    networks:
+      - backend
+    group_add:
+      - "${SAAS_SECRET_GID:-2100}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+secrets:
+  ml_forecasting_key:
+    file: ${ML_FORECASTING_KEY_SECRET_FILE:-./docker/production/secrets/ml_forecasting_key}

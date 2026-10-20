@@ -1,0 +1,89 @@
+name: Stage and deploy main
+
+on:
+  push:
+    branches: [main]
+
+# A later main push waits until the current deployment has finished.
+concurrency:
+  group: mtp-production-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'Migu-ell/saas_capstone'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MTP_ML_IMAGE: ${{ vars.MTP_ML_IMAGE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test application with synthetic Sail databases
+        run: bash scripts/ci-verify-application.sh
+      - name: Verify release guards
+        run: |
+          python3 -B tests/Production/verify-release.py
+          python3 -B tests/Production/verify-staging.py
+          python3 -B tests/Production/verify-deploy-release.py
+          python3 -B tests/Production/verify-ci-deploy-release.py
+      - name: Authenticate and load the reviewed model image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+          python3 - <<'PY'
+          import os, re, subprocess
+          image = os.environ.get('MTP_ML_IMAGE', '')
+          if not re.fullmatch(r'ghcr\.io/migu-ell/saas-capstone/ml@sha256:[a-f0-9]{64}', image):
+              raise SystemExit('Set MTP_ML_IMAGE to the reviewed private model digest.')
+          for ref in (image, 'mysql:8.4', 'redis:7.4-alpine', 'alpine:3.22'):
+              subprocess.run(['docker', 'pull', ref], check=True)
+          PY
+      - name: Build once and run isolated production-profile staging
+        run: |
+          python3 -B scripts/release.py build --ml-image "$MTP_ML_IMAGE"
+          python3 -B scripts/release.py stage
+      - name: Publish exactly the staged images
+        run: python3 -B scripts/release.py publish
+      - name: Validate manifest and prepare deployment artifact
+        run: |
+          cp storage/app/private/releases/*/release.json "$RUNNER_TEMP/ci-release.json"
+          python3 -B scripts/ci-deploy-release.py prepare "$RUNNER_TEMP/ci-release.json"
+      - name: Upload release manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mtp-production-release
+          path: ${{ runner.temp }}/ci-release.json
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    needs: release
+    if: github.repository == 'Migu-ell/saas_capstone'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mtp-production-release
+          path: ${{ runner.temp }}/mtp-production-release
+      - name: Verify latest main and deploy through guarded VM command
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MTP_DEPLOY_HOST: ${{ vars.MTP_DEPLOY_HOST }}
+          MTP_DEPLOY_USER: ${{ vars.MTP_DEPLOY_USER }}
+          MTP_DEPLOY_SSH_KEY: ${{ secrets.MTP_DEPLOY_SSH_KEY }}
+          MTP_DEPLOY_KNOWN_HOSTS: ${{ secrets.MTP_DEPLOY_KNOWN_HOSTS }}
+        run: python3 -B scripts/ci-deploy-release.py deploy "$RUNNER_TEMP/mtp-production-release/ci-release.json"

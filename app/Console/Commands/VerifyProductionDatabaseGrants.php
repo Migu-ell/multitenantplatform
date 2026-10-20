@@ -53,7 +53,10 @@ final class VerifyProductionDatabaseGrants extends Command
         foreach (['users', 'tenants', 'domains', 'tenant_provisioning_attempts', 'tenant_database_credentials', 'tenant_data_copies', 'tenant_schema_deployments', 'jobs', 'failed_jobs'] as $table) {
             $this->assertMatches($grants, "/`central`\\.`{$table}`/");
         }
+        $this->assertMatches($grants, '/GRANT [^\n]*\bUPDATE \([^\)\n]*`ui_theme`[^\)\n]*\) ON `central`\.`users`/');
         $this->assertMatches($grants, '/GRANT SELECT ON `central`\.`tenant_cutover_evidences`/');
+        $this->assertMatches($grants, '/GRANT SELECT, INSERT ON `central`\.`tenant_activity_logs`/');
+        $this->assertNotMatches($grants, '/GRANT .*\b(?:UPDATE|DELETE)\b.*`central`\.`tenant_activity_logs`/');
         $this->assertNotMatches(
             $grants,
             '/GRANT .*\b(?:INSERT|UPDATE|DELETE)\b.*`central`\.`tenant_cutover_evidences`/',

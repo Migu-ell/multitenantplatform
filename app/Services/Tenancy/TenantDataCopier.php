@@ -45,7 +45,8 @@ class TenantDataCopier
                     $payload = $rows
                         ->map(fn (object $row): array => $this->manifest->targetRow(
                             $row,
-                            $table === 'quotations'
+                            $table === 'quotations',
+                            $table,
                         ))
                         ->all();
 

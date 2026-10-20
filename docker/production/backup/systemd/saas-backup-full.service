@@ -6,6 +6,7 @@ After=docker.service
 [Service]
 Type=oneshot
 User=root
-WorkingDirectory=/srv/saas/app
+WorkingDirectory=/
+EnvironmentFile=/etc/saas/deployment.env
 EnvironmentFile=/etc/saas/backup.env
-ExecStart=/usr/bin/flock -n /run/lock/saas-backup-full.lock /usr/bin/docker compose -f compose.production.yaml --profile backup run --rm backup-full
+ExecStart=/usr/bin/flock -n /run/lock/saas-backup-full.lock /usr/local/sbin/saas-host-operation full

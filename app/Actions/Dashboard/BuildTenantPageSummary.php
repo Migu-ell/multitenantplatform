@@ -97,7 +97,7 @@ final class BuildTenantPageSummary
         return [
             $this->stat('Claims Today', RmaClaim::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'New warranty requests'),
             $this->stat('Pending Claims', RmaClaim::query()->where('status', 'pending')->count(), 'Awaiting resolution'),
-            $this->stat('Awaiting Manufacturer', RmaClaim::query()->where('manufacturer_status', 'awaiting_review')->count(), 'Sent for manufacturer review'),
+            $this->stat('Resolved Today', RmaClaim::query()->where('resolved_at', '>=', $start)->where('resolved_at', '<', $end)->count(), 'Claims given an outcome today'),
         ];
     }
 

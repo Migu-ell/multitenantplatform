@@ -11,6 +11,7 @@ readonly RECOVERY_BOUNDARY="${TEST_ID}-recovery-boundary"
 readonly RECOVERY="${TEST_ID}-recovery"
 readonly RECOVERY_SINGLE="${TEST_ID}-recovery-single"
 readonly IMAGE="${BACKUP_TEST_IMAGE:-saas-capstone-backup:pitr-test}"
+export RECOVERY_METADATA_MODE=connected
 readonly ROOT_PASSWORD='pitr-test-root-password'
 
 cleanup() {
@@ -106,7 +107,7 @@ GRANT SELECT, INSERT, UPDATE ON central.restore_drills TO 'backup_metadata_write
 CREATE USER 'lifecycle_lock'@'%' IDENTIFIED BY 'lifecycle-test-secret';
 SQL
 
-common_args=(
+common_args=(-e RECOVERY_METADATA_MODE=connected
     --rm --network "$NETWORK"
     -v "$TEST_ROOT/work:/work"
     -v "$TEST_ROOT/repository:/repository"
@@ -348,9 +349,9 @@ wait "$archive_pid"
 wait "$transaction_pid"
 wait "$new_writer_pid"
 commit_target="$(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' "$transaction_log" | tail -n1)"
-new_writer_commit_target="$(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' "$new_writer_log" | tail -n1)"
+writer_committed_at="$(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' "$new_writer_log" | tail -n1)"
 [[ "$commit_target" > "$boundary_target" ]]
-[[ "$new_writer_commit_target" > "$boundary_target" ]]
+[[ "$writer_committed_at" > "$boundary_target" ]]
 
 docker run -d --name "$RECOVERY_BOUNDARY" --network "$NETWORK" --network-alias recovery-boundary \
     -e MYSQL_ROOT_PASSWORD="$ROOT_PASSWORD" mysql:8.4 >/dev/null

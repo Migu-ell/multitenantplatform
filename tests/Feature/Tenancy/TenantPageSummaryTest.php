@@ -97,7 +97,7 @@ test('month dashboard summary follows selected month and tenant connection', fun
         ->and($summary['Repair Requests'])->toBe('0');
 });
 
-test('warranty counts distinguish new intake pending resolution and manufacturer review', function (): void {
+test('warranty counts distinguish new intake pending claims and resolved outcomes', function (): void {
     Carbon::setTestNow('2026-10-14 08:00:00 UTC');
     [$tenant, $admin] = pageSummaryTenant('warranty');
     initializeTestTenant($tenant);
@@ -108,17 +108,17 @@ test('warranty counts distinguish new intake pending resolution and manufacturer
     ]);
     $pending = RmaClaim::query()->create([
         'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic fault',
-        'status' => 'pending', 'manufacturer_status' => 'awaiting_review',
+        'status' => 'pending',
     ]);
     $resolved = RmaClaim::query()->create([
         'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic fault',
-        'status' => 'replaced', 'manufacturer_status' => 'approved',
+        'status' => 'replaced', 'resolved_at' => now(),
     ]);
     DB::connection('tenant')->table('rma_claims')->where('id', $resolved->id)
         ->update(['created_at' => '2026-10-13 15:59:59']);
 
     expect(pageSummaryValues(app(BuildTenantPageSummary::class)->forPage('warranty')))
-        ->toBe(['Claims Today' => '1', 'Pending Claims' => '1', 'Awaiting Manufacturer' => '1']);
+        ->toBe(['Claims Today' => '1', 'Pending Claims' => '1', 'Resolved Today' => '1']);
 });
 
 test('inventory customer and staff activity counts exclude records outside today', function (): void {

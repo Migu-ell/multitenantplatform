@@ -4,6 +4,7 @@ import focus from '@alpinejs/focus';
 import Alpine from 'alpinejs';
 import './analytics-forecast';
 import { installDecisionConfirmations } from './decision-confirmation';
+import { installFormRefinements } from './form-refinements';
 import inventoryImportStatus from './inventory-import-status';
 import productInventorySearch from './product-inventory-search';
 import posSystem from './pos-system';
@@ -27,6 +28,7 @@ Alpine.data('productInventorySearch', productInventorySearch);
 
 installOfflineLogoutGuard();
 installDecisionConfirmations();
+installFormRefinements();
 registerTenantPwa();
 
 window.MAGJP = window.MAGJP || {};

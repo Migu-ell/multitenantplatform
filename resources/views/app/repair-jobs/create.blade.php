@@ -30,7 +30,7 @@
                     </div>
                     <fieldset x-show="customerMode === 'new'" x-bind:disabled="customerMode !== 'new'" x-cloak class="grid gap-1 md:grid-cols-2">
                         <x-input label="Customer name" name="new_customer_name" placeholder="Full name" x-bind:required="customerMode === 'new'" />
-                        <x-input label="Mobile number" name="new_customer_contact_number" type="tel" placeholder="0917 123 4567" />
+                        <x-input label="Mobile number" name="new_customer_contact_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number placeholder="09171234567" />
                         <x-input label="Email" name="new_customer_email" type="email" placeholder="customer@example.com" />
                         <x-input label="Address or location" name="new_customer_address" placeholder="Optional address or pickup area" />
                     </fieldset>

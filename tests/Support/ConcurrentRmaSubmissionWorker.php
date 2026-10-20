@@ -36,7 +36,6 @@ try {
         'quantity' => 2,
         'reason' => 'Synthetic concurrent display failure',
         'warranty_verified' => true,
-        'warranty_verification_notes' => 'Synthetic purchase and supplier policy checked.',
         'submission_uuid' => $submissionUuid,
     ], $manager);
 

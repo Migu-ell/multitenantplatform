@@ -1,0 +1,22 @@
+# Local staging only. Applied after production, pilot, and forecasting profiles.
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:18445:8443"
+    networks:
+      edge:
+        ipv4_address: 172.30.83.2
+  php:
+    networks:
+      edge:
+        ipv4_address: 172.30.83.3
+      backend: {}
+networks:
+  edge:
+    ipam:
+      config: !override
+        - subnet: 172.30.83.0/24
+  outbound:
+    ipam:
+      config: !override
+        - subnet: 10.249.84.0/24
