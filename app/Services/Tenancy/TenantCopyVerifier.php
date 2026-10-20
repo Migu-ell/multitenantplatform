@@ -557,7 +557,7 @@ class TenantCopyVerifier
 
         foreach ($query->orderBy($orderColumn)->cursor() as $row) {
             $values = $source
-                ? $this->manifest->targetRow($row)
+                ? $this->manifest->targetRow($row, false, $table)
                 : $this->manifest->comparableTargetRow($table, $row);
 
             foreach ($omittedColumns as $column) {

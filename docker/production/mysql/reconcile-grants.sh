@@ -118,6 +118,7 @@ if [[ "${1:-}" != "--bootstrap" ]]; then
         tenant_database_credentials
         tenant_data_copies
         tenant_schema_deployments
+        tenant_activity_logs
         tenant_cutover_evidences
         jobs
         failed_jobs
@@ -196,7 +197,8 @@ fi
 
 cat >>"$statement_file" <<'SQL'
 GRANT SELECT ON `central`.`users` TO 'central_web'@'172.28.0.0/255.255.255.0';
-GRANT UPDATE (`name`, `email`, `email_verified_at`, `password`, `remember_token`, `updated_at`) ON `central`.`users` TO 'central_web'@'172.28.0.0/255.255.255.0';
+GRANT SELECT, INSERT ON `central`.`tenant_activity_logs` TO 'central_web'@'172.28.0.0/255.255.255.0';
+GRANT UPDATE (`name`, `email`, `email_verified_at`, `password`, `remember_token`, `ui_theme`, `updated_at`) ON `central`.`users` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE ON `central`.`tenants` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE ON `central`.`domains` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE ON `central`.`tenant_provisioning_attempts` TO 'central_web'@'172.28.0.0/255.255.255.0';

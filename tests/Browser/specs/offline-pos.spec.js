@@ -911,7 +911,7 @@ test.describe('offline POS release gate', () => {
         await other.close();
     });
 
-    test('blocks logout with queued work and purges device data after it is cleared', async ({
+    test('blocks logout with queued work and purges device data after it is synced', async ({
         page,
     }) => {
         const runtime = watchRuntime(page);
@@ -933,7 +933,7 @@ test.describe('offline POS release gate', () => {
 
         await expect(queue).toBeVisible();
         await expect(
-            queue.getByText(/Log out stays blocked until every entry is synced or removed/),
+            queue.getByText(/Log out stays blocked until every sale is synced and its stock is refreshed/),
         ).toBeVisible();
         await expect(
             page.getByText('Resolve every queued sale before logging out.', {
@@ -942,10 +942,10 @@ test.describe('offline POS release gate', () => {
         ).toBeVisible();
         await assertAxeSeriousCritical(page);
 
-        page.once('dialog', (dialog) => dialog.accept());
-        await queue
-            .getByRole('button', { name: 'Remove from queue', exact: true })
-            .click();
+        await page.context().setOffline(false);
+        await expect
+            .poll(async () => (await posSnapshot(page))?.online)
+            .toBe(true);
         await expect
             .poll(async () => (await posSnapshot(page))?.queueCount)
             .toBe(0);
@@ -953,10 +953,6 @@ test.describe('offline POS release gate', () => {
             .getByRole('button', { name: 'Close offline queue', exact: true })
             .click();
 
-        await page.context().setOffline(false);
-        await expect
-            .poll(async () => (await posSnapshot(page))?.online)
-            .toBe(true);
         const logoutResponsePromise = page.waitForResponse((response) => (
             response.url().endsWith('/logout')
             && response.request().method() === 'POST'

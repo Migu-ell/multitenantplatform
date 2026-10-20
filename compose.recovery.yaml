@@ -1,0 +1,60 @@
+# Standalone recovery host: no source DB, application, ports, or source secrets.
+name: saas-recovery
+services:
+  recovery-mysql:
+    image: mysql:8.4
+    profiles: [recovery-drill]
+    restart: "no"
+    group_add: ["${SAAS_SECRET_GROUP_ID:-2100}"]
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/recovery_mysql_root_password
+    secrets: [recovery_mysql_root_password]
+    volumes: [recovery_mysql_data:/var/lib/mysql]
+    networks: [recovery]
+  recovery-drill: &restore
+    image: ${BACKUP_IMAGE:-saas-capstone-backup:production}
+    profiles: [recovery-drill]
+    restart: "no"
+    init: true
+    read_only: true
+    env_file:
+      - path: ${BACKUP_ENV_FILE:-./docker/production/backup/backup.env}
+        required: true
+    environment:
+      MYSQL_HOST: recovery-mysql
+      RECOVERY_METADATA_MODE: independent
+      RECOVERY_MYSQL_ROOT_PASSWORD_FILE: /run/secrets/recovery_mysql_root_password
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+      AWS_ACCESS_KEY_ID_FILE: /run/secrets/spaces_access_key_id
+      AWS_SECRET_ACCESS_KEY_FILE: /run/secrets/spaces_secret_access_key
+    secrets: [recovery_mysql_root_password, restic_password, spaces_access_key_id, spaces_secret_access_key]
+    command: [restore-drill]
+    volumes: [recovery_drill_work:/work]
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    networks: [recovery, outbound]
+    depends_on:
+      recovery-mysql:
+        condition: service_started
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  recovery-tenant-drill:
+    <<: *restore
+    command: [restore-tenant-drill]
+networks:
+  recovery:
+    internal: true
+  outbound: {}
+volumes:
+  recovery_mysql_data:
+    name: ${RECOVERY_MYSQL_VOLUME_NAME:-saas_recovery_mysql_data}
+  recovery_drill_work:
+    name: ${RECOVERY_DRILL_WORK_VOLUME_NAME:-saas_recovery_drill_work}
+secrets:
+  recovery_mysql_root_password:
+    file: ${RECOVERY_MYSQL_ROOT_PASSWORD_SECRET_FILE:-./docker/production/secrets/recovery_mysql_root_password}
+  restic_password:
+    file: ${RESTIC_PASSWORD_SECRET_FILE:-./docker/production/secrets/restic_password}
+  spaces_access_key_id:
+    file: ${SPACES_ACCESS_KEY_ID_SECRET_FILE:-./docker/production/secrets/spaces_access_key_id}
+  spaces_secret_access_key:
+    file: ${SPACES_SECRET_ACCESS_KEY_SECRET_FILE:-./docker/production/secrets/spaces_secret_access_key}

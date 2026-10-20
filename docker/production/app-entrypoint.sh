@@ -67,7 +67,16 @@ for variable in ${SAAS_REQUIRED_FILE_SECRETS:-APP_KEY CENTRAL_DB_PASSWORD REDIS_
     load_secret "$variable"
 done
 
+if [ "${ML_FORECASTING_ENABLED:-false}" = "true" ]; then
+    load_secret ML_FORECASTING_KEY
+fi
+
 validate_app_key
+
+# The framework tmpfs starts empty on every container start.
+mkdir -p /var/www/html/storage/framework/cache/data \
+    /var/www/html/storage/framework/sessions \
+    /var/www/html/storage/framework/views
 
 if [ "${SAAS_VERIFY_GRANTS:-false}" = "true" ]; then
     php artisan production:verify-database-grants --profile="${SAAS_GRANT_PROFILE:?}" --quiet

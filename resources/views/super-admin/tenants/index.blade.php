@@ -322,7 +322,7 @@
 
                 <div>
                     <x-input-label for="phone_number" value="Contact number" />
-                    <x-text-input id="phone_number" name="phone_number" type="tel" value="{{ old('phone_number') }}" class="mt-2 block w-full" placeholder="+63 9XX XXXX XXX" />
+                    <x-text-input id="phone_number" name="phone_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number value="{{ old('phone_number') }}" class="mt-2 block w-full" placeholder="09171234567" />
                     <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
                 </div>
 

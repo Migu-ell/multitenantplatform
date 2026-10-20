@@ -34,7 +34,7 @@
         <div x-show="catalogCartNotice" x-cloak role="status" class="alert alert-warning mb-4" x-text="catalogCartNotice"></div>
         <div x-show="queuedReference" x-cloak role="status" class="alert alert-success mb-4">
             <div x-show="lastCashReceipt" class="mb-3 border-b border-emerald-300 pb-3">
-                <p class="text-sm font-semibold">Give customer</p>
+                <p class="text-sm font-semibold">Change</p>
                 <p class="mt-1 text-3xl font-bold tabular-nums" x-text="lastCashReceipt?.change"></p>
                 <p class="mt-1 text-sm" x-text="`Cash received ${lastCashReceipt?.paid} · Total ${lastCashReceipt?.total}`"></p>
             </div>
@@ -95,7 +95,7 @@
                 <label for="amount-paid" class="form-label mt-4">Amount paid</label>
                 <input id="amount-paid" x-ref="amountPaid" x-model="amountPaid" type="text" inputmode="decimal" class="form-control w-full" required>
                 <div class="mt-3 rounded-lg bg-emerald-50 p-4 text-emerald-900" aria-live="polite">
-                    <p class="text-sm font-semibold">Give customer</p>
+                    <p class="text-sm font-semibold">Change</p>
                     <p class="mt-1 text-3xl font-bold tabular-nums" x-text="formatMoney(changeCents)"></p>
                 </div>
                 <button type="submit" class="btn-primary mt-4 w-full" :disabled="submitting || !storageReady || cart.length === 0" x-text="submitting ? 'Saving…' : 'Save offline sale'"></button>

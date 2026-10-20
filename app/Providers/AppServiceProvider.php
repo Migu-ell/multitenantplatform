@@ -14,6 +14,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\Observers\CaptureTenantActivityChanges;
 use App\Policies\CustomerPolicy;
 use App\Policies\HistoricalImportBatchPolicy;
 use App\Policies\InventoryImportBatchPolicy;
@@ -30,6 +31,7 @@ use App\Support\Tenancy\HostOnlySessionConfiguration;
 use App\Support\Tenancy\ProvisioningQueueConfiguration;
 use App\Tenancy\LegacyCopySourceBarrier;
 use App\Tenancy\MySqlTenantProvisioningLock;
+use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -45,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->singleton('password-code.cache', fn ($app) => (new \Illuminate\Cache\CacheManager($app))->store(config('password_codes.store')));
+        $this->app->singleton('password-code.cache', fn ($app) => (new CacheManager($app))->store(config('password_codes.store')));
         $this->app->singleton(LegacyCopySourceBarrier::class);
         $this->app->singleton(MySqlTenantProvisioningLock::class);
     }
@@ -55,6 +57,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        foreach ([Product::class, Sale::class, StockLog::class, Quotation::class, RepairJob::class,
+            RmaClaim::class, User::class, Customer::class, InventoryImportBatch::class, HistoricalImportBatch::class] as $model) {
+            $model::observe(CaptureTenantActivityChanges::class);
+        }
         ProvisioningQueueConfiguration::assertValid();
         HostOnlySessionConfiguration::assertValid();
         if (! $this->app->environment(['local', 'testing'])) {

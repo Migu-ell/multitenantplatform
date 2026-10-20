@@ -22,16 +22,25 @@ require_file_secret() {
 }
 
 mode="${1:-}"
+readonly RECOVERY_METADATA_MODE="${RECOVERY_METADATA_MODE:-independent}"
+[[ "$RECOVERY_METADATA_MODE" == independent || "$RECOVERY_METADATA_MODE" == connected ]] || exit 78
+independent_recovery() { [[ "$mode" == restore* && "$RECOVERY_METADATA_MODE" == independent ]]; }
 case "$mode" in
     full) required_secrets=(BACKUP_READER_PASSWORD BACKUP_METADATA_PASSWORD LIFECYCLE_LOCK_PASSWORD RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY) ;;
     binlogs) required_secrets=(BINLOG_ARCHIVER_PASSWORD BACKUP_METADATA_PASSWORD LIFECYCLE_LOCK_PASSWORD RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY) ;;
     restore-drill|restore-tenant-drill) required_secrets=(RECOVERY_MYSQL_ROOT_PASSWORD BACKUP_METADATA_PASSWORD RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY) ;;
     *) echo 'Usage: saas-backup {full|binlogs|restore-drill|restore-tenant-drill}' >&2; exit 64 ;;
 esac
+if independent_recovery; then
+    required_secrets=(RECOVERY_MYSQL_ROOT_PASSWORD RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+fi
 for secret in "${required_secrets[@]}"; do
     require_file_secret "$secret"
 done
 export RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-$WORK_ROOT/cache}"
+mkdir -p "$RESTIC_CACHE_DIR"
+chmod 0700 "$RESTIC_CACHE_DIR"
 
 mkdir -p "$WORK_ROOT/runs" "$WORK_ROOT/binlogs" "$WORK_ROOT/status"
 chmod 0700 "$WORK_ROOT" "$WORK_ROOT/runs" "$WORK_ROOT/binlogs" "$WORK_ROOT/status"
@@ -94,7 +103,7 @@ EOF
 
 mysql_reader() { write_defaults "$BACKUP_READER_USER" "$BACKUP_READER_PASSWORD"; mysql --defaults-extra-file="$defaults_file" "$@"; }
 mysql_archiver() { write_defaults "$BINLOG_ARCHIVER_USER" "$BINLOG_ARCHIVER_PASSWORD"; mysql --defaults-extra-file="$defaults_file" "$@"; }
-mysql_metadata() { write_defaults "$METADATA_USER" "$BACKUP_METADATA_PASSWORD" "$MYSQL_METADATA_HOST"; mysql --defaults-extra-file="$defaults_file" "$@"; }
+mysql_metadata() { if independent_recovery; then return 0; fi; write_defaults "$METADATA_USER" "$BACKUP_METADATA_PASSWORD" "$MYSQL_METADATA_HOST"; mysql --defaults-extra-file="$defaults_file" "$@"; }
 
 json_status() {
     local kind="$1" state="$2" run_id="$3" detail="${4:-}"
@@ -189,6 +198,7 @@ rotate_binlog_at_quiescent_boundary() {
 
 audit_grants() {
     local role="$1" directory="$2"
+    independent_recovery && [[ "$role" == metadata ]] && return 0
     local actual="$directory/${role}.grants.actual"
     local expected="$directory/${role}.grants.expected"
     : >"$actual"
@@ -401,6 +411,10 @@ promote_repository_snapshot() {
 
 snapshot_is_completed_and_bound() {
     local run_id="$1" kind="$2" snapshot="$3" artifact_kind="$4"
+    if independent_recovery; then
+        completion_is_bound "$run_id" "$kind" "$snapshot"
+        return
+    fi
     [[ "$run_id" =~ ^(full|binlog)-[0-9]{8}T[0-9]{6}Z(-[0-9a-f]{8})?$ ]] || return 1
     [[ "$snapshot" =~ ^[0-9a-f]{64}$ ]] || return 1
     [[ "$kind" == full || "$kind" == binlog ]] || return 1
@@ -412,6 +426,123 @@ snapshot_is_completed_and_bound() {
         WHERE r.id='${run_id}' AND r.kind='${kind}' AND r.state='complete'
           AND r.finished_at IS NOT NULL AND a.kind='${artifact_kind}'
           AND a.repository_snapshot_id='${snapshot}'")" == 1 ]]
+}
+
+
+# Proof is written only after every promoted artifact binding and the central
+# completion transaction succeeded. Restic authenticates and encrypts it.
+publish_completion() {
+    local run_id="$1" kind="$2" snapshot="$3" directory="$4"
+    local proof_directory="$WORK_ROOT/completions/$run_id"
+    mkdir -p "$proof_directory"
+    local file files="$proof_directory/files.jsonl"
+    : >"$files"
+    while IFS= read -r file; do
+        jq -cn --arg path "$(basename "$file")" --arg sha256 "$(sha256sum "$file" | awk '{print $1}')" \
+            --argjson size "$(stat -c %s "$file")" '{path:$path,sha256:$sha256,size:$size}' >>"$files"
+    done < <(find "$directory" -maxdepth 1 -type f | sort)
+    jq -n --arg run_id "$run_id" --arg kind "$kind" --arg snapshot "$snapshot" \
+        --arg manifest_sha256 "$(sha256sum "$directory/manifest.json" | awk '{print $1}')" \
+        --slurpfile files "$files" \
+        '{version:1,state:"complete",run_id:$run_id,kind:$kind,snapshot:$snapshot,
+          manifest_sha256:$manifest_sha256,files:$files,completed_at:(now|todateiso8601)}' \
+        >"$proof_directory/completion.json"
+    inject_backup_failure before_completion_upload
+    restic backup --tag type=completion --tag state=complete --tag "run=$run_id" "$proof_directory/completion.json" >/dev/null
+    run_finalized=1
+    cleanup_completion_retention
+}
+
+# Proofs live exactly as long as their retained artifact snapshot. Full retention
+# runs before publishing the next proof; existing binlog retention is unchanged.
+cleanup_completion_retention() {
+    local snapshots="$WORK_ROOT/status/retained-snapshots.json" bindings="$WORK_ROOT/status/completion-bindings.tsv"
+    local proof snapshot proof_id path
+    restic snapshots --json >"$snapshots"
+    : >"$bindings"
+    # Finish shared-lock reads before exclusive forget calls.
+    while IFS=$'\t' read -r proof_id path; do
+        proof="$(restic dump "$proof_id" "$path")" || return 1
+        snapshot="$(jq -er .snapshot <<<"$proof")" || return 1
+        [[ "$proof_id" =~ ^[0-9a-f]{64}$ && "$snapshot" =~ ^[0-9a-f]{64}$ ]] || return 1
+        printf '%s\t%s\n' "$proof_id" "$snapshot" >>"$bindings"
+    done < <(jq -r '.[] | select((.tags // []) | index("type=completion")) | [.id,.paths[0]] | @tsv' "$snapshots")
+    while IFS=$'\t' read -r proof_id snapshot; do
+        if ! jq -e --arg id "$snapshot" 'any(.[]; .id == $id)' "$snapshots" >/dev/null; then
+            restic forget "$proof_id" >/dev/null
+        fi
+    done <"$bindings"
+}
+
+load_completions() {
+    independent_recovery || return 0
+    local root="$1" snapshots="$1/completion-snapshots.json" snapshot path proof run
+    completion_root="$root/completed-proofs"
+    mkdir -p "$completion_root"
+    restic snapshots --tag type=completion,state=complete --json >"$snapshots"
+    while IFS=$'\t' read -r snapshot path; do
+        [[ "$snapshot" =~ ^[0-9a-f]{64}$ ]] || return 1
+        proof="$(restic dump "$snapshot" "$path")" || return 1
+        jq -e '.version==1 and .state=="complete" and
+            (.kind=="full" or .kind=="binlog") and
+            (.snapshot|test("^[0-9a-f]{64}$")) and
+            (.manifest_sha256|test("^[0-9a-f]{64}$")) and
+            (.files|type=="array" and length>0) and
+            all(.files[]; (.path|test("^[A-Za-z0-9_.-]+$")) and
+                (.sha256|test("^[0-9a-f]{64}$")) and (.size|type=="number" and .>0))' \
+            <<<"$proof" >/dev/null || { echo 'Malformed repository completion proof.' >&2; return 1; }
+        run="$(jq -er .run_id <<<"$proof")"
+        [[ "$run" =~ ^(full|binlog)-[0-9]{8}T[0-9]{6}Z(-[0-9a-f]{8})?$ ]] || return 1
+        if [[ -f "$completion_root/$run.json" ]]; then
+            [[ "$(jq -cS . "$completion_root/$run.json")" == "$(jq -cS . <<<"$proof")" ]] || return 1
+        fi
+        printf '%s\n' "$proof" >"$completion_root/$run.json"
+    done < <(jq -r '.[] | [.id,.paths[0]] | @tsv' "$snapshots")
+}
+
+completion_is_bound() {
+    local run="$1" kind="$2" snapshot="$3"
+    [[ -f "$completion_root/$run.json" ]] || return 1
+    jq -e --arg run "$run" --arg kind "$kind" --arg snapshot "$snapshot" \
+        '.run_id==$run and .kind==$kind and .snapshot==$snapshot' "$completion_root/$run.json" >/dev/null
+}
+
+verify_completion_files() {
+    local run="$1" directory="$2" proof="$completion_root/$1.json" path size digest
+    [[ -f "$proof" && -s "$directory/manifest.json" ]] || return 1
+    [[ "$(sha256sum "$directory/manifest.json" | awk '{print $1}')" == "$(jq -er .manifest_sha256 "$proof")" ]] || {
+        echo 'Repository-bound manifest digest mismatch.' >&2; return 1;
+    }
+    while IFS=$'\t' read -r path size digest; do
+        [[ -s "$directory/$path" && "$(stat -c %s "$directory/$path")" == "$size" &&
+            "$(sha256sum "$directory/$path" | awk '{print $1}')" == "$digest" ]] || {
+            echo 'Repository-bound artifact missing or corrupt.' >&2; return 1;
+        }
+    done < <(jq -r '.files[] | [.path,.size,.sha256] | @tsv' "$proof")
+}
+
+# Tag-filter only proof-bound completed runs. A newer promoted orphan must not
+# displace a recoverable base in a daily/weekly/monthly retention bucket. Legacy
+# proofless backups are left for separately verified operator retention.
+retain_committed_full_snapshots() {
+    local catalog="$WORK_ROOT/status/full-retention-snapshots.json" id path proof run snapshot
+    local filters=()
+    restic snapshots --json >"$catalog"
+    while IFS=$'\t' read -r id path; do
+        proof="$(restic dump "$id" "$path")" || return 1
+        [[ "$(jq -er .kind <<<"$proof")" == full ]] || continue
+        run="$(jq -er .run_id <<<"$proof")"
+        snapshot="$(jq -er .snapshot <<<"$proof")"
+        [[ "$run" =~ ^full-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ && "$snapshot" =~ ^[0-9a-f]{64}$ ]] || return 1
+        jq -e --arg id "$snapshot" --arg run "run=$run" \
+            'any(.[]; .id==$id and ((.tags//[])|index("type=full"))!=null and
+              ((.tags//[])|index("state=complete"))!=null and ((.tags//[])|index($run))!=null)' \
+            "$catalog" >/dev/null || continue
+        filters+=(--tag "type=full,state=complete,run=$run")
+    done < <(jq -r '.[] | select((.tags//[])|index("type=completion")) |
+        select((.tags//[])|index("state=complete")) | [.id,.paths[0]] | @tsv' "$catalog")
+    (( ${#filters[@]} > 0 )) || return 0
+    restic forget --group-by '' "${filters[@]}" --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
 }
 
 full_backup() {
@@ -445,7 +576,7 @@ full_backup() {
     current_manifest_digest="$(<"$pending/manifest.sha256")"
     assert_global_lock_alive
     local restic_output="$WORK_ROOT/status/${run_id}.restic.jsonl" snapshot
-    restic forget --group-by '' --tag type=full,state=complete --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+    retain_committed_full_snapshots
     restic backup --json --tag type=full --tag state=pending --tag "run=${run_id}" "$pending" | tee "$restic_output"
     snapshot="$(jq -er 'select(.message_type == "summary") | .snapshot_id' "$restic_output" | tail -n1)"
     [[ "$snapshot" =~ ^[0-9a-f]{64}$ ]] || { echo 'Restic did not return a full snapshot id.' >&2; return 1; }
@@ -466,6 +597,7 @@ full_backup() {
     inject_backup_failure after_manifest_rebind
     json_status full complete "$run_id"
     record_run_state "$run_id" full complete "$(<"$final/manifest.sha256")"
+    publish_completion "$run_id" full "$snapshot" "$final"
     run_finalized=1
 }
 
@@ -543,11 +675,29 @@ binlog_archive() {
     record_artifact "$run_id" manifest "$snapshot" manifest.json \
         "$(stat -c %s "$directory/manifest.json")" "$(<"$directory/manifest.sha256")"
     inject_backup_failure after_manifest_rebind
-    mv -f "${state_file}.tmp" "$state_file"
     find "$WORK_ROOT/binlogs" -mindepth 1 -maxdepth 1 -type d -mtime +"${BACKUP_BINLOG_LOCAL_RETENTION_DAYS:-7}" -exec rm -rf -- {} +
     json_status binlog complete "$run_id"
     record_run_state "$run_id" binlog complete "$(<"$directory/manifest.sha256")"
+    publish_completion "$run_id" binlog "$snapshot" "$directory"
+    mv -f "${state_file}.tmp" "$state_file"
     run_finalized=1
+}
+
+# Restore only the artifact subtree, not staging-parent ownership/attributes
+# from the old host. Per-run artifact directories are created by this root
+# backup process; no recovery capability expansion is needed.
+restore_artifact_snapshot() {
+    local snapshot="$1" kind="$2" run="$3" root="$4" path destination
+    path="$(restic snapshots "$snapshot" --json | jq -er 'select(length==1) | .[0].paths | select(length==1) | .[0]')" || return 1
+    if [[ "$kind" == full ]]; then
+        [[ "$path" == */runs/"$run" || "$path" == */runs/"$run".pending ]] || return 1
+        destination="$root/runs/$run"
+    else
+        [[ "$path" == */binlogs/"$run" ]] || return 1
+        destination="$root/binlogs/$run"
+    fi
+    mkdir -p "$destination"
+    restic restore "$snapshot:$path" --target "$destination"
 }
 
 restore_bound_binlog_archives() {
@@ -564,16 +714,28 @@ restore_bound_binlog_archives() {
         [[ -n "$snapshot" && -n "$run_id" ]] || continue
         snapshot_is_completed_and_bound "$run_id" binlog "$snapshot" manifest || continue
         printf '%s\t%s\n' "$snapshot" "$run_id" >>"$selected_file"
-        restic restore "$snapshot" --target "$binlog_restore"
+        restore_artifact_snapshot "$snapshot" binlog "$run_id" "$binlog_restore"
     done < <(jq -r 'sort_by(.time)[] |
         [.id, ((.tags // []) | map(select(startswith("run="))) | first // "" | sub("^run=";""))] | @tsv' \
         "$snapshots_file")
-    [[ -s "$selected_file" ]] || { echo 'No completed metadata-bound binlog archive exists.' >&2; return 1; }
+    [[ -s "$selected_file" ]] || { echo 'No completed bound binlog archive exists.' >&2; return 1; }
 
+    if independent_recovery; then
+        local archive_manifest
+        while IFS= read -r archive_manifest; do
+            verify_completion_files "$(jq -er .run_id "$archive_manifest")" "$(dirname "$archive_manifest")" || return 1
+        done < <(find "$binlog_restore" -name manifest.json -type f)
+    fi
     local checksum_file checksum_dir
     while IFS= read -r checksum_file; do
         checksum_dir="$(dirname "$checksum_file")"
-        (cd "$checksum_dir" && sha256sum -c SHA256SUMS)
+        local expected_checksum archived_path
+        while read -r expected_checksum archived_path; do
+            archived_path="$(basename "$archived_path")"
+            [[ "$expected_checksum" =~ ^[0-9a-f]{64}$ && "$archived_path" =~ ^[A-Za-z0-9_-]+\.[0-9]{6}$ ]] || return 1
+            [[ -s "$checksum_dir/$archived_path" &&
+                "$(sha256sum "$checksum_dir/$archived_path" | awk '{print $1}')" == "$expected_checksum" ]] || return 1
+        done <"$checksum_file"
     done < <(find "$binlog_restore" -name SHA256SUMS -type f | sort)
 }
 
@@ -633,21 +795,27 @@ restore_drill() {
     mkdir -p "$restore_root"
     audit_grants metadata "$restore_root"
     record_run_state "$run_id" restore_drill running ''
+    if ! independent_recovery; then
     current_drill_id="$(mysql_metadata --batch --skip-column-names --execute="
         INSERT INTO central.restore_drills (backup_run_id, state, target_utc, started_at, created_at, updated_at)
         VALUES (NULL, 'running', NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP());
         SELECT LAST_INSERT_ID();")"
     [[ "$current_drill_id" =~ ^[0-9]+$ ]] || { echo 'Could not record restore drill.' >&2; return 1; }
+    fi
+    load_completions "$restore_root"
     restore_bound_binlog_archives "$restore_root"
     target_utc="$(derive_recovery_target "$restore_root" "$requested_target")"
     mysql_metadata --execute="UPDATE central.restore_drills SET target_utc='$(date -u -d "$target_utc" '+%F %T')', updated_at=UTC_TIMESTAMP() WHERE id=${current_drill_id}"
     local selection_file="$restore_root/selected-full.tsv" snapshot snapshot_time selected_full_run
     select_completed_full_snapshot "$target_utc" "$selection_file"
     IFS=$'\t' read -r snapshot snapshot_time selected_full_run <"$selection_file"
-    restic restore "$snapshot" --target "$restore_root"
+    restore_artifact_snapshot "$snapshot" full "$selected_full_run" "$restore_root"
     local manifest snapshot_dump full_run_id
     manifest="$(find "$restore_root" -path '*/runs/full-*/manifest.json' -type f -print -quit)"
     [[ -n "$manifest" ]] || { json_status restore_drill failed "$run_id" 'manifest_missing'; return 1; }
+    if independent_recovery; then
+        verify_completion_files "$(jq -er .run_id "$manifest")" "$(dirname "$manifest")" || return 1
+    fi
     snapshot_dump="$(dirname "$manifest")/snapshot.sql.zst"
     [[ -s "$snapshot_dump" ]] || { json_status restore_drill failed "$run_id" 'snapshot_dump_missing'; return 1; }
     [[ "$(sha256sum "$snapshot_dump" | awk '{print $1}')" == "$(jq -r '.artifacts.snapshot_sql_zst.sha256' "$manifest")" ]] || {
@@ -668,6 +836,7 @@ restore_drill() {
         return 1
     }
     [[ "$full_run_id" == "$selected_full_run" ]] || { echo 'Selected snapshot manifest run id mismatch.' >&2; return 1; }
+    if ! independent_recovery; then
     [[ "$(mysql_metadata --batch --skip-column-names --execute="
         SELECT COUNT(*) FROM central.backup_runs
         WHERE id='${full_run_id}' AND state='complete'
@@ -675,7 +844,35 @@ restore_drill() {
         echo 'Full snapshot manifest is not bound to completed metadata.' >&2
         return 1
     }
+    fi
     mysql_metadata --execute="UPDATE central.restore_drills SET backup_run_id='${full_run_id}', updated_at=UTC_TIMESTAMP() WHERE id=${current_drill_id}"
+    local source_file source_position replay_dir="$restore_root/replay"
+    source_file="$(jq -er '.source_coordinate.file' "$manifest")"
+    source_position="$(jq -er '.source_coordinate.position' "$manifest")"
+    [[ "$source_file" =~ ^[A-Za-z0-9_-]+\.[0-9]{6}$ && "$source_position" =~ ^[0-9]+$ ]] || {
+        echo 'Invalid source coordinate in manifest.' >&2; return 1;
+    }
+    mkdir -p "$replay_dir"
+    local binlog_file destination
+    while IFS= read -r binlog_file; do
+        destination="$replay_dir/$(basename "$binlog_file")"
+        if [[ -e "$destination" ]]; then
+            cmp -s "$binlog_file" "$destination" || { echo 'Conflicting archived binlog copies.' >&2; return 1; }
+        else
+            cp "$binlog_file" "$destination"
+        fi
+    done < <(find "$restore_root/binlog-restore" -type f -name '*.[0-9][0-9][0-9][0-9][0-9][0-9]' | sort)
+    [[ -s "$replay_dir/$source_file" ]] || { echo 'PITR source binlog is not archived.' >&2; return 1; }
+
+    local sequence_check=$((10#${source_file##*.})) chain_file
+    while IFS= read -r chain_file; do
+        (( 10#${chain_file##*.} >= sequence_check )) || continue
+        [[ "${chain_file%.*}" == "${source_file%.*}" ]] && (( 10#${chain_file##*.} == sequence_check )) || {
+            echo 'PITR binlog sequence gap or prefix mismatch.' >&2; return 1;
+        }
+        mysqlbinlog --verify-binlog-checksum "$replay_dir/$chain_file" >/dev/null
+        ((sequence_check += 1))
+    done < <(find "$replay_dir" -maxdepth 1 -type f -printf '%f\n' | sort)
     write_defaults root "$RECOVERY_MYSQL_ROOT_PASSWORD"
     local deadline=$((SECONDS + 90))
     until mysql --defaults-extra-file="$defaults_file" --execute='SELECT 1' >/dev/null 2>&1; do
@@ -696,24 +893,6 @@ restore_drill() {
     mysql --defaults-extra-file="$defaults_file" --execute="
         CREATE USER IF NOT EXISTS '${archived_reader_user}'@'${archived_reader_host}'
         IDENTIFIED BY '${placeholder_password}' ACCOUNT LOCK"
-
-    local source_file source_position replay_dir="$restore_root/replay"
-    source_file="$(jq -er '.source_coordinate.file' "$manifest")"
-    source_position="$(jq -er '.source_coordinate.position' "$manifest")"
-    [[ "$source_file" =~ ^[A-Za-z0-9_-]+\.[0-9]{6}$ && "$source_position" =~ ^[0-9]+$ ]] || {
-        echo 'Invalid source coordinate in manifest.' >&2; return 1;
-    }
-    mkdir -p "$replay_dir"
-    local binlog_file destination
-    while IFS= read -r binlog_file; do
-        destination="$replay_dir/$(basename "$binlog_file")"
-        if [[ -e "$destination" ]]; then
-            cmp -s "$binlog_file" "$destination" || { echo 'Conflicting archived binlog copies.' >&2; return 1; }
-        else
-            cp "$binlog_file" "$destination"
-        fi
-    done < <(find "$restore_root/binlog-restore" -type f -name '*.[0-9][0-9][0-9][0-9][0-9][0-9]' | sort)
-    [[ -s "$replay_dir/$source_file" ]] || { echo 'PITR source binlog is not archived.' >&2; return 1; }
 
     local expected_sequence=$((10#${source_file##*.})) replay_file stop_datetime
     stop_datetime="$(date -u -d "$target_utc" '+%F %T')"
@@ -832,23 +1011,29 @@ restore_tenant_drill() {
     mkdir -p "$restore_root"
     audit_grants metadata "$restore_root"
     record_run_state "$run_id" restore_drill running ''
+    if ! independent_recovery; then
     current_drill_id="$(mysql_metadata --batch --skip-column-names --execute="
         INSERT INTO central.restore_drills (backup_run_id, state, target_utc, started_at, created_at, updated_at)
         VALUES (NULL, 'running', NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP());
         SELECT LAST_INSERT_ID();")"
     [[ "$current_drill_id" =~ ^[0-9]+$ ]] || return 1
+    fi
+    load_completions "$restore_root"
     restore_bound_binlog_archives "$restore_root"
     target_utc="$(derive_recovery_target "$restore_root" "$requested_target")"
     local selection_file="$restore_root/selected-full.tsv" snapshot snapshot_time full_run_id
     select_completed_full_snapshot "$target_utc" "$selection_file"
     IFS=$'\t' read -r snapshot snapshot_time full_run_id <"$selection_file"
-    restic restore "$snapshot" --target "$restore_root"
+    restore_artifact_snapshot "$snapshot" full "$full_run_id" "$restore_root"
     local manifest snapshot_dump inventory_file
     manifest="$(find "$restore_root" -path '*/runs/full-*/manifest.json' -type f -print -quit)"
     [[ -n "$manifest" && "$(jq -er '.run_id' "$manifest")" == "$full_run_id" ]] || {
         echo 'Single-tenant drill full manifest mismatch.' >&2
         return 1
     }
+    if independent_recovery; then
+        verify_completion_files "$(jq -er .run_id "$manifest")" "$(dirname "$manifest")" || return 1
+    fi
     snapshot_dump="$(dirname "$manifest")/snapshot.sql.zst"
     inventory_file="$(dirname "$manifest")/inventory.json"
     [[ -s "$snapshot_dump" &&
@@ -861,10 +1046,12 @@ restore_tenant_drill() {
         echo 'Single-tenant drill inventory digest mismatch.' >&2
         return 1
     }
+    if ! independent_recovery; then
     [[ "$(mysql_metadata --batch --skip-column-names --execute="
         SELECT COUNT(*) FROM central.backup_runs
         WHERE id='${full_run_id}' AND state='complete'
           AND manifest_sha256='$(sha256sum "$manifest" | awk '{print $1}')'")" == 1 ]] || return 1
+    fi
     local tenant_database="${RECOVERY_TENANT_ID:-}"
     if [[ -n "$tenant_database" && "$tenant_database" != tenant_* ]]; then
         tenant_database="tenant_${tenant_database}"

@@ -53,6 +53,7 @@ class PasswordController extends Controller
         auth('web')->logoutCurrentDevice();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        request()->attributes->set('tenant_activity_outcome', 'completed');
 
         return redirect()->route('login')->with('status', 'Password changed. Sign in with your new password.');
     }

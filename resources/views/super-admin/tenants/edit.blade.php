@@ -69,7 +69,7 @@
                             </div>
                             <div>
                                 <x-input-label for="phone_number" value="Contact number" />
-                                <x-text-input id="phone_number" name="phone_number" type="tel" value="{{ old('phone_number', $tenant->phone_number) }}" class="mt-2 block w-full" />
+                                <x-text-input id="phone_number" name="phone_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number value="{{ old('phone_number', $tenant->phone_number) }}" class="mt-2 block w-full" />
                                 <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
                             </div>
                         </div>

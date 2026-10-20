@@ -4,7 +4,7 @@ namespace App\Http\Requests\Tenant;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class ReleaseRmaClaimRequest extends FormRequest
+class AppendPendingRmaNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -13,6 +13,6 @@ class ReleaseRmaClaimRequest extends FormRequest
 
     public function rules(): array
     {
-        return [];
+        return ['note' => ['required', 'string', 'max:500']];
     }
 }

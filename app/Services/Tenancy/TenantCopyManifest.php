@@ -132,6 +132,11 @@ class TenantCopyManifest
         ],
     ];
 
+    /** @var array<string, array<string, string>> */
+    private const SOURCE_ONLY_COLUMNS = [
+        'users' => ['ui_theme' => 'varchar(32)'],
+    ];
+
     /** @var list<string> */
     private const CENTRAL_ONLY_TABLES = [
         'migrations',
@@ -142,6 +147,7 @@ class TenantCopyManifest
         'tenant_database_credentials',
         'tenant_cutover_evidences',
         'tenant_schema_deployments',
+        'tenant_activity_logs',
         'backup_runs',
         'backup_artifacts',
         'restore_drills',
@@ -234,6 +240,14 @@ class TenantCopyManifest
         return self::TARGET_ONLY_COLUMNS[$table] ?? [];
     }
 
+    /** @return array<string, string> */
+    public function sourceOnlyColumns(string $table): array
+    {
+        $this->definition($table);
+
+        return self::SOURCE_ONLY_COLUMNS[$table] ?? [];
+    }
+
     /** @return array{table: string, foreign_key: string}|null */
     public function owner(string $table): ?array
     {
@@ -258,10 +272,16 @@ class TenantCopyManifest
     }
 
     /** @return array<string, mixed> */
-    public function targetRow(object|array $row, bool $deferConvertedSale = false): array
+    public function targetRow(object|array $row, bool $deferConvertedSale = false, ?string $table = null): array
     {
         $values = (array) $row;
         unset($values['tenant_id']);
+
+        if ($table !== null) {
+            foreach (array_keys($this->sourceOnlyColumns($table)) as $column) {
+                unset($values[$column]);
+            }
+        }
 
         if ($deferConvertedSale && array_key_exists('converted_sale_id', $values)) {
             $values['converted_sale_id'] = null;
@@ -295,6 +315,7 @@ class TenantCopyManifest
             'foreign_key_constraints' => self::FOREIGN_KEY_CONSTRAINTS,
             'decimal_columns' => self::DECIMAL_COLUMNS,
             'target_only_columns' => self::TARGET_ONLY_COLUMNS,
+            'source_only_columns' => self::SOURCE_ONLY_COLUMNS,
             'target_only_tables' => self::TARGET_ONLY_TABLES,
         ], JSON_THROW_ON_ERROR));
     }

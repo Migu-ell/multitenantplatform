@@ -23,6 +23,8 @@ class RmaClaim extends TenantModel
 
     private ?string $originDatabase = null;
 
+    private bool $appendingIntakeNote = false;
+
     protected static function booted(): void
     {
         $remember = static function (RmaClaim $claim): void {
@@ -31,15 +33,13 @@ class RmaClaim extends TenantModel
         static::retrieved($remember);
         static::created($remember);
         static::updating(static function (RmaClaim $claim): void {
-            $manufacturerFields = [
-                'manufacturer_status', 'manufacturer_name', 'manufacturer_reference',
-                'manufacturer_notes', 'manufacturer_sent_at', 'manufacturer_decided_at', 'updated_at',
-            ];
             $resolutionFields = ['status', 'resolved_by', 'resolved_at', 'refund_amount', 'replacement_product_id', 'replacement_name', 'resolution_notes'];
             $releaseFields = ['released_at', 'released_by'];
             $releaseDirty = array_intersect(array_keys($claim->getDirty()), $releaseFields);
+            $resolvingReplacement = $claim->getOriginal('status') === 'pending'
+                && $claim->status === 'replaced';
             if ($releaseDirty !== [] && (
-                $claim->getOriginal('status') !== 'replaced'
+                ! $resolvingReplacement
                 || $claim->getOriginal('released_at') !== null
                 || count($releaseDirty) !== 2
                 || $claim->released_at === null
@@ -48,8 +48,8 @@ class RmaClaim extends TenantModel
                 throw new \LogicException('A replacement can be released only once.');
             }
             $allowed = $claim->getOriginal('status') === 'pending'
-                ? [...$manufacturerFields, ...$resolutionFields]
-                : [...$manufacturerFields, ...$releaseFields];
+                ? [...$resolutionFields, ...($resolvingReplacement ? $releaseFields : []), ...($claim->appendingIntakeNote ? ['intake_notes'] : []), 'updated_at']
+                : [];
             if (array_diff(array_keys($claim->getDirty()), $allowed) !== []) {
                 throw new \LogicException('Resolved claims and claim intake details cannot be edited.');
             }
@@ -73,6 +73,21 @@ class RmaClaim extends TenantModel
         return self::intakeReady()
             && Schema::connection('tenant')->hasColumn('rma_claims', 'released_at')
             && Schema::connection('tenant')->hasColumn('rma_claims', 'released_by');
+    }
+
+    public function appendIntakeNote(string $combinedNotes): void
+    {
+        if ($this->status !== 'pending'
+            || ($this->intake_notes !== null && $this->intake_notes !== ''
+                && ! str_starts_with($combinedNotes, $this->intake_notes."\n"))) {
+            throw new \LogicException('Pending claim notes can only be appended.');
+        }
+        $this->appendingIntakeNote = true;
+        try {
+            $this->update(['intake_notes' => $combinedNotes]);
+        } finally {
+            $this->appendingIntakeNote = false;
+        }
     }
 
     protected function casts(): array

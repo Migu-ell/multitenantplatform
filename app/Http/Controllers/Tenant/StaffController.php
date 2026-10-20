@@ -53,8 +53,8 @@ class StaffController extends Controller
             return $query->orderBy('id', 'desc');
         };
 
-        $cashiers = $staffQuery('cashier')->paginate($perPage, ['*'], 'cashiers_page')->withQueryString();
-        $technicians = $staffQuery('technician')->paginate($perPage, ['*'], 'technicians_page')->withQueryString();
+        $cashiers = $staffQuery('cashier')->paginate($perPage, ['*'], 'cashiers_page')->withQueryString()->fragment('cashiers-heading');
+        $technicians = $staffQuery('technician')->paginate($perPage, ['*'], 'technicians_page')->withQueryString()->fragment('technicians-heading');
         $visibleIds = $cashiers->pluck('id')->merge($technicians->pluck('id'))->all();
 
         $salesStats = Sale::selectRaw('cashier_id, COUNT(*) as total_sales, COALESCE(SUM(total_amount), 0) as total_amount')
@@ -138,6 +138,16 @@ class StaffController extends Controller
 
         return redirect()->route('app.staff.index')
             ->with('success', 'Staff member deactivated successfully.');
+    }
+
+    public function activate(string $staff)
+    {
+        $member = User::whereIn('role', ['cashier', 'technician'])->findOrFail($staff);
+        Gate::authorize('update', $member);
+        $member->update(['is_active' => true]);
+
+        return redirect()->route('app.staff.index')
+            ->with('success', 'Staff member activated successfully.');
     }
 
     public function password(Request $request, string $staff)

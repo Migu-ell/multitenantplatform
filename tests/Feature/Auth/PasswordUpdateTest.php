@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Notifications\TenantPasswordCodeNotification;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 
@@ -45,6 +46,10 @@ test('shop admin changes password using current password and emailed code', func
 
     initializeTestTenant($tenant);
     expect(Hash::check($password, $admin->fresh()->password))->toBeTrue();
+    $activity = DB::connection('central')->table('tenant_activity_logs')
+        ->where('tenant_id', $tenant->id)->where('route_name', 'password.update')->sole();
+    expect($activity->outcome)->toBe('completed')
+        ->and($activity->details)->not->toContain('password', $password, 'Changed synthetic pass 123!');
 });
 
 test('wrong current password does not issue a code and direct password update is rejected', function (): void {

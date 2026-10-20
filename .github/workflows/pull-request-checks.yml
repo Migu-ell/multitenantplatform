@@ -1,0 +1,26 @@
+name: Application checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    name: Application regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify release guards
+        run: |
+          python3 -B tests/Production/verify-release.py
+          python3 -B tests/Production/verify-staging.py
+          python3 -B tests/Production/verify-deploy-release.py
+          python3 -B tests/Production/verify-ci-deploy-release.py
+      - name: Test application with synthetic Sail databases
+        run: bash scripts/ci-verify-application.sh

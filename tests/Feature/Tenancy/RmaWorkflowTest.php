@@ -47,9 +47,35 @@ function rmaWorkflowClaim(SaleItem $item, User $actor, int $quantity = 1): RmaCl
         'quantity' => $quantity,
         'reason' => 'Synthetic display failure',
         'warranty_verified' => true,
-        'warranty_verification_notes' => 'Synthetic purchase and supplier warranty verified.',
         'submission_uuid' => (string) Str::uuid(),
     ], $actor);
+}
+
+function rmaWorkflowSeedStoredIntake(array $payload, User $actor): RmaClaim
+{
+    $intake = [
+        'sale_item_id' => (int) $payload['sale_item_id'],
+        'quantity' => (int) $payload['quantity'],
+        'reason' => trim($payload['reason']),
+        'claimant_name' => isset($payload['claimant_name']) ? trim($payload['claimant_name']) : null,
+        'claimant_contact' => isset($payload['claimant_contact']) ? trim($payload['claimant_contact']) : null,
+        'serial_number' => isset($payload['serial_number']) ? trim($payload['serial_number']) : null,
+        'intake_notes' => isset($payload['intake_notes']) ? trim($payload['intake_notes']) : null,
+        'warranty_verification_notes' => isset($payload['warranty_verification_notes']) ? trim($payload['warranty_verification_notes']) : null,
+    ];
+    $hash = hash('sha256', json_encode(
+        ['actor_id' => (int) $actor->id, ...$intake],
+        JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+    ));
+
+    return RmaClaim::create([
+        ...$intake,
+        'created_by' => $actor->id,
+        'status' => 'pending',
+        'warranty_verified_at' => now(),
+        'submission_uuid' => $payload['submission_uuid'],
+        'submission_payload_hash' => $hash,
+    ]);
 }
 
 function rmaWorkflowApplyStagedMigration($tenant, bool $revert = false): void
@@ -177,7 +203,7 @@ test('replacement removes exactly the claimed units and records one attributed s
     $claim = rmaWorkflowClaim($item, $this->rmaAdmin, 2);
 
     app(ProcessRmaClaimAction::class)->resolve($claim, [
-        'decision' => 'replaced', 'replacement_product_id' => $replacement->id,
+        'decision' => 'replaced', 'replacement_source' => 'shop_stock', 'replacement_product_id' => $replacement->id,
         'resolution_notes' => 'Synthetic replacement issued',
     ], $this->rmaAdmin);
 
@@ -188,106 +214,71 @@ test('replacement removes exactly the claimed units and records one attributed s
         ->and($log->new_stock)->toBe(3)
         ->and($log->qty_changed)->toBe(-2)
         ->and($log->action_by)->toBe($this->rmaAdmin->id)
-        ->and($claim->fresh()->replacement_name)->toBe('Synthetic replacement item');
+        ->and($claim->fresh()->replacement_name)->toBe('Synthetic replacement item')
+        ->and($claim->fresh()->released_at)->not->toBeNull()
+        ->and($claim->fresh()->released_by)->toBe($this->rmaAdmin->id);
 
     expect(fn () => app(ProcessRmaClaimAction::class)->resolve($claim, [
-        'decision' => 'replaced', 'replacement_product_id' => $replacement->id,
+        'decision' => 'replaced', 'replacement_source' => 'shop_stock', 'replacement_product_id' => $replacement->id,
         'resolution_notes' => 'Repeat replacement',
     ], $this->rmaAdmin))->toThrow(ValidationException::class);
     expect((int) $replacement->fresh()->stock)->toBe(3)
         ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1);
 });
 
-test('manufacturer review can finish after a customer replacement without changing stock again', function (): void {
+test('manufacturer replacement records customer handover without touching shop stock', function (): void {
     $sold = rmaWorkflowProduct();
     $replacement = rmaWorkflowProduct(['sku' => 'RMA-MANUFACTURER-REPLACEMENT', 'stock' => 5]);
     $claim = rmaWorkflowClaim(rmaWorkflowSale($sold, $this->rmaAdmin)->items()->firstOrFail(), $this->rmaAdmin);
     $process = app(ProcessRmaClaimAction::class);
 
-    expect($claim->manufacturer_status)->toBe('not_sent');
-    $process->recordManufacturerReview($claim, [
-        'manufacturer_status' => 'awaiting_review',
-        'manufacturer_name' => 'Synthetic supplier',
-        'manufacturer_reference' => 'SUP-123',
-        'manufacturer_notes' => 'Submitted for supplier review',
-    ], $this->rmaAdmin);
-    expect($claim->fresh()->status)->toBe('pending')
-        ->and($claim->fresh()->manufacturer_status)->toBe('awaiting_review')
-        ->and($claim->fresh()->manufacturer_sent_at)->not->toBeNull();
-
     $process->resolve($claim, [
-        'decision' => 'replaced', 'replacement_product_id' => $replacement->id,
-        'resolution_notes' => 'Customer received replacement before supplier decision',
+        'decision' => 'replaced', 'replacement_source' => 'manufacturer',
+        'resolution_notes' => 'Customer received supplier replacement',
     ], $this->rmaAdmin);
-    $process->recordManufacturerReview($claim, [
-        'manufacturer_status' => 'approved',
-        'manufacturer_name' => 'Synthetic supplier',
-        'manufacturer_reference' => 'SUP-123',
-        'manufacturer_notes' => 'Supplier approved follow-up',
-    ], $this->rmaAdmin);
-
     $recorded = $claim->fresh();
     expect($recorded->status)->toBe('replaced')
-        ->and($recorded->manufacturer_status)->toBe('approved')
-        ->and($recorded->manufacturer_decided_at)->not->toBeNull()
-        ->and((int) $replacement->fresh()->stock)->toBe(4)
-        ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1);
-
-    expect(fn () => $process->recordManufacturerReview($claim, [
-        'manufacturer_status' => 'rejected', 'manufacturer_name' => 'Synthetic supplier',
+        ->and($recorded->replacement_product_id)->toBeNull()
+        ->and($recorded->replacement_name)->toBe('Provided by manufacturer')
+        ->and($recorded->released_at)->not->toBeNull()
+        ->and((int) $replacement->fresh()->stock)->toBe(5)
+        ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(0);
+    expect(fn () => $process->resolve($claim, [
+        'decision' => 'replaced', 'replacement_source' => 'manufacturer',
+        'resolution_notes' => 'Duplicate handover',
     ], $this->rmaAdmin))->toThrow(ValidationException::class);
-    expect((int) $replacement->fresh()->stock)->toBe(4);
+    expect(fn () => $claim->fresh()->update(['manufacturer_status' => 'approved']))->toThrow(LogicException::class);
+    expect(fn () => $claim->fresh()->update(['released_at' => now()->addDay()]))->toThrow(LogicException::class);
+    expect(fn () => $process->resolve(rmaWorkflowClaim(rmaWorkflowSale($sold, $this->rmaAdmin)->items()->firstOrFail(), $this->rmaAdmin), [
+        'decision' => 'replaced', 'replacement_source' => 'manufacturer', 'replacement_product_id' => $replacement->id,
+        'resolution_notes' => 'Invalid shop item',
+    ], $this->rmaAdmin))->toThrow(ValidationException::class);
 });
 
-test('only the shop manager can record a staged manufacturer review on its tenant claim', function (): void {
-    $claim = rmaWorkflowClaim(rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail(), $this->rmaAdmin);
-    $cashier = User::create([
-        'name' => 'Synthetic review cashier', 'email' => 'rma-review-cashier@test.invalid',
-        'password' => 'password', 'role' => 'cashier', 'is_active' => true,
-    ]);
-    $process = app(ProcessRmaClaimAction::class);
-    $approved = ['manufacturer_status' => 'approved', 'manufacturer_name' => 'Synthetic supplier'];
-    expect(fn () => $process->recordManufacturerReview($claim, $approved, $this->rmaAdmin))->toThrow(ValidationException::class)
-        ->and(fn () => $process->recordManufacturerReview($claim, [
-            'manufacturer_status' => 'awaiting_review', 'manufacturer_name' => 'Synthetic supplier',
-        ], $cashier))->toThrow(AuthorizationException::class);
-
-    tenancy()->end();
-    [$otherTenant, $otherAdmin] = provisionTestTenant('rma-manufacturer-other', 'rma-manufacturer-other.test');
-    initializeTestTenant($otherTenant);
-    expect(fn () => $process->recordManufacturerReview($claim, [
-        'manufacturer_status' => 'awaiting_review', 'manufacturer_name' => 'Synthetic supplier',
-    ], $otherAdmin))->toThrow(AuthorizationException::class);
-    initializeTestTenant($this->rmaTenant);
-    expect($claim->fresh()->manufacturer_status)->toBe('not_sent');
-});
-
-test('manufacturer form validates the stage and displays review separately from customer outcome', function (): void {
-    $claim = rmaWorkflowClaim(rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail(), $this->rmaAdmin);
+test('replacement request accepts an older shop-stock form and rejects mixed manufacturer stock', function (): void {
+    $sold = rmaWorkflowProduct();
+    $replacement = rmaWorkflowProduct(['sku' => 'RMA-OLD-FORM-REPLACEMENT', 'stock' => 5]);
+    $item = rmaWorkflowSale($sold, $this->rmaAdmin)->items()->firstOrFail();
+    $shopClaim = rmaWorkflowClaim($item, $this->rmaAdmin);
+    $manufacturerClaim = rmaWorkflowClaim($item, $this->rmaAdmin);
     $base = 'http://'.$this->rmaTenant->domains->first()->domain;
     tenancy()->end();
 
-    $this->actingAs($this->rmaAdmin, 'web')
-        ->withSession(['tenant_context_id' => $this->rmaTenant->id])
-        ->get($base.'/rma/'.$claim->id)
-        ->assertOk()
-        ->assertSeeText('Manufacturer review')
-        ->assertSeeText('Customer outcome')
-        ->assertSeeText('Not sent');
-    $this->post($base.'/rma/'.$claim->id.'/manufacturer', [
-        'manufacturer_status' => 'approved', 'manufacturer_name' => 'Synthetic supplier',
-    ])->assertSessionHasErrors('manufacturer_status');
+    $this->actingAs($this->rmaAdmin, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id]);
+    $this->post($base.'/rma/'.$manufacturerClaim->id.'/resolve', [
+        'decision' => 'replaced', 'replacement_source' => 'manufacturer',
+        'replacement_product_id' => $replacement->id, 'resolution_notes' => 'Mixed source',
+    ])->assertSessionHasErrors('replacement_product_id');
+    $this->post($base.'/rma/'.$shopClaim->id.'/resolve', [
+        'decision' => 'replaced', 'replacement_product_id' => $replacement->id,
+        'resolution_notes' => 'Customer received stock replacement',
+    ])->assertRedirect($base.'/rma/'.$shopClaim->id);
     initializeTestTenant($this->rmaTenant);
-    expect($claim->fresh()->manufacturer_status)->toBe('not_sent');
-    tenancy()->end();
-
-    $this->post($base.'/rma/'.$claim->id.'/manufacturer', [
-        'manufacturer_status' => 'awaiting_review', 'manufacturer_name' => 'Synthetic supplier',
-        'manufacturer_reference' => 'SUP-123',
-    ])->assertRedirect($base.'/rma/'.$claim->id);
-    initializeTestTenant($this->rmaTenant);
-    expect($claim->fresh()->manufacturer_status)->toBe('awaiting_review')
-        ->and($claim->fresh()->manufacturer_reference)->toBe('SUP-123');
+    expect($manufacturerClaim->fresh()->status)->toBe('pending')
+        ->and($shopClaim->fresh()->status)->toBe('replaced')
+        ->and($shopClaim->fresh()->released_at)->not->toBeNull()
+        ->and((int) $replacement->fresh()->stock)->toBe(4)
+        ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1);
 });
 
 test('pending and resolved claims reserve units while rejection releases the reservation', function (): void {
@@ -412,7 +403,6 @@ test('claim form requires an explicit shop warranty check', function (): void {
     $this->post($base.'/rma', [
         'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic manual verification',
         'warranty_verified' => '1',
-        'warranty_verification_notes' => 'Synthetic receipt and supplier policy checked.',
         'submission_uuid' => (string) Str::uuid(),
     ])->assertRedirect();
     initializeTestTenant($this->rmaTenant);
@@ -441,9 +431,9 @@ test('sales refund summary is scoped to the receipts the cashier can see', funct
         ->assertViewHas('salesTotalAmount', fn ($amount) => (float) $amount === 180.0);
 });
 
-test('claim intake keeps verification evidence and optional claimant details immutable', function (): void {
+test('stored historical intake details remain visible and immutable', function (): void {
     $item = rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail();
-    $claim = app(ProcessRmaClaimAction::class)->create([
+    $claim = rmaWorkflowSeedStoredIntake([
         'sale_item_id' => $item->id, 'quantity' => 1,
         'reason' => '  Screen flickers  ', 'warranty_verified' => true,
         'warranty_verification_notes' => '  Original purchase and supplier terms checked  ',
@@ -465,6 +455,15 @@ test('claim intake keeps verification evidence and optional claimant details imm
     expect(fn () => $claim->update(['claimant_contact' => 'changed']))->toThrow(LogicException::class);
     expect(fn () => $claim->fresh()->update(['warranty_verification_notes' => 'changed']))->toThrow(LogicException::class);
 
+    $base = 'http://'.$this->rmaTenant->domains->first()->domain;
+    tenancy()->end();
+    $this->actingAs($this->rmaAdmin, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id])
+        ->get($base.'/rma/'.$claim->id)->assertOk()
+        ->assertSeeText('Synthetic Claimant')
+        ->assertSeeText('SN-001')
+        ->assertSeeText('Original purchase and supplier terms checked');
+    initializeTestTenant($this->rmaTenant);
+
     $legacy = RmaClaim::create([
         'sale_item_id' => $item->id, 'created_by' => $this->rmaAdmin->id,
         'quantity' => 1, 'reason' => 'Synthetic legacy claim', 'status' => 'pending',
@@ -476,29 +475,46 @@ test('claim intake keeps verification evidence and optional claimant details imm
     expect($claim->fresh()->warranty_verification_notes)->toBe('Original purchase and supplier terms checked');
 });
 
-test('claim submission replays the same normalized intake and rejects changed details or actor', function (): void {
+test('historical claim submission replays its full intake and rejects changed details or actor', function (): void {
     $item = rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail();
     $process = app(ProcessRmaClaimAction::class);
     $payload = [
-        'sale_item_id' => $item->id, 'quantity' => 2, 'reason' => '  Synthetic failure  ',
+        'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => '  Synthetic failure  ',
         'warranty_verified' => true, 'warranty_verification_notes' => '  Receipt and supplier terms checked  ',
-        'claimant_name' => '  Synthetic Customer  ', 'submission_uuid' => (string) Str::uuid(),
+        'claimant_name' => '  Synthetic Customer  ', 'claimant_contact' => '  09170000000  ',
+        'serial_number' => '  SN-001  ', 'intake_notes' => '  Unit received  ',
+        'submission_uuid' => (string) Str::uuid(),
     ];
-    $first = $process->create($payload, $this->rmaAdmin);
+    $first = rmaWorkflowSeedStoredIntake($payload, $this->rmaAdmin);
+    $original = $first->fresh()->getRawOriginal();
     $replayed = $process->create(array_replace($payload, [
         'reason' => 'Synthetic failure', 'warranty_verification_notes' => 'Receipt and supplier terms checked',
-        'claimant_name' => 'Synthetic Customer',
+        'claimant_name' => 'Synthetic Customer', 'claimant_contact' => '09170000000',
+        'serial_number' => 'SN-001', 'intake_notes' => 'Unit received',
     ]), $this->rmaAdmin);
     expect($replayed->id)->toBe($first->id)->and(RmaClaim::count())->toBe(1);
 
-    expect(fn () => $process->create(array_replace($payload, ['reason' => 'Different failure']), $this->rmaAdmin))
+    foreach ([
+        ['reason' => 'Different failure'],
+        ['quantity' => 2],
+        ['claimant_name' => 'Different customer'],
+        ['claimant_contact' => 'Different contact'],
+        ['serial_number' => 'SN-002'],
+        ['intake_notes' => 'Different intake note'],
+        ['warranty_verification_notes' => 'Different verification'],
+    ] as $change) {
+        expect(fn () => $process->create(array_replace($payload, $change), $this->rmaAdmin))
+            ->toThrow(ConflictHttpException::class);
+    }
+    $otherItem = rmaWorkflowSale(rmaWorkflowProduct(['sku' => 'RMA-OTHER']), $this->rmaAdmin)->items()->firstOrFail();
+    expect(fn () => $process->create(array_replace($payload, ['sale_item_id' => $otherItem->id]), $this->rmaAdmin))
         ->toThrow(ConflictHttpException::class);
     $otherManager = User::create([
         'name' => 'Other manager', 'email' => 'other-rma-manager@test.invalid',
         'password' => 'password', 'role' => 'shop_admin', 'is_active' => true,
     ]);
     expect(fn () => $process->create($payload, $otherManager))->toThrow(ConflictHttpException::class);
-    expect(RmaClaim::count())->toBe(1);
+    expect(RmaClaim::count())->toBe(1)->and($first->fresh()->getRawOriginal())->toBe($original);
 
     $base = 'http://'.$this->rmaTenant->domains->first()->domain;
     tenancy()->end();
@@ -508,37 +524,85 @@ test('claim submission replays the same normalized intake and rejects changed de
     $this->post($base.'/rma', array_replace($payload, [
         'reason' => 'Different failure', 'warranty_verified' => '1',
     ]))->assertConflict();
+    $this->post($base.'/rma', array_replace($payload, [
+        'claimant_contact' => 'Different contact', 'warranty_verified' => '1',
+    ]))->assertConflict();
     initializeTestTenant($this->rmaTenant);
-    expect(RmaClaim::count())->toBe(1);
+    expect(RmaClaim::count())->toBe(1)->and($first->fresh()->getRawOriginal())->toBe($original);
 });
 
-test('claim form requires verification notes and a serial number represents one unit', function (): void {
+test('new claim rejects retired intake fields at HTTP and action boundaries', function (): void {
     $item = rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail();
-    $base = 'http://'.$this->rmaTenant->domains->first()->domain;
-    tenancy()->end();
     $payload = [
         'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic issue',
-        'warranty_verified' => '1', 'submission_uuid' => (string) Str::uuid(),
+        'warranty_verified' => true, 'submission_uuid' => (string) Str::uuid(),
     ];
-    $this->actingAs($this->rmaAdmin, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id])
-        ->post($base.'/rma', $payload)->assertSessionHasErrors('warranty_verification_notes');
-    $this->post($base.'/rma', array_replace($payload, [
-        'warranty_verification_notes' => '   ',
-    ]))->assertSessionHasErrors('warranty_verification_notes');
+    $process = app(ProcessRmaClaimAction::class);
+    foreach ([
+        'claimant_name' => 'Synthetic Claimant',
+        'claimant_contact' => '09170000000',
+        'serial_number' => 'SN-001',
+        'warranty_verification_notes' => 'Receipt checked',
+        'intake_notes' => 'Unit received',
+    ] as $field => $value) {
+        expect(fn () => $process->create(array_replace($payload, [$field => $value]), $this->rmaAdmin))
+            ->toThrow(ValidationException::class);
+        expect(RmaClaim::count())->toBe(0);
+    }
+    expect(fn () => $process->create(array_replace($payload, ['claimant_name' => []]), $this->rmaAdmin))
+        ->toThrow(ValidationException::class);
+    expect(RmaClaim::count())->toBe(0);
+
+    $base = 'http://'.$this->rmaTenant->domains->first()->domain;
+    tenancy()->end();
+    $payload['warranty_verified'] = '1';
+    $this->actingAs($this->rmaAdmin, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id]);
     $withoutUuid = $payload;
     unset($withoutUuid['submission_uuid']);
-    $this->post($base.'/rma', array_replace($withoutUuid, [
-        'warranty_verification_notes' => 'Synthetic purchase and supplier check',
-    ]))->assertSessionHasErrors('submission_uuid');
-    $this->post($base.'/rma', array_replace($payload, [
-        'quantity' => 2, 'serial_number' => 'SN-001',
-        'warranty_verification_notes' => 'Synthetic purchase and supplier check',
-    ]))->assertSessionHasErrors('quantity');
+    $this->post($base.'/rma', $withoutUuid)->assertSessionHasErrors('submission_uuid');
+    foreach (['claimant_name', 'claimant_contact', 'serial_number', 'warranty_verification_notes', 'intake_notes'] as $field) {
+        $this->post($base.'/rma', array_replace($payload, [$field => 'Injected value']))
+            ->assertSessionHasErrors($field);
+    }
+    $this->post($base.'/rma', array_replace($payload, ['claimant_name' => []]))
+        ->assertSessionHasErrors('claimant_name');
     initializeTestTenant($this->rmaTenant);
     expect(RmaClaim::count())->toBe(0);
+    tenancy()->end();
+    $this->post($base.'/rma', $payload)->assertRedirect();
+    initializeTestTenant($this->rmaTenant);
+    expect(RmaClaim::count())->toBe(1)
+        ->and(RmaClaim::sole()->warranty_verification_notes)->toBeNull();
 });
 
-test('imported receipt search uses exact source identity even when a native receipt ID collides', function (): void {
+test('stored simplified claim replays its canonical null placeholder hash', function (): void {
+    $item = rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail();
+    $payload = [
+        'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic issue',
+        'warranty_verified' => true, 'submission_uuid' => (string) Str::uuid(),
+    ];
+    $stored = rmaWorkflowSeedStoredIntake($payload, $this->rmaAdmin);
+    $replayed = app(ProcessRmaClaimAction::class)->create($payload, $this->rmaAdmin);
+    expect($replayed->id)->toBe($stored->id)->and(RmaClaim::count())->toBe(1);
+});
+
+test('empty retired inputs on a new claim are never stored', function (): void {
+    $item = rmaWorkflowSale(rmaWorkflowProduct(), $this->rmaAdmin)->items()->firstOrFail();
+    $claim = app(ProcessRmaClaimAction::class)->create([
+        'sale_item_id' => $item->id, 'quantity' => 1, 'reason' => 'Synthetic issue',
+        'warranty_verified' => true, 'submission_uuid' => (string) Str::uuid(),
+        'claimant_name' => '', 'claimant_contact' => null, 'serial_number' => '  ',
+        'warranty_verification_notes' => '', 'intake_notes' => null,
+    ], $this->rmaAdmin);
+
+    expect($claim->claimant_name)->toBeNull()
+        ->and($claim->claimant_contact)->toBeNull()
+        ->and($claim->serial_number)->toBeNull()
+        ->and($claim->warranty_verification_notes)->toBeNull()
+        ->and($claim->intake_notes)->toBeNull();
+});
+
+test('receipt search resolves Sales identity even when an import source ID collides', function (): void {
     $product = rmaWorkflowProduct();
     $native = rmaWorkflowSale($product, $this->rmaAdmin);
     $imported = rmaWorkflowSale($product, $this->rmaAdmin);
@@ -552,6 +616,11 @@ test('imported receipt search uses exact source identity even when a native rece
         'source_id' => (string) $native->id, 'payload_sha256' => str_repeat('b', 64),
         'target_id' => $imported->id,
     ]);
+    HistoricalImportRecord::create([
+        'batch_id' => $batch->id, 'kind' => 'sales', 'source_system' => 'synthetic-pos',
+        'source_id' => 'legacy-remote-42', 'payload_sha256' => str_repeat('c', 64),
+        'target_id' => $imported->id,
+    ]);
     $base = 'http://'.$this->rmaTenant->domains->first()->domain;
     tenancy()->end();
 
@@ -559,66 +628,52 @@ test('imported receipt search uses exact source identity even when a native rece
         ->get($base.'/rma?q='.$native->id)
         ->assertOk()->assertSeeText('Receipt #'.$native->id)->assertDontSeeText('Receipt #'.$imported->id);
     $this->get($base.'/rma?receipt_scope=imported&source_system=synthetic-pos&q='.$native->id)
-        ->assertOk()->assertSeeText('Receipt #'.$imported->id)->assertDontSeeText('Receipt #'.$native->id)
-        ->assertViewHas('importedSalesSources', fn ($sources) => $sources->contains('synthetic-pos'));
+        ->assertOk()->assertSeeText('Receipt #'.$native->id)->assertDontSeeText('Receipt #'.$imported->id);
     $this->get($base.'/rma?receipt_scope=imported&q='.$native->id)
-        ->assertSessionHasErrors('source_system');
+        ->assertOk()->assertSeeText('Receipt #'.$native->id)->assertDontSeeText('Receipt #'.$imported->id);
+    $this->get($base.'/rma?source_system=synthetic-pos&q=legacy-remote-42')
+        ->assertOk()->assertDontSeeText('Receipt #'.$imported->id);
+    $this->get($base.'/rma?q='.$imported->id)
+        ->assertOk()->assertSeeText('Receipt #'.$imported->id)->assertDontSeeText('Receipt #'.$native->id);
+    initializeTestTenant($this->rmaTenant);
+    expect(HistoricalImportRecord::count())->toBe(2);
 });
 
-test('replacement handover is manager-only and idempotent without new stock or refund effects', function (): void {
+test('pending notes append with manager identity and stop after customer outcome', function (): void {
     $sold = rmaWorkflowProduct();
-    $replacement = rmaWorkflowProduct(['sku' => 'RMA-HANDOVER', 'stock' => 5]);
     $item = rmaWorkflowSale($sold, $this->rmaAdmin)->items()->firstOrFail();
     $claim = rmaWorkflowClaim($item, $this->rmaAdmin);
     $process = app(ProcessRmaClaimAction::class);
-    expect(fn () => $process->release($claim, $this->rmaAdmin))->toThrow(ValidationException::class);
-    $process->resolve($claim, [
-        'decision' => 'replaced', 'replacement_product_id' => $replacement->id,
-        'resolution_notes' => 'Replacement held for collection',
-    ], $this->rmaAdmin);
-    $stockAfterResolution = $replacement->fresh()->stock;
-    $first = $process->release($claim, $this->rmaAdmin);
-    $second = $process->release($claim, $this->rmaAdmin);
-    expect($first->released_at)->not->toBeNull()
-        ->and($second->released_at->equalTo($first->released_at))->toBeTrue()
-        ->and($second->released_by)->toBe($this->rmaAdmin->id)
-        ->and($second->releaser->id)->toBe($this->rmaAdmin->id)
-        ->and($replacement->fresh()->stock)->toBe($stockAfterResolution)
-        ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1)
-        ->and((float) $claim->fresh()->refund_amount)->toBe(0.0);
-    expect(fn () => $claim->fresh()->update(['released_at' => now()->addDay(), 'released_by' => $this->rmaAdmin->id]))
-        ->toThrow(LogicException::class);
-
-    $refunded = rmaWorkflowClaim($item, $this->rmaAdmin);
-    $process->resolve($refunded, [
-        'decision' => 'refunded', 'refund_amount' => '90.00',
-        'resolution_notes' => 'Synthetic cash refund',
-    ], $this->rmaAdmin);
-    expect(fn () => $process->release($refunded, $this->rmaAdmin))->toThrow(ValidationException::class)
-        ->and($refunded->fresh()->refund_amount)->toBe('90.00');
+    $process->appendPendingNote($claim, 'Waiting for supplier', $this->rmaAdmin);
+    $process->appendPendingNote($claim, 'Supplier replied', $this->rmaAdmin);
+    expect($claim->fresh()->intake_notes)->toContain('Waiting for supplier')
+        ->toContain('Supplier replied')
+        ->toContain($this->rmaAdmin->name);
+    expect(fn () => $claim->fresh()->update(['intake_notes' => 'Overwritten']))->toThrow(LogicException::class);
 
     $cashier = User::create([
-        'name' => 'Handover cashier', 'email' => 'handover-cashier@test.invalid',
+        'name' => 'Claim cashier', 'email' => 'claim-cashier@test.invalid',
         'password' => 'password', 'role' => 'cashier', 'is_active' => true,
     ]);
-    expect(fn () => $process->release($claim, $cashier))->toThrow(AuthorizationException::class);
+    expect(fn () => $process->appendPendingNote($claim, 'Unauthorized', $cashier))->toThrow(AuthorizationException::class);
     $base = 'http://'.$this->rmaTenant->domains->first()->domain;
     tenancy()->end();
     $this->actingAs($this->rmaAdmin, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id])
-        ->post($base.'/rma/'.$claim->id.'/release')->assertRedirect($base.'/rma/'.$claim->id);
+        ->post($base.'/rma/'.$claim->id.'/note', ['note' => 'Customer called'])->assertRedirect($base.'/rma/'.$claim->id);
     $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $this->rmaTenant->id])
-        ->post($base.'/rma/'.$claim->id.'/release')->assertForbidden();
+        ->post($base.'/rma/'.$claim->id.'/note', ['note' => 'Unauthorized'])->assertForbidden();
     initializeTestTenant($this->rmaTenant);
-    expect($replacement->fresh()->stock)->toBe($stockAfterResolution)
-        ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1);
+    expect($claim->fresh()->intake_notes)->toContain('Customer called');
+    $process->resolve($claim, ['decision' => 'rejected', 'resolution_notes' => 'User error'], $this->rmaAdmin);
+    expect(fn () => $process->appendPendingNote($claim, 'Too late', $this->rmaAdmin))->toThrow(ValidationException::class);
     tenancy()->end();
-    [$otherTenant, $otherManager] = provisionTestTenant('rma-release-other', 'rma-release-other.test');
+    [$otherTenant, $otherManager] = provisionTestTenant('rma-note-other', 'rma-note-other.test');
     initializeTestTenant($otherTenant);
-    expect(fn () => $process->release($claim, $otherManager))->toThrow(AuthorizationException::class);
+    expect(fn () => $process->appendPendingNote($claim, 'Other tenant', $otherManager))->toThrow(AuthorizationException::class);
     initializeTestTenant($this->rmaTenant);
 });
 
-test('old tenant schema still files linked claims and refuses collection until intake rollout', function (): void {
+test('old tenant schema files core claims and rejects retired inputs and stale forms', function (): void {
     tenancy()->end();
     $suffix = Str::lower(Str::random(8));
     [$legacyTenant, $legacyManager] = provisionTestTenant('rma-legacy-'.$suffix, 'rma-legacy-'.$suffix.'.test');
@@ -633,7 +688,15 @@ test('old tenant schema still files linked claims and refuses collection until i
         'reason' => 'Legacy form issue', 'warranty_verified' => true,
     ], $legacyManager);
     expect($claim->status)->toBe('pending');
-    expect(fn () => $process->release($claim, $legacyManager))->toThrow(ConflictHttpException::class);
+    foreach (['claimant_name', 'claimant_contact', 'serial_number', 'warranty_verification_notes', 'intake_notes'] as $field) {
+        expect(fn () => $process->create([
+            'sale_item_id' => $item->id, 'quantity' => 1,
+            'reason' => 'Retired legacy field', 'warranty_verified' => true,
+            $field => 'Would be lost',
+        ], $legacyManager))->toThrow(ValidationException::class);
+    }
+    expect(RmaClaim::count())->toBe(1);
+    expect(fn () => $process->appendPendingNote($claim, 'Waiting for supplier', $legacyManager))->toThrow(ConflictHttpException::class);
 
     $base = 'http://'.$legacyTenant->domains->first()->domain;
     tenancy()->end();
@@ -647,6 +710,11 @@ test('old tenant schema still files linked claims and refuses collection until i
         'sale_item_id' => $item->id, 'quantity' => 1,
         'reason' => 'Stale new form', 'warranty_verified' => '1',
         'warranty_verification_notes' => 'Would be lost', 'submission_uuid' => (string) Str::uuid(),
+    ])->assertSessionHasErrors('warranty_verification_notes');
+    $this->post($base.'/rma', [
+        'sale_item_id' => $item->id, 'quantity' => 1,
+        'reason' => 'Stale new form', 'warranty_verified' => '1',
+        'submission_uuid' => (string) Str::uuid(),
     ])->assertConflict();
     initializeTestTenant($legacyTenant);
     expect(RmaClaim::count())->toBe(2);

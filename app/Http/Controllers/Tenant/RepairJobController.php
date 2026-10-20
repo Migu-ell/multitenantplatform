@@ -25,7 +25,7 @@ class RepairJobController extends Controller
         $status = $request->input('status');
         $status = in_array($status, ['pending', 'in_progress', 'completed', 'released'], true) ? $status : null;
         $sort = $request->input('sort');
-        $sort = in_array($sort, ['newest', 'oldest', 'name_asc', 'name_desc'], true) ? $sort : 'newest';
+        $sort = in_array($sort, ['newest', 'oldest', 'name_asc', 'name_desc', 'device_asc', 'device_desc'], true) ? $sort : 'newest';
         $perPage = $request->input('per_page', 15);
         $perPage = is_scalar($perPage) ? (int) $perPage : 15;
         $perPage = in_array($perPage, [10, 15, 25, 50], true) ? $perPage : 15;
@@ -42,11 +42,14 @@ class RepairJobController extends Controller
             $repairJobsQuery->leftJoin('customers', 'customers.id', '=', 'repair_jobs.customer_id')
                 ->select('repair_jobs.*')
                 ->orderBy('customers.name', $sort === 'name_asc' ? 'asc' : 'desc');
+        } elseif (in_array($sort, ['device_asc', 'device_desc'], true)) {
+            $repairJobsQuery->orderBy('repair_jobs.device', $sort === 'device_asc' ? 'asc' : 'desc');
         } else {
             $repairJobsQuery->orderBy('repair_jobs.created_at', $sort === 'oldest' ? 'asc' : 'desc');
         }
 
-        $repairJobs = $repairJobsQuery->orderBy('repair_jobs.id', 'desc')->paginate($perPage)->withQueryString();
+        $repairJobs = $repairJobsQuery->orderBy('repair_jobs.id', $sort === 'oldest' ? 'asc' : 'desc')
+            ->paginate($perPage)->withQueryString();
 
         $pageSummary = $buildPageSummary->forPage('repairs', $request->user());
 

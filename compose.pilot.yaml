@@ -1,38 +1,57 @@
-# Experimental single-host 2 GiB profile. Apply after compose.production.yaml.
-# These are hard container ceilings, not measured steady-state usage.
+# One-shop 1 vCPU / 2 GiB candidate. Apply after compose.production.yaml.
+# Default ceilings total 1440 MiB. Actual host/load acceptance is still required.
+x-pilot-environment: &pilot-environment
+  ML_FORECASTING_ENABLED: 'false'
+  INVENTORY_IMPORT_MAX_FILE_BYTES: '2097152'
+  INVENTORY_IMPORT_MAX_ROWS: '500'
+  INVENTORY_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES: '8388608'
+  INVENTORY_IMPORT_QUEUE_THRESHOLD_ROWS: '100'
+
 services:
   mysql:
-    mem_limit: 704m
+    mem_limit: 512m
     volumes:
       - ./docker/production/pilot/mysql.cnf:/etc/mysql/conf.d/zz-pilot.cnf:ro
 
   redis:
-    mem_limit: 224m
+    mem_limit: 144m
     volumes:
       - ./docker/production/pilot/redis.conf:/usr/local/etc/redis/redis.production.conf:ro
 
   php:
-    mem_limit: 384m
-    environment:
-      ML_FORECASTING_ENABLED: 'false'
+    mem_limit: 288m
+    environment: *pilot-environment
     volumes:
       - ./docker/production/pilot/php-fpm.conf:/usr/local/etc/php-fpm.d/zz-production.conf:ro
       - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
 
   web:
-    mem_limit: 80m
+    mem_limit: 48m
 
   worker:
-    mem_limit: 160m
+    mem_limit: 144m
+    environment: *pilot-environment
+    command: ["php", "artisan", "queue:work", "redis", "--queue=tenant,default", "--sleep=3", "--tries=3", "--backoff=10", "--timeout=90", "--memory=96", "--max-time=3600"]
     volumes:
       - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
 
   central-provisioning-worker:
-    mem_limit: 208m
+    mem_limit: 176m
+    environment: *pilot-environment
+    command: ["php", "artisan", "queue:work", "central_database", "--queue=provisioning", "--sleep=3", "--tries=3", "--backoff=60", "--timeout=900", "--memory=128", "--max-time=3600"]
     volumes:
-      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+      - ./docker/production/pilot/provisioning.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
 
   scheduler:
-    mem_limit: 112m
+    mem_limit: 128m
+    environment: *pilot-environment
     volumes:
-      - ./docker/production/pilot/php.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+      - ./docker/production/pilot/scheduler.ini:/usr/local/etc/php/conf.d/zz-pilot.ini:ro
+
+  # One-shot maintenance must run off peak; these are outside the default sum.
+  central-migrator:
+    environment: *pilot-environment
+  tenant-migrator:
+    environment: *pilot-environment
+  legacy-cutover:
+    environment: *pilot-environment

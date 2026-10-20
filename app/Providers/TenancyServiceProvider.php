@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Contracts\Tenancy\TenantRuntimeConnectionResolver;
 use App\Http\Middleware\EnsureTenantDomainIsEligible;
+use App\Http\Middleware\RecordTenantActivity;
 use App\Tenancy\StoredTenantRuntimeConnectionResolver;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Queue\Events\Looping;
@@ -154,6 +155,7 @@ class TenancyServiceProvider extends ServiceProvider
                     PreventAccessFromCentralDomains::class,
                     EnsureTenantDomainIsEligible::class,
                     InitializeTenancyByDomain::class,
+                    RecordTenantActivity::class,
                 ];
 
                 Route::middleware($tenantMiddleware)->group(function (): void {

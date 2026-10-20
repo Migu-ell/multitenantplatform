@@ -28,7 +28,7 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <x-input label="Contact Number" name="phone_number" type="tel" placeholder="+63 9XX XXXX XXX" />
+                    <x-input label="Contact Number" name="phone_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number placeholder="09171234567" />
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

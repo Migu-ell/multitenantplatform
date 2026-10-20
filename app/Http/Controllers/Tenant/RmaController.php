@@ -5,11 +5,9 @@ namespace App\Http\Controllers\Tenant;
 use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Actions\Sales\ProcessRmaClaimAction;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\RecordManufacturerReviewRequest;
-use App\Http\Requests\Tenant\ReleaseRmaClaimRequest;
+use App\Http\Requests\Tenant\AppendPendingRmaNoteRequest;
 use App\Http\Requests\Tenant\ResolveRmaClaimRequest;
 use App\Http\Requests\Tenant\StoreRmaClaimRequest;
-use App\Models\HistoricalImportRecord;
 use App\Models\Product;
 use App\Models\RmaClaim;
 use App\Models\Sale;
@@ -25,41 +23,28 @@ class RmaController extends Controller
         Gate::authorize('viewAny', RmaClaim::class);
         $intakeEnabled = RmaClaim::intakeReady();
         $filters = $request->validate([
-            'q' => ['required_if:receipt_scope,imported', 'nullable', 'string', 'max:191'],
-            'receipt_scope' => ['nullable', 'in:native,imported'],
-            'source_system' => ['required_if:receipt_scope,imported', 'nullable', 'string', 'max:64'],
+            'q' => ['nullable', 'string', 'max:191'],
             'claim_q' => ['nullable', 'string', 'max:150'],
             'status' => ['nullable', 'in:pending,rejected,refunded,replaced'],
-            'manufacturer_status' => ['nullable', 'in:not_sent,awaiting_review,approved,rejected'],
             'sort' => ['nullable', 'in:newest,oldest'],
             'claims_per_page' => ['nullable', 'in:10,15,25,50'],
         ]);
         $search = trim($filters['q'] ?? '');
-        $receiptScope = $filters['receipt_scope'] ?? 'native';
-        $importedSalesSources = HistoricalImportRecord::query()->where('kind', 'sales')
-            ->distinct()->orderBy('source_system')->limit(50)->pluck('source_system');
-        $importedReceipt = $receiptScope === 'imported' && $search !== ''
-            ? HistoricalImportRecord::query()->where('kind', 'sales')
-                ->where('source_system', $filters['source_system'])->where('source_id', $search)
-                ->first(['source_system', 'source_id', 'target_id'])
-            : null;
         $reference = OrderReference::normalize($search);
         $referenceId = OrderReference::saleId($reference);
         $referencedSale = $referenceId !== null ? Sale::find($referenceId) : null;
         $exactReferenceId = $referencedSale?->order_reference === $reference ? $referenceId : null;
         $receipt = ltrim($search, '#');
         $sales = Sale::with(['customer', 'cashier', 'items.claims'])
-            ->when($receiptScope === 'imported',
-                fn ($query) => $query->whereKey($importedReceipt?->target_id ?? 0),
-                fn ($query) => $query->when($search === '' || str_starts_with($reference, 'ORD-'),
-                    fn ($query) => $query->whereKey($exactReferenceId ?? 0),
-                    function ($query) use ($receipt): void {
-                        if (ctype_digit($receipt)) {
-                            $query->whereKey($receipt);
-                        } else {
-                            $query->where('client_operation_id', strtolower($receipt));
-                        }
-                    }))
+            ->when($search === '' || str_starts_with($reference, 'ORD-'),
+                fn ($query) => $query->whereKey($exactReferenceId ?? 0),
+                function ($query) use ($receipt): void {
+                    if (ctype_digit($receipt)) {
+                        $query->whereKey($receipt);
+                    } else {
+                        $query->where('client_operation_id', strtolower($receipt));
+                    }
+                })
             ->latestOccurrence()->paginate(10, ['*'], 'receipts_page')->withQueryString();
         foreach ($sales as $sale) {
             foreach ($sale->items as $item) {
@@ -75,7 +60,6 @@ class RmaController extends Controller
         $direction = ($filters['sort'] ?? 'newest') === 'oldest' ? 'asc' : 'desc';
         $claims = RmaClaim::with(['item.sale.customer', 'resolver'])
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->when($filters['manufacturer_status'] ?? null, fn ($query, $status) => $query->where('manufacturer_status', $status))
             ->when($claimSearch !== '', function ($query) use ($claimSearch, $claimReference, $exactClaimSaleId, $claimReceipt): void {
                 $query->where(function ($query) use ($claimSearch, $claimReference, $exactClaimSaleId, $claimReceipt): void {
                     if (str_starts_with($claimReference, 'ORD-')) {
@@ -96,11 +80,12 @@ class RmaController extends Controller
                 });
             })
             ->orderBy('created_at', $direction)->orderBy('id', $direction)
-            ->paginate((int) ($filters['claims_per_page'] ?? 10), ['*'], 'claims_page')->withQueryString();
+            ->paginate((int) ($filters['claims_per_page'] ?? 10), ['*'], 'claims_page')
+            ->withQueryString()->fragment('claims-heading');
 
         $pageSummary = $buildPageSummary->forPage('warranty');
 
-        return view('app.rma.index', compact('sales', 'claims', 'search', 'receiptScope', 'importedSalesSources', 'importedReceipt', 'intakeEnabled', 'pageSummary'));
+        return view('app.rma.index', compact('sales', 'claims', 'search', 'intakeEnabled', 'pageSummary'));
     }
 
     public function store(StoreRmaClaimRequest $request, ProcessRmaClaimAction $process)
@@ -117,12 +102,11 @@ class RmaController extends Controller
     {
         Gate::authorize('view', $claim);
         $intakeEnabled = RmaClaim::intakeReady();
-        $releaseEnabled = RmaClaim::releaseReady();
         $claim->load(['item.sale.customer', 'creator', 'resolver', 'releaser']);
         $products = Product::where('is_active', true)->where('tracks_stock', true)->orderBy('name')->get(['id', 'name', 'sku', 'stock']);
         $maximumRefund = ProcessRmaClaimAction::money($process->maximumRefundCents($claim->item, $claim->quantity));
 
-        return view('app.rma.show', compact('claim', 'products', 'maximumRefund', 'intakeEnabled', 'releaseEnabled'));
+        return view('app.rma.show', compact('claim', 'products', 'maximumRefund', 'intakeEnabled'));
     }
 
     public function resolve(ResolveRmaClaimRequest $request, RmaClaim $claim, ProcessRmaClaimAction $process)
@@ -132,17 +116,10 @@ class RmaController extends Controller
         return redirect()->route('app.rma.show', $claim)->with('success', 'RMA outcome recorded. The original sale is preserved.');
     }
 
-    public function release(ReleaseRmaClaimRequest $request, RmaClaim $claim, ProcessRmaClaimAction $process)
+    public function note(AppendPendingRmaNoteRequest $request, RmaClaim $claim, ProcessRmaClaimAction $process)
     {
-        $process->release($claim, $request->user());
+        $process->appendPendingNote($claim, $request->validated('note'), $request->user());
 
-        return redirect()->route('app.rma.show', $claim)->with('success', 'Replacement handover recorded.');
-    }
-
-    public function recordManufacturerReview(RecordManufacturerReviewRequest $request, RmaClaim $claim, ProcessRmaClaimAction $process)
-    {
-        $process->recordManufacturerReview($claim, $request->validated(), $request->user());
-
-        return redirect()->route('app.rma.show', $claim)->with('success', 'Manufacturer review updated. The customer outcome is recorded separately.');
+        return redirect()->route('app.rma.show', $claim)->with('success', 'Claim note added.');
     }
 }

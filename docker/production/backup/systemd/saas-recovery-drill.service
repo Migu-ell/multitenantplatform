@@ -6,9 +6,10 @@ After=docker.service network-online.target
 [Service]
 Type=oneshot
 User=root
-WorkingDirectory=/srv/saas/app
+WorkingDirectory=/
+EnvironmentFile=/etc/saas/deployment.env
 EnvironmentFile=/etc/saas/backup.env
-ExecStart=/usr/bin/flock -n /run/lock/saas-recovery-drill.lock /srv/saas/app/docker/production/backup/run-recovery-drill.sh
+ExecStart=/usr/bin/flock -n /run/lock/saas-recovery-drill.lock /usr/local/sbin/saas-host-operation recovery
 TimeoutStartSec=6h
 StandardOutput=journal
 StandardError=journal

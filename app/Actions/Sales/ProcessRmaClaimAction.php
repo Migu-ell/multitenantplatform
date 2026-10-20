@@ -10,12 +10,18 @@ use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class ProcessRmaClaimAction
 {
+    private const RETIRED_INTAKE_FIELDS = [
+        'claimant_name', 'claimant_contact', 'serial_number',
+        'intake_notes', 'warranty_verification_notes',
+    ];
+
     public function create(array $data, User $actor): RmaClaim
     {
         Gate::forUser($actor)->authorize('create', RmaClaim::class);
@@ -25,31 +31,32 @@ final class ProcessRmaClaimAction
         }
 
         if (! RmaClaim::intakeReady()) {
+            $this->rejectRetiredIntake($data);
+
             return $this->createLegacy($data, $actor);
         }
 
-        $verificationNotes = trim((string) ($data['warranty_verification_notes'] ?? ''));
-        if ($verificationNotes === '') {
-            throw ValidationException::withMessages(['warranty_verification_notes' => 'Describe the purchase and supplier warranty check.']);
-        }
         $submissionUuid = Str::lower(trim((string) ($data['submission_uuid'] ?? '')));
         if (! Str::isUuid($submissionUuid)) {
             throw ValidationException::withMessages(['submission_uuid' => 'A valid claim submission ID is required.']);
         }
-        $quantity = (int) ($data['quantity'] ?? 0);
-        $serial = self::optionalText($data['serial_number'] ?? null);
-        if ($serial !== null && $quantity !== 1) {
-            throw ValidationException::withMessages(['quantity' => 'A serial number can be filed for one unit only.']);
+        $existing = RmaClaim::where('submission_uuid', $submissionUuid)->first();
+        if ($existing === null) {
+            $this->rejectRetiredIntake($data);
         }
+
+        $quantity = (int) ($data['quantity'] ?? 0);
+        // Keep the original key order and null slots so already saved submissions
+        // retain their hashes. Retired values are read only to verify an old retry.
         $intake = [
             'sale_item_id' => (int) ($data['sale_item_id'] ?? 0),
             'quantity' => $quantity,
             'reason' => trim((string) ($data['reason'] ?? '')),
             'claimant_name' => self::optionalText($data['claimant_name'] ?? null),
             'claimant_contact' => self::optionalText($data['claimant_contact'] ?? null),
-            'serial_number' => $serial,
+            'serial_number' => self::optionalText($data['serial_number'] ?? null),
             'intake_notes' => self::optionalText($data['intake_notes'] ?? null),
-            'warranty_verification_notes' => $verificationNotes,
+            'warranty_verification_notes' => self::optionalText($data['warranty_verification_notes'] ?? null),
         ];
         if ($intake['reason'] === '') {
             throw ValidationException::withMessages(['reason' => 'Describe the reported issue.']);
@@ -59,7 +66,7 @@ final class ProcessRmaClaimAction
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         ));
 
-        if ($existing = RmaClaim::where('submission_uuid', $submissionUuid)->first()) {
+        if ($existing !== null) {
             return $this->replaySubmission($existing, $actor, $payloadHash);
         }
 
@@ -78,9 +85,7 @@ final class ProcessRmaClaimAction
                 return RmaClaim::create([
                     'sale_item_id' => $item->id, 'created_by' => $actor->id,
                     'quantity' => $quantity, 'reason' => $intake['reason'], 'status' => 'pending',
-                    'claimant_name' => $intake['claimant_name'], 'claimant_contact' => $intake['claimant_contact'],
-                    'serial_number' => $intake['serial_number'], 'intake_notes' => $intake['intake_notes'],
-                    'warranty_verification_notes' => $intake['warranty_verification_notes'], 'warranty_verified_at' => now(),
+                    'warranty_verified_at' => now(),
                     'submission_uuid' => $submissionUuid, 'submission_payload_hash' => $payloadHash,
                 ]);
             }, 3);
@@ -116,18 +121,32 @@ final class ProcessRmaClaimAction
                 $changes['refund_amount'] = self::money($refund);
             }
             if ($decision === 'replaced') {
-                $replacement = Product::whereKey($data['replacement_product_id'] ?? null)->lockForUpdate()->first();
-                if ($replacement === null || ! $replacement->is_active || ! $replacement->tracks_stock || $replacement->stock < $locked->quantity) {
-                    throw ValidationException::withMessages(['replacement_product_id' => 'Choose an active stocked product with enough units for the replacement.']);
+                $source = $data['replacement_source'] ?? (isset($data['replacement_product_id']) ? 'shop_stock' : null);
+                if (! in_array($source, ['shop_stock', 'manufacturer'], true)) {
+                    throw ValidationException::withMessages(['replacement_source' => 'Choose where the handed-over replacement came from.']);
                 }
-                $oldStock = (int) $replacement->stock;
-                $replacement->update(['stock' => $oldStock - $locked->quantity]);
-                StockLog::create([
-                    'product_id' => $replacement->id, 'action_by' => $actor->id,
-                    'old_stock' => $oldStock, 'new_stock' => $replacement->stock, 'qty_changed' => -$locked->quantity,
-                    'action_type' => 'warranty_replacement', 'note' => 'RMA #'.$locked->id.' for receipt #'.$item->sale_id,
-                ]);
-                $changes += ['replacement_product_id' => $replacement->id, 'replacement_name' => $replacement->name];
+                if ($source === 'shop_stock') {
+                    $replacement = Product::whereKey($data['replacement_product_id'] ?? null)->lockForUpdate()->first();
+                    if ($replacement === null || ! $replacement->is_active || ! $replacement->tracks_stock || $replacement->stock < $locked->quantity) {
+                        throw ValidationException::withMessages(['replacement_product_id' => 'Choose an active stocked product with enough units for the replacement.']);
+                    }
+                    $oldStock = (int) $replacement->stock;
+                    $replacement->update(['stock' => $oldStock - $locked->quantity]);
+                    StockLog::create([
+                        'product_id' => $replacement->id, 'action_by' => $actor->id,
+                        'old_stock' => $oldStock, 'new_stock' => $replacement->stock, 'qty_changed' => -$locked->quantity,
+                        'action_type' => 'warranty_replacement', 'note' => 'RMA #'.$locked->id.' for receipt #'.$item->sale_id,
+                    ]);
+                    $changes += ['replacement_product_id' => $replacement->id, 'replacement_name' => $replacement->name];
+                } else {
+                    if (isset($data['replacement_product_id'])) {
+                        throw ValidationException::withMessages(['replacement_product_id' => 'A manufacturer replacement must not use shop stock.']);
+                    }
+                    $changes += ['replacement_product_id' => null, 'replacement_name' => 'Provided by manufacturer'];
+                }
+                if (RmaClaim::releaseReady()) {
+                    $changes += ['released_at' => now(), 'released_by' => $actor->id];
+                }
             }
             $locked->update($changes);
 
@@ -135,61 +154,29 @@ final class ProcessRmaClaimAction
         });
     }
 
-    public function recordManufacturerReview(RmaClaim $claim, array $data, User $actor): RmaClaim
+    public function appendPendingNote(RmaClaim $claim, string $note, User $actor): RmaClaim
     {
         Gate::forUser($actor)->authorize('update', $claim);
-
-        return DB::connection('tenant')->transaction(function () use ($claim, $data): RmaClaim {
-            $locked = RmaClaim::whereKey($claim->id)->lockForUpdate()->firstOrFail();
-            $next = $data['manufacturer_status'];
-            $allowed = match ($locked->manufacturer_status) {
-                'not_sent' => ['awaiting_review'],
-                'awaiting_review' => ['approved', 'rejected'],
-                default => [],
-            };
-            if (! in_array($next, $allowed, true)) {
-                throw ValidationException::withMessages([
-                    'manufacturer_status' => 'This manufacturer review has already moved past that step.',
-                ]);
-            }
-
-            $name = trim($data['manufacturer_name'] ?? '');
-            if ($name === '') {
-                throw ValidationException::withMessages(['manufacturer_name' => 'Enter the manufacturer or supplier name.']);
-            }
-
-            $changes = [
-                'manufacturer_status' => $next,
-                'manufacturer_name' => $name,
-                'manufacturer_reference' => trim($data['manufacturer_reference'] ?? '') ?: null,
-                'manufacturer_notes' => trim($data['manufacturer_notes'] ?? '') ?: null,
-            ];
-            if ($next === 'awaiting_review') {
-                $changes['manufacturer_sent_at'] = now();
-            } else {
-                $changes['manufacturer_decided_at'] = now();
-            }
-            $locked->update($changes);
-
-            return $locked->fresh();
-        });
-    }
-
-    public function release(RmaClaim $claim, User $actor): RmaClaim
-    {
-        Gate::forUser($actor)->authorize('update', $claim);
-        if (! RmaClaim::releaseReady()) {
-            throw new ConflictHttpException('Replacement handover is unavailable until the shop schema is updated.');
+        if (! RmaClaim::intakeReady()) {
+            throw new ConflictHttpException('Claim notes are unavailable until the shop schema is updated.');
+        }
+        $note = trim($note);
+        if ($note === '' || mb_strlen($note) > 500) {
+            throw ValidationException::withMessages(['note' => 'Enter a note of up to 500 characters.']);
         }
 
-        return DB::connection('tenant')->transaction(function () use ($claim, $actor): RmaClaim {
+        return DB::connection('tenant')->transaction(function () use ($claim, $note, $actor): RmaClaim {
             $locked = RmaClaim::whereKey($claim->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status !== 'replaced') {
-                throw ValidationException::withMessages(['release' => 'Only a replacement can be released to the customer.']);
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['note' => 'Only pending claims can receive a follow-up note.']);
             }
-            if ($locked->released_at === null) {
-                $locked->update(['released_at' => now(), 'released_by' => $actor->id]);
+            $entry = '['.now()->setTimezone('Asia/Manila')->format('Y-m-d H:i').' · '.$actor->name.'] '.$note;
+            $combined = ($locked->intake_notes === null || $locked->intake_notes === '')
+                ? $entry : $locked->intake_notes."\n".$entry;
+            if (mb_strlen($combined) > 20000) {
+                throw ValidationException::withMessages(['note' => 'This claim has reached its note limit.']);
             }
+            $locked->appendIntakeNote($combined);
 
             return $locked->fresh();
         });
@@ -203,6 +190,13 @@ final class ProcessRmaClaimAction
         }
 
         return $existing;
+    }
+
+    private function rejectRetiredIntake(array $data): void
+    {
+        Validator::make($data, array_fill_keys(self::RETIRED_INTAKE_FIELDS, ['prohibited', 'nullable', 'string']), [
+            'prohibited' => 'This field is no longer used for new claims. Reload the form and put relevant details in Issue and notes.',
+        ])->validate();
     }
 
     private function createLegacy(array $data, User $actor): RmaClaim
