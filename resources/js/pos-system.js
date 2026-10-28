@@ -179,6 +179,7 @@ export default function posSystem(config = {}) {
         syncMessage: '',
         queuedReference: '',
         lastCashReceipt: null,
+        confirmedReceipt: null,
         retryTimer: null,
         onlineListener: null,
         offlineListener: null,
@@ -198,6 +199,7 @@ export default function posSystem(config = {}) {
                 this.cart = [];
                 this.outbox = [];
                 this.queuedReference = '';
+                this.confirmedReceipt = null;
                 this.amountPaid = '';
                 this.discount = '';
                 this.discountType = 'amount';
@@ -797,8 +799,38 @@ export default function posSystem(config = {}) {
         },
 
         savedReceiptId(operation) {
-            return operation.server_receipt?.order_reference ?? operation.server_receipt_id ?? operation.server_receipt?.sale_id
-                ?? operation.server_sale_id ?? 'Awaiting server confirmation';
+            return this.receiptUrlForOperation(operation)
+                ? operation.server_receipt.order_reference
+                : 'Awaiting server confirmation';
+        },
+
+        receiptUrlForSaleId(saleId) {
+            const id = Number(saleId);
+            return Number.isSafeInteger(id) && id > 0
+                ? new URL(`/sales/${id}/receipt`, window.location.origin).href
+                : '';
+        },
+
+        receiptUrlForOperation(operation) {
+            const receipt = operation?.server_receipt;
+            return operation?.state === 'synced-awaiting-catalog'
+                && receipt?.client_operation_id === operation.client_operation_id
+                && typeof receipt?.order_reference === 'string'
+                && receipt.order_reference !== ''
+                ? this.receiptUrlForSaleId(receipt.sale_id)
+                : '';
+        },
+
+        get confirmedReceiptUrl() {
+            return this.confirmedReceipt?.client_operation_id === this.queuedReference
+                && typeof this.confirmedReceipt?.order_reference === 'string'
+                && this.confirmedReceipt.order_reference !== ''
+                ? this.receiptUrlForSaleId(this.confirmedReceipt.sale_id)
+                : '';
+        },
+
+        get confirmedReceiptReference() {
+            return this.confirmedReceiptUrl ? this.confirmedReceipt.order_reference : '';
         },
 
         async exportQueuedSales() {
@@ -959,6 +991,9 @@ export default function posSystem(config = {}) {
                             },
                         });
                         syncedCount += result.synced;
+                        if (result.serverReceipt?.client_operation_id === this.queuedReference) {
+                            this.confirmedReceipt = result.serverReceipt;
+                        }
                         finalStatus = result.status;
                         retryAfterSeconds = result.retryAfterSeconds ?? null;
                         finalMessage = result.message ?? null;
@@ -1211,6 +1246,7 @@ export default function posSystem(config = {}) {
                 });
                 persisted = true;
                 this.lastCashReceipt = cashReceipt;
+                this.confirmedReceipt = null;
                 await this.refreshOutbox();
                 if (!this.storageReady) {
                     this.submitting = false;

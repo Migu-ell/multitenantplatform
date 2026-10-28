@@ -93,7 +93,7 @@ test('month dashboard summary follows selected month and tenant connection', fun
 
     expect($summary['Sales This Month'])->toBe('1')
         ->and($summary['Revenue This Month'])->toBe('₱70.00')
-        ->and($summary['New Customers'])->toBe('1')
+        ->and($summary['New Customer Profiles'])->toBe('1')
         ->and($summary['Repair Requests'])->toBe('0');
 });
 

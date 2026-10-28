@@ -18,6 +18,7 @@ use App\Http\Controllers\Tenant\DashboardController;
 use App\Http\Controllers\Tenant\DashboardSnapshotController;
 use App\Http\Controllers\Tenant\HistoricalImportController;
 use App\Http\Controllers\Tenant\ImportController;
+use App\Http\Controllers\Tenant\InventoryExportController;
 use App\Http\Controllers\Tenant\OfflineCatalogController;
 use App\Http\Controllers\Tenant\OfflineSaleSyncController;
 use App\Http\Controllers\Tenant\OfflineSessionController;
@@ -27,6 +28,8 @@ use App\Http\Controllers\Tenant\QuotationController;
 use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Tenant\RmaController;
 use App\Http\Controllers\Tenant\SaleController;
+use App\Http\Controllers\Tenant\SaleReceiptController;
+use App\Http\Controllers\Tenant\SalesReportController;
 use App\Http\Controllers\Tenant\SettingsController;
 use App\Http\Controllers\Tenant\StaffController;
 use App\Http\Middleware\EnsureHistoricalImportsEnabled;
@@ -90,6 +93,7 @@ Route::middleware(['auth:web', 'tenant.user'])->group(function (): void {
 });
 
 Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.')->group(function (): void {
+    Route::get('/', fn () => redirect()->route('app.dashboard'))->name('home');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::middleware('role:shop_admin')->group(function (): void {
@@ -101,6 +105,10 @@ Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.
         Route::get('/dashboard/snapshot', DashboardSnapshotController::class)
             ->middleware('throttle:dashboard-snapshots')
             ->name('dashboard.snapshot');
+        Route::get('/products/export', InventoryExportController::class)->name('products.export');
+        Route::get('/sales/reports', [SalesReportController::class, 'index'])->name('sales.reports.index');
+        Route::get('/sales/reports/print', [SalesReportController::class, 'printable'])->name('sales.reports.print');
+        Route::get('/sales/reports/csv', [SalesReportController::class, 'csv'])->name('sales.reports.csv');
         Route::resource('products', ProductController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
@@ -185,6 +193,7 @@ Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.
         Route::get('/sales/offline-catalog', OfflineCatalogController::class)
             ->middleware('throttle:offline-catalog')
             ->name('sales.offline-catalog');
+        Route::get('/sales/{sale}/receipt', SaleReceiptController::class)->name('sales.receipt');
         Route::resource('sales', SaleController::class)
             ->except(['show'])
             ->middlewareFor('store', 'throttle:sales');

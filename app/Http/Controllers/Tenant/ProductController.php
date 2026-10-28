@@ -3,68 +3,33 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildTenantPageSummary;
+use App\Actions\Inventory\BuildProductListQuery;
 use App\Actions\Inventory\MoveProductStockAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\MoveProductStockRequest;
+use App\Http\Requests\Tenant\ProductListRequest;
 use App\Http\Requests\Tenant\StoreProductRequest;
 use App\Http\Requests\Tenant\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockLog;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ProductController extends Controller
 {
-    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
+    public function index(ProductListRequest $request, BuildTenantPageSummary $buildPageSummary, BuildProductListQuery $productList)
     {
         Gate::authorize('viewAny', Product::class);
 
         $perPage = $request->query('per_page');
         $perPage = in_array($perPage, ['10', '15', '25', '50'], true) ? (int) $perPage : 10;
-        $sortColumns = [
-            'sku' => 'products.sku',
-            'name' => 'products.name',
-            'category' => 'sort_categories.name',
-            'price' => 'products.price',
-            'cost' => 'products.cost',
-            'stock' => 'products.stock',
-            'uom' => 'products.uom',
-        ];
-        $request->validate([
-            'q' => ['nullable', 'string', 'max:100'],
-            'sort' => ['nullable', 'string', Rule::in([...array_keys($sortColumns), 'newest', 'oldest', 'name_asc', 'name_desc'])],
-            'direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
-        ]);
         $search = trim((string) $request->query('q', ''));
         $sort = $request->query('sort') ?: 'newest';
         $direction = $request->query('direction') ?: 'asc';
 
-        $products = Product::with('category')
-            ->select('products.*')
-            ->when($sort === 'category', fn ($query) => $query->leftJoin('categories as sort_categories', 'sort_categories.id', '=', 'products.category_id'))
-            ->when($search !== '', function ($query) use ($search): void {
-                $term = '%'.$search.'%';
-                $query->where(function ($matches) use ($term): void {
-                    $matches->where('products.sku', 'like', $term)
-                        ->orWhere('products.name', 'like', $term)
-                        ->orWhereHas('category', fn ($category) => $category->where('name', 'like', $term));
-                });
-            })
-            ->when(
-                array_key_exists($sort, $sortColumns),
-                fn ($query) => $query->orderBy($sortColumns[$sort], $direction)->orderBy('products.id'),
-                function ($query) use ($sort): void {
-                    if (in_array($sort, ['name_asc', 'name_desc'], true)) {
-                        $query->orderBy('products.name', $sort === 'name_asc' ? 'asc' : 'desc')->orderBy('products.id');
-                    } else {
-                        $query->orderBy('products.created_at', $sort === 'oldest' ? 'asc' : 'desc')->orderBy('products.id', $sort === 'oldest' ? 'asc' : 'desc');
-                    }
-                },
-            )
+        $products = $productList->execute($request->validated())
             ->paginate($perPage)
             ->withQueryString();
         $lowStockCount = Product::where('is_active', true)

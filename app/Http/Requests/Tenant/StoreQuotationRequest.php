@@ -20,7 +20,7 @@ class StoreQuotationRequest extends FormRequest
     {
         return [
             'customer_id' => ['nullable', 'integer', Rule::exists(Customer::class, 'id')],
-            'customer_name' => ['nullable', 'string', 'max:255'],
+            'customer_name' => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
             'cart_items' => ['required', 'array', 'min:1', 'max:100'],
             'cart_items.*' => ['required', 'array:id,quantity'],
             'cart_items.*.id' => ['required', 'integer', 'distinct', Rule::exists(Product::class, 'id')],

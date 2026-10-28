@@ -2,6 +2,7 @@
 
 use App\Actions\Sales\ConvertQuotationAction;
 use App\Actions\Sales\CreateQuotationAction;
+use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Quotation;
 use App\Models\Sale;
@@ -24,6 +25,83 @@ function saveTestQuote(User $user, Product $product): Quotation
 {
     return app(CreateQuotationAction::class)->execute(['cart_items' => [['id' => $product->id, 'quantity' => 2]], 'labor' => '5.25', 'discount' => '1.00'], $user);
 }
+
+test('quotation route requires a name for walk-ins and uses the selected customer name', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $customer = Customer::query()->create(['name' => 'Saved Customer']);
+    $url = 'http://'.$tenant->domains->first()->domain.'/quotations';
+    $data = ['cart_items' => [['id' => $product->id, 'quantity' => 1]]];
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->post($url, $data)->assertSessionHasErrors('customer_name');
+    $this->post($url, $data + ['customer_id' => $customer->id, 'customer_name' => ''])
+        ->assertSessionHasNoErrors()->assertRedirect();
+
+    initializeTestTenant($tenant);
+    expect(Quotation::query()->count())->toBe(1);
+    $quote = Quotation::query()->firstOrFail();
+    expect($quote->customer_id)->toBe($customer->id)
+        ->and($quote->customer_name)->toBe('Saved Customer');
+});
+
+test('quotation creation hides the saved-customer selector when no profiles exist', function (): void {
+    [$tenant, $admin] = quotationFixture();
+    $url = 'http://'.$tenant->domains->first()->domain.'/quotations/create';
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url)->assertOk()->assertDontSee('name="customer_id"', false)
+        ->assertSee('name="customer_name"', false);
+});
+
+test('quotation shows the cash-sale dialog and prints labor only when charged', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $withoutLabor = app(CreateQuotationAction::class)->execute([
+        'cart_items' => [['id' => $product->id, 'quantity' => 1]],
+    ], $admin);
+    $withLabor = app(CreateQuotationAction::class)->execute([
+        'cart_items' => [['id' => $product->id, 'quantity' => 1]],
+        'labor' => '500.00',
+    ], $admin);
+    $base = 'http://'.$tenant->domains->first()->domain.'/quotations/';
+    tenancy()->end();
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+
+    $this->get($base.$withoutLabor->id)->assertOk()
+        ->assertSee('id="quotation-payment"', false)->assertDontSee('Labor charge');
+    $this->get($base.$withoutLabor->id.'/print')->assertOk()->assertDontSee('Labor charge');
+    $this->get($base.$withLabor->id)->assertOk()->assertSee('Labor charge');
+    $this->get($base.$withLabor->id.'/print')->assertOk()->assertSee('Labor charge');
+});
+
+test('failed cash conversion reopens the payment dialog with the entered amount', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $quote = saveTestQuote($admin, $product);
+    $url = 'http://'.$tenant->domains->first()->domain.'/quotations/'.$quote->id;
+    tenancy()->end();
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+
+    $this->withHeader('Referer', $url)->post($url.'/convert', [
+        'amount_paid' => '1.00',
+        'confirmed' => '1',
+    ])->assertRedirect($url)->assertSessionHasErrors('amount_paid');
+    $this->withCookie(config('session.cookie'), session()->getId())->get($url)->assertOk()
+        ->assertSee('if (true) $el.showModal()', false)
+        ->assertSee('1.00', false)
+        ->assertSee('The amount paid is insufficient.');
+});
+
+test('printed quotation omits retired platform credit for legacy enabled tenants', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $tenant->update(['quotation_platform_credit' => true]);
+    $quote = saveTestQuote($admin, $product);
+    $url = 'http://'.$tenant->domains->first()->domain.'/quotations/'.$quote->id.'/print';
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($url)->assertOk()->assertDontSee('Prepared with MTP');
+});
 
 test('quotation labor and discount survive conversion without VAT or duplicate stock writes', function (): void {
     [$tenant,$admin,$product] = quotationFixture();

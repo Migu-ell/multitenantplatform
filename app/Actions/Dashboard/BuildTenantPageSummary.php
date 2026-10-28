@@ -47,7 +47,7 @@ final class BuildTenantPageSummary
         return [
             $this->stat('Active Products', Product::query()->where('is_active', true)->count(), 'Available in this shop'),
             $this->stat('Low Stock', Product::query()->where('is_active', true)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'At or below the alert threshold'),
-            $this->stat('Stock Moves Today', StockLog::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Recorded on the Manila business day'),
+            $this->stat('Stock Moves Today', StockLog::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Recorded today'),
         ];
     }
 
@@ -59,7 +59,7 @@ final class BuildTenantPageSummary
         }
 
         return [
-            $this->stat('Sales Today', $query->count(), 'Transactions on the Manila business day'),
+            $this->stat('Sales Today', $query->count(), 'Transactions today'),
             $this->stat('Sales Value Today', $this->money((clone $query)->sum('total_amount')), 'Based on sale occurrence time'),
         ];
     }
@@ -72,7 +72,7 @@ final class BuildTenantPageSummary
         });
 
         return [
-            $this->stat('Quotations Today', $today->count(), 'Created on the Manila business day'),
+            $this->stat('Quotations Today', $today->count(), 'Created today'),
             $this->stat('Quote Value Today', $this->money((clone $today)->sum('total_amount')), 'Saved quotation totals'),
             $this->stat('Pending Quotations', $pending->count(), 'Drafts still within validity'),
         ];
@@ -105,7 +105,7 @@ final class BuildTenantPageSummary
     {
         return [
             $this->stat('Total Customers', Customer::query()->count(), 'Customer records in this shop'),
-            $this->stat('New Today', Customer::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added on the Manila business day'),
+            $this->stat('New Today', Customer::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added today'),
         ];
     }
 
@@ -115,7 +115,7 @@ final class BuildTenantPageSummary
 
         return [
             $this->stat('Active Staff', (clone $staff)->where('is_active', true)->count(), 'Cashiers and technicians'),
-            $this->stat('New Today', (clone $staff)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added on the Manila business day'),
+            $this->stat('New Today', (clone $staff)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added today'),
             $this->stat('Inactive Staff', (clone $staff)->where('is_active', false)->count(), 'Accounts currently disabled'),
         ];
     }
@@ -125,7 +125,7 @@ final class BuildTenantPageSummary
         $sales = Sale::query()->occurredBetween($start, $end);
 
         return [
-            $this->stat('Sales Today', $sales->count(), 'Transactions on the Manila business day'),
+            $this->stat('Sales Today', $sales->count(), 'Transactions today'),
             $this->stat('Revenue Today', $this->money((clone $sales)->sum('total_amount')), 'Based on sale occurrence time'),
             $this->stat('Low Stock', Product::query()->where('is_active', true)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'Products needing attention'),
         ];
@@ -148,7 +148,7 @@ final class BuildTenantPageSummary
         return [
             $this->stat('Sales This Month', $sales->count(), $monthStart->format('F Y').' transactions'),
             $this->stat('Revenue This Month', $this->money((clone $sales)->sum('total_amount')), $monthStart->format('F Y').' revenue'),
-            $this->stat('New Customers', Customer::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), $monthStart->format('F Y').' additions'),
+            $this->stat('New Customer Profiles', Customer::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added in '.$monthStart->format('F Y')),
             $this->stat('Repair Requests', RepairJob::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), $monthStart->format('F Y').' intake'),
         ];
     }

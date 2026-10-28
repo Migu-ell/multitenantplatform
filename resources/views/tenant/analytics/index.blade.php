@@ -4,8 +4,10 @@
         $movementLabels = ['all' => 'All products', 'fast' => 'Fast moving', 'slow' => 'Slow moving', 'dead' => 'Dead stock'];
     @endphp
     <div class="page-shell max-w-7xl forecast-workspace">
-        <x-page-summary-hero page="analytics" eyebrow="Shop Forecast" title="Forecast and stock movement"
-                             description="Explore product demand and recorded sales over the last 30 days." :stats="$pageSummary" />
+        <header class="rounded-2xl bg-slate-950 px-4 py-5 text-white sm:px-5 lg:px-6">
+            <h1 class="text-xl font-semibold sm:text-2xl">Forecast and stock movement</h1>
+            <p class="mt-1 text-sm text-slate-200">Explore product demand and recorded sales over the last 30 days.</p>
+        </header>
 
         <section id="demand-forecasting" class="surface-panel scroll-mt-4 p-4 sm:p-6" aria-labelledby="demand-heading">
             <h2 id="demand-heading" class="section-heading">Demand forecast</h2>

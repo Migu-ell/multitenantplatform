@@ -46,4 +46,9 @@ class ProductPolicy
     {
         return $user->role === 'shop_admin';
     }
+
+    public function export(User $user): bool
+    {
+        return $user->role === 'shop_admin';
+    }
 }

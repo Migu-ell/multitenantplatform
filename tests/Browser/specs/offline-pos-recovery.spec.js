@@ -77,7 +77,7 @@ async function harness(context, { stock = 1, tracksStock = true } = {}) {
             if (server.mode !== 'accept') return route.fulfill({ status: 503, headers: { 'Retry-After': '300' }, json: { message: 'Synthetic sync unavailable' } });
             const replayed = server.accepted.has(payload.client_operation_id);
             server.accepted.add(payload.client_operation_id);
-            return route.fulfill({ status: replayed ? 200 : 201, json: { data: { client_operation_id: payload.client_operation_id, sale_id: 880001 + server.accepted.size, replayed } } });
+            return route.fulfill({ status: replayed ? 200 : 201, json: { data: { client_operation_id: payload.client_operation_id, sale_id: 880001 + server.accepted.size, order_reference: `ORD-20261021-${String(server.accepted.size).padStart(6, '0')}`, replayed } } });
         }
         if (!['GET', 'HEAD'].includes(request.method())) {
             server.unexpectedWrites.push({ pathname, method: request.method() });
@@ -102,6 +102,10 @@ async function cart(page) {
 
 async function submit(page) {
     await page.getByRole('button', { name: /^(Save offline sale|Complete sale)$/ }).click();
+    const confirmation = page.locator('#decision-confirmation[open]');
+    if (await confirmation.isVisible()) {
+        await confirmation.locator('[data-decision="yes"]').click();
+    }
     await expect.poll(async () => page.locator(root).evaluate((element) => !window.Alpine.$data(element).submitting)).toBe(true);
 }
 
