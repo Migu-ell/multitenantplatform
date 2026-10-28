@@ -31,18 +31,23 @@
         <div class="workspace-panel overflow-visible p-5">
             <form method="POST" action="{{ route('app.quotations.store') }}" class="space-y-6" @submit="validateSelection($event)">
                 @csrf
-                <label class="block">Customer
-                    <select name="customer_id" class="mt-1 block w-full rounded-lg border-gray-300">
-                        <option value="">Walk-in</option>
-                        @foreach ($customers as $customer)
-                            <option value="{{ $customer->id }}" @selected(old('customer_id') == $customer->id)>{{ $customer->name }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                <label class="block">Customer name
-                    <input type="text" name="customer_name" maxlength="255" value="{{ old('customer_name') }}" placeholder="Enter purchaser name" class="mt-1 block w-full rounded-lg border-gray-300">
-                    <span class="text-sm text-gray-600">Optional. This name appears on the quotation and sale.</span>
-                </label>
+                <div class="space-y-4" @if($customers->isNotEmpty()) x-data="{ customerId: @js((string) old('customer_id', '')) }" @endif>
+                    <label class="block">Customer name
+                        <input type="text" name="customer_name" maxlength="255" value="{{ old('customer_name') }}" placeholder="Enter customer name" class="mt-1 block w-full rounded-lg border-gray-300" @if($customers->isNotEmpty()) :required="!customerId" @else required @endif>
+                        <span class="text-sm text-gray-600">@if($customers->isNotEmpty()) Required for walk-ins. If blank for a saved customer, their saved name appears on the quotation and sale. @else Required. This name appears on the quotation and sale. @endif</span>
+                    </label>
+                    @if($customers->isNotEmpty())
+                        <label class="block">Saved customer (optional)
+                            <select name="customer_id" x-model="customerId" class="mt-1 block w-full rounded-lg border-gray-300">
+                                <option value="">No saved customer</option>
+                                @foreach ($customers as $customer)
+                                    <option value="{{ $customer->id }}" @selected(old('customer_id') == $customer->id)>{{ $customer->name }}</option>
+                                @endforeach
+                            </select>
+                            <span class="text-sm text-gray-600">Choose a saved customer to link this quotation to their record.</span>
+                        </label>
+                    @endif
+                </div>
 
                 <div class="space-y-3" aria-label="Quotation items">
                     <template x-for="(line, index) in lines" :key="line.key">
@@ -127,11 +132,11 @@
                     </fieldset>
                     <fieldset class="min-w-0 space-y-3">
                         <legend class="font-semibold text-slate-900">Labor charge <span class="font-normal text-slate-600">(optional)</span></legend>
-                        <p class="text-sm text-slate-600">Adds a service charge to the total. Leave blank when labor is already listed as an item.</p>
+                        <p class="text-sm text-slate-600">Charge for work such as installation or repair. Leave blank if no labor is charged or labor is already listed as an item.</p>
                         <label class="block text-sm font-medium">Labor amount (₱)
                             <input type="number" step="0.01" min="0" name="labor" value="{{ old('labor') }}" placeholder="0" class="mt-1 block min-h-11 w-full rounded-lg border-gray-300">
                         </label>
-                        <p class="text-sm text-slate-600">Blank discount and labor amounts are saved as ₱0.00.</p>
+                        <p class="text-sm text-slate-600">Saving a quotation does not record payment.</p>
                     </fieldset>
                 </div>
                 <label class="block sm:max-w-sm">Valid until (optional)<input type="date" name="valid_until" value="{{ old('valid_until') }}" class="mt-1 block min-h-11 w-full rounded-lg border-gray-300"></label>

@@ -146,16 +146,22 @@
                         role="status"
                         class="alert alert-success mb-4"
                     >
-                        <p class="font-semibold">Cash sale saved on this device</p>
+                        <p class="font-semibold" x-text="confirmedReceiptUrl ? 'Cash sale confirmed' : 'Cash sale saved on this device'"></p>
                         <div x-show="lastCashReceipt" class="mt-3 border-b border-emerald-300 pb-3">
                             <p class="text-sm font-semibold">Change</p>
                             <p class="mt-1 text-3xl font-bold tabular-nums" x-text="lastCashReceipt?.change"></p>
                             <p class="mt-1 text-sm" x-text="`Cash received ${lastCashReceipt?.paid} · Total ${lastCashReceipt?.total}`"></p>
                         </div>
-                        <p class="mt-1">
-                            Keep this provisional reference until sync completes:
-                            <span class="font-semibold tabular-data" x-text="queuedReference"></span>
+                        <p x-show="! confirmedReceiptUrl" class="mt-1">
+                            Offline reference:
+                            <span class="font-semibold tabular-data" x-text="shortReference({ client_operation_id: queuedReference })"></span>.
+                            Keep this browser’s data until the sale syncs.
                         </p>
+                        <div x-show="confirmedReceiptUrl" x-cloak class="mt-2">
+                            <p>Receipt <span class="font-semibold tabular-data" x-text="confirmedReceiptReference"></span> is ready.</p>
+                            <a x-show="online" x-cloak :href="confirmedReceiptUrl" target="_blank" rel="noopener" class="mt-2 inline-flex min-h-11 items-center font-semibold text-green-800 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800">View receipt / Print</a>
+                            <p x-show="! online" class="mt-1">Reconnect to view the final receipt.</p>
+                        </div>
                     </div>
 
                     <div
@@ -319,167 +325,166 @@
                             </article>
                         </template>
                     </div>
-                </div>
+                    <div class="space-y-3 border-t border-slate-200 bg-slate-50 p-4">
+                        <dl class="space-y-2 text-sm">
+                            <div class="flex items-center justify-between gap-4">
+                                <dt class="text-slate-500">Subtotal</dt>
+                                <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(subtotalCents)"></dd>
+                            </div>
+                            <div x-show="discountCents > 0" x-cloak class="flex items-center justify-between gap-4">
+                                <dt class="text-slate-500">Discount applied</dt>
+                                <dd class="font-semibold tabular-data text-slate-950" x-text="`−${formatMoney(discountCents)}`"></dd>
+                            </div>
+                            <div class="flex items-center justify-between gap-4 border-t border-slate-300 pt-2">
+                                <dt class="font-bold text-slate-950">Total</dt>
+                                <dd class="text-lg font-bold tabular-data text-green-700" x-text="formatMoney(totalCents)"></dd>
+                            </div>
+                        </dl>
 
-                <div class="space-y-3 border-t border-slate-200 bg-slate-50 p-4">
-                    <dl class="space-y-2 text-sm">
-                        <div class="flex items-center justify-between gap-4">
-                            <dt class="text-slate-500">Subtotal</dt>
-                            <dd class="font-semibold tabular-data text-slate-950" x-text="formatMoney(subtotalCents)"></dd>
+                        <div class="mt-4">
+                            <label for="customer-name" class="form-label">Customer name (optional)</label>
+                            <input id="customer-name" name="customer_name" x-model="customerName" maxlength="255" type="text" class="form-control w-full" placeholder="Walk-in">
                         </div>
-                        <div x-show="discountCents > 0" x-cloak class="flex items-center justify-between gap-4">
-                            <dt class="text-slate-500">Discount applied</dt>
-                            <dd class="font-semibold tabular-data text-slate-950" x-text="`−${formatMoney(discountCents)}`"></dd>
-                        </div>
-                        <div class="flex items-center justify-between gap-4 border-t border-slate-300 pt-2">
-                            <dt class="font-bold text-slate-950">Total</dt>
-                            <dd class="text-lg font-bold tabular-data text-green-700" x-text="formatMoney(totalCents)"></dd>
-                        </div>
-                    </dl>
-
-                    <div class="mt-4">
-                        <label for="customer-name" class="form-label">Customer name (optional)</label>
-                        <input id="customer-name" name="customer_name" x-model="customerName" maxlength="255" type="text" class="form-control w-full" placeholder="Walk-in">
-                    </div>
-                    <div class="mt-4">
-                        <div class="flex items-center justify-between gap-3">
-                            <label for="discount" class="form-label mb-0">Discount</label>
-                            <select x-model="discountType" name="discount_type" aria-label="Discount type" class="form-control w-40 py-2" @change="clearClientError()">
-                                <option value="amount">Fixed amount (₱)</option>
-                                <option value="percent">Percentage (%)</option>
-                            </select>
-                        </div>
-                        <input
-                            id="discount"
-                            x-ref="discount"
-                            x-model="discount"
-                            name="discount"
-                            type="number"
-                            inputmode="decimal"
-                            min="0"
-                            step="0.01"
-                            :max="discountType === 'percent' ? 100 : 99999999.99"
-                            class="form-control mt-2 w-full tabular-data"
-                            placeholder="0.00"
-                            :aria-invalid="(discountInvalid || {{ $errors->has('discount') ? 'true' : 'false' }}).toString()"
-                            aria-describedby="discount-guidance discount-error"
-                            @input="clearClientError()"
-                        >
-                        <p id="discount-guidance" class="form-help" x-text="discountType === 'percent' ? 'Enter 0–100% of the item subtotal.' : 'Enter a peso amount up to the subtotal, or leave blank.'">
-                        </p>
-                        <p
-                            x-show="discount !== '' && discountInvalid"
-                            x-cloak
-                            id="discount-error"
-                            class="form-error"
-                            x-text="discountErrorMessage"
-                        >
-                            Enter a valid discount that does not exceed the subtotal.
-                        </p>
-                        @error('discount')
-                            <p class="form-error">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <fieldset class="mt-4">
-                        <legend class="form-label">Payment method</legend>
-                        <div class="mt-2 grid grid-cols-3 gap-2">
-                            @foreach (['cash' => 'Cash'] as $value => $label)
-                                <div>
-                                    <input
-                                        id="payment-{{ $value }}"
-                                        x-model="paymentMethod"
-                                        name="payment_method"
-                                        type="radio"
-                                        value="{{ $value }}"
-                                        :disabled="! online && {{ $value !== 'cash' ? 'true' : 'false' }}"
-                                        class="peer sr-only"
-                                        @change="clearClientError()"
-                                    >
-                                    <label
-                                        for="payment-{{ $value }}"
-                                        class="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 peer-checked:border-green-600 peer-checked:bg-green-50 peer-checked:text-green-800 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-green-600"
-                                    >
-                                        {{ $label }}
-                                    </label>
-                                </div>
-                            @endforeach
-                        </div>
-                        <p class="form-help">
-                            Only cash payments are supported.
-                        </p>
-                        @error('payment_method')
-                            <p class="form-error">{{ $message }}</p>
-                        @enderror
-                    </fieldset>
-
-                    <div class="mt-4">
-                        <div x-show="paymentMethod === 'cash'">
-                            <label for="amount-paid" class="form-label">Amount paid</label>
+                        <div class="mt-4">
+                            <div class="flex items-center justify-between gap-3">
+                                <label for="discount" class="form-label mb-0">Discount</label>
+                                <select x-model="discountType" name="discount_type" aria-label="Discount type" class="form-control w-40 py-2" @change="clearClientError()">
+                                    <option value="amount">Fixed amount (₱)</option>
+                                    <option value="percent">Percentage (%)</option>
+                                </select>
+                            </div>
                             <input
-                                id="amount-paid"
-                                x-ref="amountPaid"
-                                x-model="amountPaid"
-                                :name="paymentMethod === 'cash' ? 'amount_paid' : null"
-                                :disabled="paymentMethod !== 'cash'"
-                                :required="paymentMethod === 'cash'"
+                                id="discount"
+                                x-ref="discount"
+                                x-model="discount"
+                                name="discount"
                                 type="number"
                                 inputmode="decimal"
                                 min="0"
-                                max="99999999.99"
                                 step="0.01"
+                                :max="discountType === 'percent' ? 100 : 99999999.99"
                                 class="form-control mt-2 w-full tabular-data"
                                 placeholder="0.00"
-                                :aria-invalid="({{ $errors->has('amount_paid') ? 'true' : 'false' }} || (amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents))).toString()"
-                                aria-describedby="amount-paid-guidance amount-paid-error"
+                                :aria-invalid="(discountInvalid || {{ $errors->has('discount') ? 'true' : 'false' }}).toString()"
+                                aria-describedby="discount-guidance discount-error"
                                 @input="clearClientError()"
                             >
-                            <p id="amount-paid-guidance" class="form-help">
-                                Cash payment must cover the total.
+                            <p id="discount-guidance" class="form-help" x-text="discountType === 'percent' ? 'Enter 0–100% of the item subtotal.' : 'Enter a peso amount up to the subtotal, or leave blank.'">
                             </p>
                             <p
-                                x-show="amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents)"
+                                x-show="discount !== '' && discountInvalid"
                                 x-cloak
-                                id="amount-paid-error"
+                                id="discount-error"
                                 class="form-error"
+                                x-text="discountErrorMessage"
                             >
-                                Enter a valid amount that covers the total.
+                                Enter a valid discount that does not exceed the subtotal.
                             </p>
-                            <div
-                                x-show="parsedAmountPaidCents !== null && parsedAmountPaidCents >= totalCents"
-                                class="mt-3 rounded-control bg-success-soft px-4 py-4 text-success"
-                                aria-live="polite"
-                            >
-                                <p class="text-sm font-semibold">Change</p>
-                                <p class="mt-1 text-3xl font-bold tabular-data" x-text="formatMoney(changeCents)"></p>
-                            </div>
+                            @error('discount')
+                                <p class="form-error">{{ $message }}</p>
+                            @enderror
                         </div>
 
-                        @error('amount_paid')
-                            <p class="form-error">{{ $message }}</p>
+                        <fieldset class="mt-4">
+                            <legend class="form-label">Payment method</legend>
+                            <div class="mt-2 grid grid-cols-3 gap-2">
+                                @foreach (['cash' => 'Cash'] as $value => $label)
+                                    <div>
+                                        <input
+                                            id="payment-{{ $value }}"
+                                            x-model="paymentMethod"
+                                            name="payment_method"
+                                            type="radio"
+                                            value="{{ $value }}"
+                                            :disabled="! online && {{ $value !== 'cash' ? 'true' : 'false' }}"
+                                            class="peer sr-only"
+                                            @change="clearClientError()"
+                                        >
+                                        <label
+                                            for="payment-{{ $value }}"
+                                            class="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 peer-checked:border-green-600 peer-checked:bg-green-50 peer-checked:text-green-800 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-green-600"
+                                        >
+                                            {{ $label }}
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
+                            <p class="form-help">
+                                Only cash payments are supported.
+                            </p>
+                            @error('payment_method')
+                                <p class="form-error">{{ $message }}</p>
+                            @enderror
+                        </fieldset>
+
+                        <div class="mt-4">
+                            <div x-show="paymentMethod === 'cash'">
+                                <label for="amount-paid" class="form-label">Amount paid</label>
+                                <input
+                                    id="amount-paid"
+                                    x-ref="amountPaid"
+                                    x-model="amountPaid"
+                                    :name="paymentMethod === 'cash' ? 'amount_paid' : null"
+                                    :disabled="paymentMethod !== 'cash'"
+                                    :required="paymentMethod === 'cash'"
+                                    type="number"
+                                    inputmode="decimal"
+                                    min="0"
+                                    max="99999999.99"
+                                    step="0.01"
+                                    class="form-control mt-2 w-full tabular-data"
+                                    placeholder="0.00"
+                                    :aria-invalid="({{ $errors->has('amount_paid') ? 'true' : 'false' }} || (amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents))).toString()"
+                                    aria-describedby="amount-paid-guidance amount-paid-error"
+                                    @input="clearClientError()"
+                                >
+                                <p id="amount-paid-guidance" class="form-help">
+                                    Cash payment must cover the total.
+                                </p>
+                                <p
+                                    x-show="amountPaid !== '' && (parsedAmountPaidCents === null || parsedAmountPaidCents < totalCents)"
+                                    x-cloak
+                                    id="amount-paid-error"
+                                    class="form-error"
+                                >
+                                    Enter a valid amount that covers the total.
+                                </p>
+                                <div
+                                    x-show="parsedAmountPaidCents !== null && parsedAmountPaidCents >= totalCents"
+                                    class="mt-3 rounded-control bg-success-soft px-4 py-4 text-success"
+                                    aria-live="polite"
+                                >
+                                    <p class="text-sm font-semibold">Change</p>
+                                    <p class="mt-1 text-3xl font-bold tabular-data" x-text="formatMoney(changeCents)"></p>
+                                </div>
+                            </div>
+
+                            @error('amount_paid')
+                                <p class="form-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        @error('cart_items')
+                            <p class="form-error mt-4">{{ $message }}</p>
                         @enderror
-                    </div>
 
-                    @error('cart_items')
-                        <p class="form-error mt-4">{{ $message }}</p>
-                    @enderror
-
-                    <div class="mt-4 grid grid-cols-2 gap-3">
-                        <button
-                            type="button"
-                            class="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-                            :disabled="cart.length === 0 || submitting"
-                            @click="clearCart()"
-                        >
-                            Clear cart
-                        </button>
-                        <button
-                            type="button"
-                            class="min-h-11 flex-1 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
-                            :disabled="cart.length === 0 || submitting"
-                            @click="$refs.checkoutForm.requestSubmit()"
-                            x-text="submitting ? (online ? 'Completing…' : 'Saving…') : (online ? 'Complete sale' : 'Save offline sale')"
-                        ></button>
+                        <div class="mt-4 grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                class="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                :disabled="cart.length === 0 || submitting"
+                                @click="clearCart()"
+                            >
+                                Clear cart
+                            </button>
+                            <button
+                                type="button"
+                                class="min-h-11 flex-1 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                :disabled="cart.length === 0 || submitting"
+                                @click="$refs.checkoutForm.requestSubmit()"
+                                x-text="submitting ? (online ? 'Completing…' : 'Saving…') : (online ? 'Complete sale' : 'Save offline sale')"
+                            ></button>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -538,7 +543,7 @@
                                 <div class="flex flex-wrap items-start justify-between gap-3">
                                     <div>
                                         <h3 class="text-app-label text-ink">
-                                            Sale <span class="tabular-data" x-text="shortReference(operation)"></span>
+                                            Offline sale <span class="tabular-data" x-text="shortReference(operation)"></span>
                                         </h3>
                                         <p class="mt-1 text-app-body-sm text-ink-muted" x-text="formatQueuedAt(operation.created_at_local)"></p>
                                     </div>
@@ -563,7 +568,7 @@
 
                                 <details class="mt-3 rounded-lg border border-divider p-3">
                                     <summary class="cursor-pointer text-app-label text-ink">Saved sale details</summary>
-                                    <p class="mt-3 break-all text-app-body-sm text-ink-muted">Operation <span x-text="operation.client_operation_id"></span></p>
+                                    <p class="mt-3 break-all text-app-body-sm text-ink-muted">Full offline reference <span x-text="operation.client_operation_id"></span></p>
                                     <p class="mt-1 text-app-body-sm text-ink-muted">Checkout time <span x-text="operation.created_at_local"></span></p>
                                     <p class="mt-1 text-app-body-sm text-ink-muted">Server receipt <span x-text="savedReceiptId(operation)"></span></p>
                                     <ul class="mt-3 space-y-3 text-app-body-sm">
@@ -604,6 +609,14 @@
                                 </p>
 
                                 <div class="mt-4 flex flex-wrap justify-end gap-2">
+                                    <a
+                                        x-show="online && receiptUrlForOperation(operation)"
+                                        x-cloak
+                                        :href="receiptUrlForOperation(operation)"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="btn-secondary px-3"
+                                    >View receipt / Print</a>
                                     <button
                                         x-show="online && canRetryOperation(operation)"
                                         x-cloak
@@ -633,6 +646,7 @@
                             class="btn-secondary"
                             :disabled="!storageReady || exporting"
                             @click="exportQueuedSales()"
+                            aria-describedby="offline-export-help"
                             x-text="exporting ? 'Exporting…' : 'Export all saved sales'"
                         ></button>
                         <button
@@ -645,6 +659,7 @@
                             x-text="syncing ? 'Syncing…' : 'Sync pending sales'"
                         ></button>
                     </div>
+                    <p id="offline-export-help" class="basis-full text-app-body-sm text-ink-muted">Export is an optional JSON backup. Sales sync from this browser, not the downloaded file.</p>
                 </footer>
             </section>
         </div>

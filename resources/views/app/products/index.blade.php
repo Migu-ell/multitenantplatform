@@ -5,6 +5,9 @@
                         description="Review products, prices, and stock counts."
                         :stats="$pageSummary">
             <x-slot:actions>
+                <x-button href="{{ route('app.products.export', request()->only('q', 'sort', 'direction')) }}" variant="secondary">
+                    <x-lucide name="download" class="h-4 w-4" aria-hidden="true" /> Export CSV
+                </x-button>
                 <x-button href="{{ route('app.products.import.form') }}" variant="secondary">
                     <i class="fas fa-file-import"></i> Import products
                 </x-button>
@@ -13,6 +16,7 @@
                 </x-button>
             </x-slot:actions>
         </x-page-summary-hero>
+        <p class="mt-2 text-sm text-slate-600">CSV includes all matching products across every page, including archived products. Service quantities are left blank. Stock snapshot for review.</p>
         </div>
 
         <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Products inventory">

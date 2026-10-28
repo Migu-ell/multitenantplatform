@@ -20,7 +20,6 @@ class SettingsController extends Controller
             'selectedTheme' => is_string($selected) && array_key_exists($selected, $presets)
                 ? $selected
                 : config('tenant_appearance.default'),
-            'quotationPlatformCredit' => (bool) tenant('quotation_platform_credit'),
         ]);
     }
 
@@ -28,11 +27,9 @@ class SettingsController extends Controller
     {
         $validated = $request->validate([
             'theme' => ['required', 'string', Rule::in(array_keys(config('tenant_appearance.presets')))],
-            'quotation_platform_credit' => ['sometimes', 'boolean'],
         ]);
 
         tenant()->setAttribute('ui_theme', $validated['theme']);
-        tenant()->setAttribute('quotation_platform_credit', $request->boolean('quotation_platform_credit'));
         tenant()->save();
 
         return redirect()->route('app.settings.index')->with('success', 'Shop settings updated.');

@@ -8,6 +8,9 @@
                         :description="$isCashier ? 'Review your sales and record a new one.' : 'Review sales recorded across the shop.'"
                         :stats="$pageSummary">
             <x-slot:actions>
+                @unless ($isCashier)
+                    <x-button href="{{ route('app.sales.reports.index') }}" variant="secondary">Sales reports</x-button>
+                @endunless
                 <x-button href="{{ route('app.sales.create') }}" variant="primary">
                     <i class="fas fa-shopping-cart"></i> New sale
                 </x-button>
@@ -43,6 +46,7 @@
                             <th>Total Amount</th>
                             <th>Payment Method</th>
                             <th>Sold</th>
+                            <th>Receipt</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -54,6 +58,7 @@
                                 <td class="font-semibold text-slate-900">₱{{ number_format($sale->total_amount, 2) }}</td>
                                 <td class="text-slate-600">{{ ucfirst($sale->payment_method) }}</td>
                                 <td class="text-slate-600">{{ $sale->saleTime()?->setTimezone(\App\Actions\Dashboard\BuildShopAdminDashboardSnapshot::TIME_ZONE)->format('M d, Y H:i') }}</td>
+                                <td><a href="{{ route('app.sales.receipt', $sale) }}" class="inline-flex min-h-11 items-center font-semibold text-teal-700 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">View receipt</a></td>
                             </tr>
                         @endforeach
                     </tbody>

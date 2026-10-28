@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildShopAdminDashboardSnapshot;
-use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
 use App\Jobs\PrepareForecastBatch;
 use App\Models\Product;
@@ -18,7 +17,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AnalyticsController extends Controller
 {
-    public function index(Request $request, BuildTenantPageSummary $buildPageSummary)
+    public function index(Request $request)
     {
         $request->validate([
             'product_q' => ['nullable', 'string', 'max:100'],
@@ -37,11 +36,9 @@ class AnalyticsController extends Controller
         $movementPerPage = in_array($requestedPerPage, ['10', '15', '25', '50'], true) ? (int) $requestedPerPage : 15;
         [$stockMovement, $stockCounts] = $this->stockMovement($movementClass, $movementSearch, $movementPerPage);
 
-        $pageSummary = $buildPageSummary->forPage('analytics');
-
         return view('tenant.analytics.index', compact(
             'forecastableProducts', 'hardwareForecastableProducts', 'forecastEnabled', 'tenantId',
-            'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage', 'pageSummary',
+            'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage',
         ));
     }
 

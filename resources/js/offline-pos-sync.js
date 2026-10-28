@@ -216,6 +216,7 @@ async function syncOfflineSalesUnlocked({
             status: 'awaiting-catalog',
             synced: 1,
             clientOperationId: operation.client_operation_id,
+            serverReceipt: result,
         };
     }
 

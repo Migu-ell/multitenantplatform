@@ -3,7 +3,7 @@
         <header class="flex flex-wrap items-start justify-between gap-4">
             <div>
                 <h1 class="text-2xl font-semibold text-slate-950">Shop settings</h1>
-                <p class="mt-2 text-sm text-slate-600">Manage your shop workspace and printed quotations.</p>
+                <p class="mt-2 text-sm text-slate-600">Manage your shop workspace.</p>
             </div>
             <a href="{{ route('app.dashboard') }}" class="btn-secondary">
                 <i class="fas fa-arrow-left text-xs" aria-hidden="true"></i>
@@ -70,14 +70,6 @@
                     @endforeach
                 </div>
             </fieldset>
-
-            <div class="rounded-xl border border-slate-200 bg-white p-5">
-                <h2 class="text-base font-semibold text-slate-950">Printed quotations</h2>
-                <label for="quotation_platform_credit" class="mt-4 flex cursor-pointer items-start gap-3 text-sm text-slate-700">
-                    <input id="quotation_platform_credit" name="quotation_platform_credit" type="checkbox" value="1" @checked(old('quotation_platform_credit', $quotationPlatformCredit)) class="mt-1 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600">
-                    <span>Show “Prepared with MTP” at the bottom of printed quotations.<span class="mt-1 block text-xs text-slate-500">Optional. Your shop name remains the main heading.</span></span>
-                </label>
-            </div>
 
             @error('theme')
                 <p class="text-sm font-medium text-red-700" role="alert">{{ $message }}</p>

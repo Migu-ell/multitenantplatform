@@ -105,6 +105,9 @@ input[type="number"] {
     }
 
     [x-cloak] { display: none !important; }
+    @media (min-width: 1024px) {
+        .app-sidebar-surface[x-cloak] { display: block !important; }
+    }
     dialog::backdrop { background-color: var(--magjp-scrim); }
     .decision-confirmation {
         width: min(32rem, calc(100vw - 2rem));

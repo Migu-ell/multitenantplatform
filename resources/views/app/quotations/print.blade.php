@@ -31,9 +31,6 @@
             <p class="text-lg font-semibold uppercase tracking-wide text-slate-700">Quotation</p>
         </header>
         @include('app.quotations._snapshot')
-        @if((bool) $shop->getAttribute('quotation_platform_credit'))
-            <footer class="mt-8 border-t border-slate-200 pt-3 text-center text-xs text-slate-500">Prepared with MTP · Multi Tenant Platform</footer>
-        @endif
     </main>
 </body>
 </html>

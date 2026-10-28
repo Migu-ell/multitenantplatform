@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Quotation;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Str;
@@ -10,6 +11,8 @@ test('shop appearance is saved per tenant and applies to staff', function (): vo
     $baseUrl = 'http://'.$tenant->domains->first()->domain;
 
     initializeTestTenant($tenant);
+    $tenant->setAttribute('quotation_platform_credit', false);
+    $tenant->save();
     $cashier = User::create([
         'name' => 'Cashier',
         'email' => 'cashier@'.$tenant->domains->first()->domain,
@@ -23,8 +26,9 @@ test('shop appearance is saved per tenant and applies to staff', function (): vo
         ->get($baseUrl.'/settings')
         ->assertOk()
         ->assertViewHas('selectedTheme', 'classic')
-        ->assertViewHas('quotationPlatformCredit', false)
         ->assertSee('name="theme" value="classic"', false)
+        ->assertDontSee('Prepared with MTP')
+        ->assertDontSee('quotation_platform_credit')
         ->assertSee('data-tenant-theme="classic"', false);
 
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
@@ -32,7 +36,25 @@ test('shop appearance is saved per tenant and applies to staff', function (): vo
         ->assertRedirect($baseUrl.'/settings');
 
     expect(Tenant::query()->findOrFail($tenant->id)->ui_theme)->toBe('evergreen');
-    expect(Tenant::query()->findOrFail($tenant->id)->quotation_platform_credit)->toBeTrue();
+    expect(Tenant::query()->findOrFail($tenant->id)->quotation_platform_credit)->toBeFalse();
+
+    $tenant = $tenant->fresh();
+    $tenant->setAttribute('quotation_platform_credit', true);
+    $tenant->save();
+    initializeTestTenant($tenant);
+    $quotation = Quotation::query()->create([
+        'created_by' => $admin->id,
+        'quote_no' => 'APPEARANCE-'.$suffix,
+        'customer_name' => 'Synthetic customer',
+        'total_amount' => '10.00',
+        'status' => 'draft',
+    ]);
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get($baseUrl.'/quotations/'.$quotation->id.'/print')
+        ->assertOk()
+        ->assertDontSee('Prepared with MTP');
 
     $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->get($baseUrl.'/dashboard')
@@ -69,5 +91,6 @@ test('a second tenant keeps the default appearance', function (): void {
     $this->actingAs($secondAdmin, 'web')->withSession(['tenant_context_id' => $second->id])
         ->get('http://'.$second->domains->first()->domain.'/settings')
         ->assertOk()
-        ->assertViewHas('quotationPlatformCredit', false);
+        ->assertDontSee('Prepared with MTP')
+        ->assertDontSee('quotation_platform_credit');
 });
