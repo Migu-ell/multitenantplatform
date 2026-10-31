@@ -59,8 +59,12 @@
                         <p class="text-sm font-semibold text-slate-900">{{ $user->name }}</p>
                         <p class="mt-1 text-xs font-medium text-slate-500">Logged in as {{ $roleLabel }}</p>
                     </div>
-                    <x-dropdown-link href="#" class="text-slate-700">Profile</x-dropdown-link>
-                    <x-dropdown-link href="#" class="text-slate-700">Settings</x-dropdown-link>
+                    @unless ($isAdmin)
+                        <x-dropdown-link href="{{ route('profile.edit') }}" class="text-slate-700">My profile</x-dropdown-link>
+                    @endunless
+                    @if ($isAdmin || $user->role === 'shop_admin')
+                        <x-dropdown-link href="{{ route($isAdmin ? 'admin.settings.index' : 'app.settings.index') }}" class="text-slate-700">Settings</x-dropdown-link>
+                    @endif
                     <form method="POST" action="{{ route('logout') }}" @unless ($isAdmin) data-offline-logout @endunless>
                         @csrf
                         <button type="submit" class="min-h-11 w-full px-4 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50">Logout</button>

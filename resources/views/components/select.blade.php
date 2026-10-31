@@ -7,21 +7,29 @@
     'required' => false,
 ])
 
-<div class="mb-4">
+@php
+    $fieldId = $attributes->get('id', $name);
+    $message = $errors->first($name);
+    $errorId = $fieldId.'-error';
+    $describedBy = trim(($attributes->get('aria-describedby') ?? '').($message ? ' '.$errorId : ''));
+@endphp
+<div class="field-group mb-4">
     @if ($label)
-        <label for="{{ $name }}" class="block text-sm font-medium text-gray-700 mb-1">
+        <label for="{{ $fieldId }}" class="form-label">
             {{ $label }}
             @if ($required)
-                <span class="text-red-500">*</span>
+                <span aria-hidden="true" class="font-normal text-slate-600">(required)</span>
             @endif
         </label>
     @endif
 
     <select
-        id="{{ $name }}"
+        id="{{ $fieldId }}"
         name="{{ $name }}"
         @if($required) required @endif
-        {{ $attributes->merge(['class' => 'w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500']) }}
+        @if ($message) aria-invalid="true" @endif
+        @if ($describedBy) aria-describedby="{{ $describedBy }}" @endif
+        {{ $attributes->except(['id', 'aria-describedby', ...($message ? ['aria-invalid'] : [])])->class(['form-control w-full']) }}
     >
         <option value="">{{ $placeholder }}</option>
         @foreach($options as $key => $label)
@@ -32,6 +40,6 @@
     </select>
 
     @if ($errors->has($name))
-        <p class="text-red-500 text-sm mt-1">{{ $errors->first($name) }}</p>
+        <p id="{{ $errorId }}" class="form-error">{{ $message }}</p>
     @endif
 </div>

@@ -12,20 +12,20 @@
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
                     <div>
                         <h2 class="workspace-panel-title">Daily Sales</h2>
-                        <p class="workspace-panel-description">Your daily sales for {{ $selectedMonthLabel }}.</p>
+                        <p class="workspace-mobile-redundant workspace-panel-description">Your daily sales for {{ $selectedMonthLabel }}.</p>
                     </div>
                     <span class="rounded-lg bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-700">{{ $selectedMonthLabel }}</span>
                 </div>
                 <div class="mt-6 h-80">
-                    <canvas id="cashierSalesChart"></canvas>
+                    <canvas id="cashierSalesChart" role="img" aria-label="Your daily sales revenue in Philippine pesos for {{ $selectedMonthLabel }}"></canvas>
                 </div>
             </div>
 
             <div class="space-y-4">
                 <div class="metric-card h-auto">
-                    <p class="metric-card-label">Total Sales</p>
+                    <p class="metric-card-label">Lifetime revenue</p>
                     <p class="metric-card-value">&#8369;{{ number_format($cashierTotalSales ?? 0, 2) }}</p>
-                    <p class="mt-2 text-sm text-slate-600">All sales you have recorded.</p>
+                    <p class="workspace-mobile-redundant mt-2 text-sm text-slate-600">All sales you have recorded.</p>
                 </div>
 
                 <div class="rounded-2xl app-hero-surface p-6 text-white shadow-sm ring-1 ring-white/10">
@@ -48,7 +48,7 @@
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
                 <div>
                     <h2 class="workspace-panel-title">Recent Transactions</h2>
-                    <p class="workspace-panel-description">Your latest recorded sales.</p>
+                    <p class="workspace-mobile-redundant workspace-panel-description">Your latest recorded sales.</p>
                 </div>
                 <a href="{{ route('app.sales.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">View all</a>
             </div>
@@ -71,8 +71,8 @@
                                 <td class="px-4 py-4 font-mono text-xs text-slate-900">{{ $sale->id }}</td>
                                 <td class="px-4 py-4">{{ $sale->customer?->name ?? 'Walk-in' }}</td>
                                 <td class="px-4 py-4 font-semibold text-slate-900">&#8369;{{ number_format($sale->total_amount, 2) }}</td>
-                                <td class="px-4 py-4">{{ $sale->items->sum('quantity') }} items</td>
-                                <td class="px-4 py-4">{{ ucfirst($sale->payment_method ?? 'cash') }}</td>
+                                <td class="px-4 py-4">{{ $sale->items->sum('quantity') > 0 ? $sale->items->sum('quantity').' items' : 'Not recorded' }}</td>
+                                <td class="px-4 py-4">{{ $sale->payment_method ? ucfirst($sale->payment_method) : 'Not recorded' }}</td>
                                 <td class="px-4 py-4">{{ $sale->saleTime()?->setTimezone(\App\Actions\Dashboard\BuildShopAdminDashboardSnapshot::TIME_ZONE)->format('M d, Y') }}</td>
                             </tr>
                         @empty

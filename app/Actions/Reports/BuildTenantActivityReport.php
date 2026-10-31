@@ -18,8 +18,7 @@ final class BuildTenantActivityReport
         'account' => 'Tenant account',
         'provisioning' => 'Provisioning',
         'schema' => 'Schema verification',
-        'authentication' => 'Sign-in and security',
-        'navigation' => 'Page visits',
+        'authentication' => 'Security changes',
         'sales' => 'Sales',
         'inventory' => 'Inventory',
         'quotations' => 'Quotations',
@@ -166,6 +165,8 @@ final class BuildTenantActivityReport
     {
         return $this->tenantQuery($filters)
             ->join('tenant_activity_logs as logs', 'logs.tenant_id', '=', 'tenants.id')
+            ->where('logs.category', '!=', 'navigation')
+            ->whereNotIn('logs.route_name', ['tenant.login', 'logout'])
             ->addSelect('logs.category as event_type')
             ->selectRaw("'tenant_action' AS event_code")
             ->addSelect(['logs.action', 'logs.occurred_at'])

@@ -119,6 +119,7 @@
         </div>
 
         <section class="surface-panel min-w-0 p-4 sm:p-6" aria-labelledby="claims-heading">
+            <x-active-filters :clear-url="route('app.rma.index', ['q' => $search ?: null]).'#claims-heading'" :fields="['claim_q' => 'Claim search', 'status' => 'Status', 'sort' => 'Sort']" />
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div>
                     <h2 id="claims-heading" class="section-heading scroll-mt-6">Claims to manage</h2>

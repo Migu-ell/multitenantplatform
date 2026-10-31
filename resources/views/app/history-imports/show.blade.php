@@ -30,7 +30,7 @@
             </div>
 
             @if ($isWorking)
-                <div class="import-processing" role="status"><x-lucide name="refresh-cw" class="h-5 w-5" /><div><p class="font-semibold">Importing past records</p><p class="text-app-body-sm">You can leave this page and check the result later.</p></div><a href="{{ route('app.history-imports.show', $batch) }}" class="btn-secondary sm:ml-auto">Refresh status</a></div>
+                <div class="import-processing" role="status"><x-lucide name="refresh-cw" class="h-5 w-5" /><div><p class="font-semibold">Importing past records</p><p class="text-app-body-sm">You can leave this page and check the result later.</p></div><a href="{{ route('app.history-imports.show', $batch) }}" class="btn-secondary h-11 w-11 shrink-0 p-0 sm:ml-auto" aria-label="Refresh import status" title="Refresh import status"><x-lucide name="refresh-cw" class="h-4 w-4" aria-hidden="true" /></a></div>
             @endif
 
             <dl class="import-summary-rail">

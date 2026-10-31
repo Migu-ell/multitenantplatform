@@ -32,20 +32,20 @@
     @endphp
 
     <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4" x-data="provisioningPoller(@js($provisioningPolling))">
-        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
-            <div class="grid gap-5 lg:grid-cols-[1.3fr_auto] lg:items-center">
-                <div>
-                    <p class="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Platform Admin</p>
-                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tenants</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops, check account status, and update tenant details.</p>
+        <section id="tenant-management-header" class="workspace-hero shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="workspace-hero-grid grid gap-5 lg:grid-cols-[1.3fr_auto] lg:items-center">
+                <div class="workspace-hero-copy">
+                    <p class="workspace-mobile-redundant text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Platform Admin</p>
+                    <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{{ request()->boolean('deleted') ? 'Deleted tenants' : 'Tenants' }}</h1>
+                    <p class="workspace-mobile-redundant mt-2 max-w-2xl text-sm leading-6 text-slate-300">Find shops, check account status, and update tenant details.</p>
                 </div>
-                <div class="grid gap-3 lg:min-w-[440px]">
-                    <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
-                        <div class="rounded-xl bg-white/[0.06] px-4 py-3 ring-1 ring-white/10">
+                <div class="workspace-tenant-tools grid gap-3 lg:min-w-[440px]">
+                    <div class="workspace-tenant-primary grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                        <div class="workspace-hero-stat rounded-xl bg-white/[0.06] px-4 py-3 ring-1 ring-white/10">
                             <p class="text-xs font-semibold uppercase leading-4 text-cyan-300">Visible Tenants</p>
                             <div class="mt-1 flex items-end justify-between gap-3">
                                 <p class="text-2xl font-semibold leading-7 tabular-nums">{{ $tenants->total() }}</p>
-                                <p class="pb-1 text-xs font-medium text-slate-300">{{ $activeFilters ? 'Filtered' : 'All tenants' }}</p>
+                                <p class="pb-1 text-xs font-medium text-slate-300">{{ request()->boolean('deleted') ? 'Deleted tenants' : ($activeFilters ? 'Filtered' : 'All tenants') }}</p>
                             </div>
                         </div>
                         <button type="button"
@@ -57,8 +57,11 @@
                         </button>
                     </div>
 
-                    <div class="flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.06] p-2 shadow-sm backdrop-blur">
+                    <div class="workspace-tenant-sortbar flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.06] p-2 shadow-sm backdrop-blur">
                         <form method="GET" action="{{ route('admin.tenants.index') }}" class="min-w-[180px] flex-1 sm:flex-none">
+                            @if (request()->boolean('deleted'))
+                                <input type="hidden" name="deleted" value="1">
+                            @endif
                             @if (request('q'))
                                 <input type="hidden" name="q" value="{{ request('q') }}">
                             @endif
@@ -95,11 +98,26 @@
             </div>
         </section>
 
+        <div class="flex shrink-0 flex-wrap items-center gap-3">
+                <form method="GET" action="{{ route('admin.tenants.index') }}" role="search" class="flex min-w-0 flex-1 basis-64 items-center gap-2">
+                    <input type="hidden" name="sort" value="{{ $sort }}">
+                    @if (request('status'))<input type="hidden" name="status" value="{{ request('status') }}">@endif
+                    @if (request()->boolean('deleted'))<input type="hidden" name="deleted" value="1">@endif
+                    <label for="tenant-search" class="sr-only">Search tenants</label>
+                    <input id="tenant-search" type="search" name="q" maxlength="150" value="{{ request('q') }}" placeholder="Search shop, owner, email or tenant ID" class="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-950 placeholder:text-slate-500 focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300">
+                    <button type="submit" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" aria-label="Search tenants" title="Search tenants"><i class="fas fa-search" aria-hidden="true"></i></button>
+                </form>
+                <a href="{{ route('admin.tenants.index', request()->boolean('deleted') ? [] : ['deleted' => 1]) }}" class="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-teal-700 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">{{ request()->boolean('deleted') ? 'Back to tenants' : 'Deleted tenants' }}</a>
+            </div>
+
+        @error('tenant_delete')<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{{ $message }}</p>@enderror
+
         <div class="workspace-panel flex shrink-0 items-center justify-between gap-3 px-4 py-2 text-xs text-slate-600" x-bind:aria-busy="inFlight.toString()">
             <span x-text="freshnessText()">Provisioning status loaded with this page.</span>
-            <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" class="font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">Refresh status</button>
+            <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" :aria-busy="inFlight.toString()" aria-label="Refresh tenant status" title="Refresh tenant status" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-teal-700 hover:bg-slate-50 hover:text-teal-900 disabled:opacity-50"><x-lucide name="refresh-cw" class="h-4 w-4" aria-hidden="true" /></button>
         </div>
 
+        <x-active-filters :clear-url="route('admin.tenants.index')" />
         <section class="workspace-panel flex min-h-0 flex-1 flex-col overflow-hidden">
             <div class="min-h-0 flex-1 overflow-auto">
                 <table class="table-soft w-full min-w-[980px]">
@@ -132,6 +150,12 @@
                                 </td>
                                 <td class="text-slate-600">{{ $tenant->created_at->format('M d, Y') }}</td>
                                 <td>
+                                    @if ($tenant->trashed())
+                                        <form method="POST" action="{{ route('admin.tenants.restore', $tenant) }}">
+                                            @csrf
+                                            <button type="submit" class="btn-secondary" aria-label="Restore {{ $tenant->shop_name }}">Restore</button>
+                                        </form>
+                                    @else
                                     <button type="button"
                                             x-data
                                             @click="$dispatch('open-modal', 'tenant-actions-{{ $tenant->id }}')"
@@ -235,7 +259,10 @@
                                                     <i class="fas fa-external-link-alt text-xs"></i>
                                                             View tenant details
                                                 </a>
-                                                <div class="flex flex-col-reverse gap-2 sm:flex-row">
+                                                <div class="flex flex-wrap gap-2">
+                                                    @if ($tenant->status === 'inactive')
+                                                        <button type="button" x-data x-show='tenant(@json((string) $tenant->getTenantKey())).status === "inactive"' @click="$dispatch('close-modal', 'tenant-actions-{{ $tenant->id }}'); $dispatch('tenant-delete', @js(['name' => $tenant->shop_name, 'url' => route('admin.tenants.archive', $tenant)]))" class="btn-danger"><i class="fas fa-trash-alt" aria-hidden="true"></i> Delete tenant</button>
+                                                    @endif
                                                     <form action="{{ route('admin.tenants.destroy', $tenant) }}" method="POST" onsubmit="return confirm('Deactivate this tenant? Access will be revoked, but its database will be retained.');">
                                                         @csrf
                                                         @method('DELETE')
@@ -252,6 +279,7 @@
                                             </footer>
                                         </article>
                                     </x-modal>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
@@ -271,7 +299,23 @@
         </section>
     </div>
 
-    <x-modal name="tenant-create" maxWidth="2xl" :show="$errors->any()" focusable>
+    <div x-data="{ tenantDelete: { name: '', url: '' } }" @tenant-delete.window="tenantDelete = $event.detail; $dispatch('open-modal', 'tenant-delete-confirm')">
+        <x-modal name="tenant-delete-confirm" maxWidth="md" labelledby="tenant-delete-title">
+            <form method="POST" :action="tenantDelete.url" class="p-6">
+                @csrf
+                @method('DELETE')
+                <h2 id="tenant-delete-title" class="pr-8 text-xl font-semibold text-slate-950">Delete tenant?</h2>
+                <p class="mt-4 break-words text-sm text-slate-700">Delete <strong x-text="tenantDelete.name"></strong> from the tenant list and revoke access?</p>
+                <p class="mt-2 text-sm leading-6 text-slate-600">Its database and activity history will be retained. You can restore it from Deleted tenants.</p>
+                <div class="mt-6 flex flex-wrap justify-end gap-3">
+                    <button type="button" class="btn-secondary" @click="$dispatch('close-modal', 'tenant-delete-confirm')" data-modal-primary>Cancel</button>
+                    <button type="submit" class="btn-danger">Delete tenant</button>
+                </div>
+            </form>
+        </x-modal>
+    </div>
+
+    <x-modal name="tenant-create" maxWidth="2xl" :show="$errors->any() && ! $errors->has('tenant_delete')" focusable>
         <form method="POST" action="{{ route('admin.tenants.store') }}" class="max-h-[86vh] overflow-y-auto p-6">
             @csrf
 
@@ -354,6 +398,7 @@
     </x-modal>
     <x-modal name="tenant-filter" maxWidth="lg" focusable>
         <form method="GET" action="{{ route('admin.tenants.index') }}" class="p-6">
+            @if (request()->boolean('deleted'))<input type="hidden" name="deleted" value="1">@endif
             <div class="flex items-start justify-between gap-4">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">Tenant Filters</p>

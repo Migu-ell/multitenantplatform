@@ -1,17 +1,17 @@
 <x-layouts.super-admin :fixed-viewport="true">
     <div class="mx-auto flex h-full min-h-0 max-w-5xl flex-col gap-4">
-        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
-            <div class="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
-                <div>
+        <section class="workspace-hero shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="workspace-hero-grid grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
+                <div class="workspace-hero-copy">
                     <a href="{{ route('admin.tenants.show', $tenant->id) }}" class="inline-flex items-center gap-2 text-sm font-semibold text-cyan-200 transition hover:text-white">
                         <i class="fas fa-arrow-left text-xs"></i>
                         Back to Tenant Profile
                     </a>
-                    <p class="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
+                    <p class="workspace-mobile-redundant mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
                     <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Edit {{ $tenant->shop_name }}</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update shop, owner, and account details.</p>
+                    <p class="workspace-mobile-redundant mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update shop, owner, and account details.</p>
                 </div>
-                <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                <div class="workspace-hero-stat rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Current Status</p>
                     <div class="mt-3"><x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge></div>
                 </div>

@@ -59,14 +59,18 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach ($sale->items as $item)
+                @forelse ($sale->items as $item)
                     <tr class="border-b border-slate-200 align-top">
                         <td class="break-words py-3 pr-2">{{ $item->name }}@if ($item->uom)<span class="block text-slate-600">{{ $item->uom }}</span>@endif</td>
                         <td data-label="Quantity" class="py-3 text-right tabular-nums">{{ $item->quantity }}</td>
                         <td data-label="Unit price" class="py-3 text-right tabular-nums">₱{{ number_format((float) $item->unit_price, 2) }}</td>
                         <td data-label="Amount" class="py-3 text-right font-medium tabular-nums">₱{{ number_format((float) $item->line_total, 2) }}</td>
                     </tr>
-                @endforeach
+                @empty
+                    <tr class="border-b border-slate-200">
+                        <td colspan="4" class="py-4 text-slate-600">Item details were not recorded for this transaction.</td>
+                    </tr>
+                @endforelse
             </tbody>
         </table>
 
@@ -76,7 +80,7 @@
             @if ((float) $sale->labor_amount !== 0.0)<div class="flex justify-between gap-5"><dt>Labor charge</dt><dd class="text-right tabular-nums">₱{{ number_format((float) $sale->labor_amount, 2) }}</dd></div>@endif
             @if ((float) $sale->vat_amount !== 0.0)<div class="flex justify-between gap-5"><dt>Historical tax</dt><dd class="text-right tabular-nums">₱{{ number_format((float) $sale->vat_amount, 2) }}</dd></div>@endif
             <div class="flex justify-between gap-5 border-t border-slate-300 pt-3 text-lg font-bold"><dt>Total</dt><dd class="text-right tabular-nums">₱{{ number_format((float) $sale->total_amount, 2) }}</dd></div>
-            <div class="flex justify-between gap-5"><dt>Payment method</dt><dd class="text-right">{{ ucfirst($sale->payment_method) }}</dd></div>
+            <div class="flex justify-between gap-5"><dt>Payment method</dt><dd class="text-right">{{ $sale->payment_method ? ucfirst($sale->payment_method) : 'Not recorded' }}</dd></div>
             <div class="flex justify-between gap-5"><dt>Amount received</dt><dd class="text-right tabular-nums">₱{{ number_format((float) $sale->amount_paid, 2) }}</dd></div>
             <div class="flex justify-between gap-5"><dt>Change</dt><dd class="text-right tabular-nums">₱{{ number_format((float) $sale->change_amount, 2) }}</dd></div>
         </dl>

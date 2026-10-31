@@ -88,7 +88,7 @@ test('exports contain all filtered pages and neutralize spreadsheet formulas', f
     }
     $filters = ['q' => 'report-page-', 'per_page' => 10, 'sort' => 'oldest', 'event_type' => 'account'];
     $this->actingAs($admin, 'central')->get(route('admin.reports.index', $filters))
-        ->assertOk()->assertViewHas('activityLogs', fn ($page) => $page->total() === 21 && $page->count() === 10);
+        ->assertOk()->assertViewHas('tenants', fn ($page) => $page->total() === 21 && $page->count() === 10);
     $response = $this->get(route('admin.reports.export', [...$filters, 'page' => 2]))->assertOk()->assertDownload();
     $rows = reportCsvRows($response->streamedContent());
     expect($rows)->toHaveCount(22);
@@ -107,7 +107,7 @@ test('reports expose latest schema verification with the correct run reference',
         'run_generation' => 3, 'migration_content_digest' => str_repeat('a', 64),
         'schema_fingerprint' => str_repeat('b', 64), 'verified_at' => now(),
     ])->save();
-    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index', ['event_type' => 'schema']))
+    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'schema']))
         ->assertOk()->assertViewHas('activityLogs', fn ($page) => $page->total() === 1
             && $page->first()['attempt_id'] === $attempt->id
             && (int) $page->first()['run_generation'] === 3
@@ -139,7 +139,7 @@ test('tenant web actions can be filtered by staff and exported with their actual
             'fields' => ['total_amount' => ['before' => null, 'after' => '150.00']],
         ]]]),
     ]);
-    $filters = ['q' => 'Alex', 'actor_role' => 'cashier', 'event_type' => 'sales', 'outcome' => 'completed'];
+    $filters = ['tenant_id' => $tenant->id, 'q' => 'Alex', 'actor_role' => 'cashier', 'event_type' => 'sales', 'outcome' => 'completed'];
     $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index', $filters))->assertOk()
         ->assertViewHas('activityLogs', fn ($logs) => $logs->total() === 1)
         ->assertSee('Alex Cashier')->assertSee('Sale #123')->assertSee('150.00');
@@ -171,7 +171,9 @@ test('activity table belongs to the central schema and restricts tenant deletion
         'route_name' => 'app.sales.store', 'outcome' => 'completed',
         'occurred_at' => '2026-10-17 10:00:00',
     ]);
-    expect(fn () => $tenant->delete())->toThrow(QueryException::class);
+    $tenant->delete();
+    expect($tenant->trashed())->toBeTrue();
+    expect(fn () => $tenant->forceDelete())->toThrow(QueryException::class);
 });
 
 test('report scope and summary counters follow tenant and activity filters', function (): void {
@@ -216,13 +218,13 @@ test('queued activity remains visible in All and can be selected by a backend fi
         'details' => json_encode(['record_count' => 0, 'references' => ['Import batch' => '71']]),
         'occurred_at' => '2026-10-17 10:00:00',
     ]);
-    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index', ['event_type' => 'imports']))
+    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'imports']))
         ->assertOk()->assertViewHas('activityLogs', fn ($page) => $page->total() === 1
             && $page->first()['outcome'] === 'queued'
             && $page->first()['activity_references']['Import batch'] === '71');
-    $this->get(route('admin.reports.index', ['event_type' => 'imports', 'outcome' => 'queued']))
+    $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'imports', 'outcome' => 'queued']))
         ->assertOk()->assertViewHas('activityLogs', fn ($page) => $page->total() === 1);
-    $this->get(route('admin.reports.index', ['event_type' => 'imports', 'outcome' => 'completed']))
+    $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'imports', 'outcome' => 'completed']))
         ->assertOk()->assertViewHas('activityLogs', fn ($page) => $page->total() === 0);
 });
 
@@ -237,9 +239,9 @@ test('equal timestamps paginate in a stable order without losing activities', fu
         ]);
     }
     $this->actingAs(reportAdmin(), 'central');
-    $first = $this->get(route('admin.reports.index', ['event_type' => 'settings', 'per_page' => 10]))
+    $first = $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'settings', 'per_page' => 10]))
         ->assertOk()->viewData('activityLogs');
-    $second = $this->get(route('admin.reports.index', ['event_type' => 'settings', 'per_page' => 10, 'page' => 2]))
+    $second = $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'settings', 'per_page' => 10, 'page' => 2]))
         ->assertOk()->viewData('activityLogs');
     expect($first->total())->toBe(12)
         ->and($first->count())->toBe(10)
@@ -261,4 +263,105 @@ test('csv neutralizes formula prefixes after control characters and never export
     expect(count($rows))->toBeGreaterThanOrEqual(2)
         ->and(collect(array_slice($rows, 1))->pluck(2)->unique()->all())->toBe(["'\t=HYPERLINK(\"example.test\")"])
         ->and($csv)->not->toContain('PRIVATE DATABASE PASSWORD');
+});
+
+test('monitoring begins with searchable tenant links rather than a combined activity feed', function (): void {
+    $first = reportTenant('monitoring-first', 'First Monitoring Shop');
+    reportTenant('monitoring-second', 'Second Monitoring Shop');
+    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index'))->assertOk()
+        ->assertViewIs('super-admin.reports.tenants')
+        ->assertViewHas('tenants', fn ($page) => $page->total() === 2)
+        ->assertSee(route('admin.reports.index', ['tenant_id' => $first->id]), false)
+        ->assertSee('View activities for First Monitoring Shop')
+        ->assertDontSee('id="tenant-activity-heading"', false);
+    $this->get(route('admin.reports.index', ['q' => 'Second Monitoring']))->assertOk()
+        ->assertViewHas('tenants', fn ($page) => $page->total() === 1 && $page->first()->shop_name === 'Second Monitoring Shop');
+});
+
+test('major monitoring excludes page views and routine authentication without deleting audit records', function (): void {
+    $first = reportTenant('monitoring-major', 'Major Activity Shop');
+    $other = reportTenant('monitoring-other', 'Other Tenant Shop');
+    DB::connection('central')->table('tenants')->whereIn('id', [$first->id, $other->id])
+        ->update(['created_at' => '2026-10-01 00:00:00', 'updated_at' => '2026-10-01 00:00:00']);
+    foreach ([
+        [$first->id, 'imports', 'Uploaded inventory import', 'app.products.import', 'queued'],
+        [$first->id, 'inventory', 'Adjusted product stock', 'app.products.stock', 'completed'],
+        [$first->id, 'navigation', 'Viewed inventory', 'app.products.index', 'completed'],
+        [$first->id, 'authentication', 'Signed in', 'tenant.login', 'completed'],
+        [$first->id, 'authentication', 'Signed out', 'logout', 'completed'],
+        [$other->id, 'sales', 'Other tenant sale', 'app.sales.store', 'completed'],
+    ] as [$id, $category, $action, $route, $outcome]) {
+        DB::connection('central')->table('tenant_activity_logs')->insert([
+            'tenant_id' => $id, 'actor_id' => 1, 'actor_name' => 'Monitoring Operator', 'actor_role' => 'shop_admin',
+            'category' => $category, 'action' => $action, 'route_name' => $route, 'outcome' => $outcome,
+            'occurred_at' => '2026-10-17 10:00:00',
+        ]);
+    }
+    $filters = ['tenant_id' => $first->id];
+    $this->actingAs(reportAdmin(), 'central')->get(route('admin.reports.index'))->assertOk()
+        ->assertViewHas('tenants', fn ($page) => (int) $page->firstWhere('id', $first->id)->activity_count === 3);
+    $response = $this->get(route('admin.reports.index', $filters))->assertOk()
+        ->assertViewIs('super-admin.reports.index')
+        ->assertViewHas('selectedTenant', fn ($tenant) => $tenant->id === $first->id)
+        ->assertViewHas('activityLogs', fn ($page) => $page->total() === 3)
+        ->assertSee('Uploaded inventory import')->assertSee('Adjusted product stock')
+        ->assertDontSee('Viewed inventory')->assertDontSee('Signed in')->assertDontSee('Signed out')
+        ->assertDontSee('Other tenant sale')->assertDontSee('Other Tenant Shop')
+        ->assertDontSee('Page visits');
+    $document = new DOMDocument;
+    @$document->loadHTML($response->getContent());
+    $xpath = new DOMXPath($document);
+    expect($xpath->query('//input[@type="hidden" and @name="tenant_id" and @value="'.$first->id.'"]')->length)->toBe(1);
+    $rows = reportCsvRows($this->get(route('admin.reports.export', $filters))->assertOk()->streamedContent());
+    expect($rows)->toHaveCount(4)
+        ->and(collect(array_slice($rows, 1))->pluck(1)->unique()->all())->toBe([$first->id]);
+    $this->get(route('admin.reports.index', [...$filters, 'event_type' => 'imports']))
+        ->assertViewHas('activityLogs', fn ($page) => $page->total() === 1 && $page->first()['outcome'] === 'queued');
+    $this->getJson(route('admin.reports.index', [...$filters, 'event_type' => 'navigation']))
+        ->assertUnprocessable()->assertJsonValidationErrors('event_type');
+    expect(DB::connection('central')->table('tenant_activity_logs')->count())->toBe(6);
+});
+
+test('activity pagination retains selected tenant and monitoring rejects nonadmins', function (): void {
+    $tenant = reportTenant('monitoring-pages');
+    $this->get(route('admin.reports.index'))->assertRedirect(route('admin.login'));
+    foreach (range(1, 12) as $number) {
+        DB::connection('central')->table('tenant_activity_logs')->insert([
+            'tenant_id' => $tenant->id, 'actor_id' => 1, 'actor_name' => 'Pagination Operator',
+            'actor_role' => 'shop_admin', 'category' => 'imports', 'action' => 'Import request '.$number,
+            'route_name' => 'app.products.import', 'outcome' => 'queued', 'occurred_at' => '2026-10-17 10:00:00',
+        ]);
+    }
+    $this->actingAs(reportAdmin(), 'central');
+    $page = $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id, 'event_type' => 'imports', 'per_page' => 10]))
+        ->assertOk()->viewData('activityLogs');
+    expect($page->total())->toBe(12)
+        ->and($page->nextPageUrl())->toContain('tenant_id='.$tenant->id, 'event_type=imports');
+    $this->get($page->nextPageUrl())->assertOk()
+        ->assertViewHas('activityLogs', fn ($logs) => $logs->count() === 2);
+    $staff = CentralUser::create(['name' => 'Not an admin', 'email' => 'monitoring-staff@example.test', 'password' => 'password', 'role' => 'cashier', 'is_active' => true]);
+    $this->actingAs($staff, 'central')->withSession(['password_hash_central' => $staff->password])
+        ->get(route('admin.reports.index'))->assertForbidden();
+});
+
+test('report-specific mobile controls stay scoped while workspace navigation is shared', function (): void {
+    $tenant = reportTenant('monitoring-mobile');
+    $this->actingAs(reportAdmin(), 'central');
+
+    $this->get(route('admin.reports.index'))->assertOk()
+        ->assertSee('data-mobile-reports', false)
+        ->assertSee('reports-search', false)
+        ->assertSee('reports-tenant-row', false)
+        ->assertSee('aria-label="Close navigation"', false);
+    $this->get(route('admin.reports.index', ['tenant_id' => $tenant->id]))->assertOk()
+        ->assertSee('data-mobile-reports', false)
+        ->assertSee('reports-metrics', false)
+        ->assertSee('reports-filter-form', false)
+        ->assertSee('reports-feed', false);
+    $this->get(route('admin.dashboard'))->assertOk()
+        ->assertDontSee('data-mobile-reports', false)
+        ->assertSee('data-mobile-workspace', false)
+        ->assertSee('aria-label="Close navigation"', false);
+    $this->get(route('admin.tenants.index'))->assertOk()
+        ->assertDontSee('data-mobile-reports', false);
 });

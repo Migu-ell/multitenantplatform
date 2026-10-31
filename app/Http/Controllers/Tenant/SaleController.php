@@ -26,10 +26,7 @@ class SaleController extends Controller
         $request->validate(['sort' => ['nullable', 'in:newest,oldest,name_asc,name_desc'], 'q' => ['nullable', 'string', 'max:100']]);
         $sort = $request->query('sort', 'newest');
         $search = trim((string) $request->query('q', ''));
-        $salesQuery->when($search !== '', fn ($query) => $query->where(function ($matches) use ($search): void {
-            $matches->where('purchaser_name', 'like', '%'.$search.'%')
-                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', '%'.$search.'%'));
-        }));
+        $salesQuery->when($search !== '', fn ($query) => $query->matchingSearch($search));
 
         if (auth()->user()->role === 'cashier') {
             $salesQuery->where('cashier_id', auth()->id());

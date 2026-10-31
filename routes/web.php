@@ -56,6 +56,10 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
             Route::post('tenants/{tenant}/repair', [TenantController::class, 'repair'])
                 ->middleware('throttle:central-admin-writes')
                 ->name('tenants.repair');
+            Route::delete('tenants/{tenant}/archive', [TenantController::class, 'archive'])
+                ->middleware('throttle:central-admin-writes')->name('tenants.archive');
+            Route::post('tenants/{tenant}/restore', [TenantController::class, 'restore'])
+                ->withTrashed()->middleware('throttle:central-admin-writes')->name('tenants.restore');
             Route::resource('tenants', TenantController::class)
                 ->middlewareFor(['store', 'update', 'destroy'], 'throttle:central-admin-writes');
         });

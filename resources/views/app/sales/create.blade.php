@@ -292,6 +292,7 @@
                                         </label>
                                         <input
                                             :id="`cart-quantity-${item.id}`"
+                                            x-on:wheel.prevent
                                             type="number"
                                             inputmode="numeric"
                                             min="1"
@@ -355,6 +356,7 @@
                             </div>
                             <input
                                 id="discount"
+                                x-on:wheel.prevent
                                 x-ref="discount"
                                 x-model="discount"
                                 name="discount"
@@ -422,6 +424,7 @@
                                 <label for="amount-paid" class="form-label">Amount paid</label>
                                 <input
                                     id="amount-paid"
+                                    x-on:wheel.prevent
                                     x-ref="amountPaid"
                                     x-model="amountPaid"
                                     :name="paymentMethod === 'cash' ? 'amount_paid' : null"

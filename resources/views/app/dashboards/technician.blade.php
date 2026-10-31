@@ -32,7 +32,7 @@
                 <div class="metric-card">
                     <div class="flex items-start justify-between gap-4">
                         <div class="min-w-0">
-                            <p class="metric-card-label">Ready for Pickup</p>
+                            <p class="metric-card-label">Released</p>
                             <p class="metric-card-value">{{ $technicianReadyPickupRepairs ?? 0 }}</p>
                         </div>
                         <div class="metric-card-icon bg-cyan-100 text-[#0F172A]">
@@ -58,7 +58,7 @@
                 <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                     <div>
                         <h2 class="workspace-panel-title">Jobs by Status</h2>
-                        <p class="workspace-panel-description">Your assigned jobs by status.</p>
+                        <p class="workspace-mobile-redundant workspace-panel-description">Your assigned jobs by status.</p>
                     </div>
                     <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ array_sum($repairStatusCounts) ?? 0 }} total</span>
                 </div>
@@ -67,7 +67,7 @@
                     $statusTotal = array_sum($repairStatusCounts) ?: 1;
                 @endphp
                 <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    @foreach (['pending' => 'Received', 'in_progress' => 'Under Repair', 'released' => 'Ready for Pickup', 'completed' => 'Completed'] as $statusKey => $label)
+                    @foreach (['pending' => 'Pending', 'in_progress' => 'In progress', 'released' => 'Released', 'completed' => 'Completed'] as $statusKey => $label)
                         @php
                             $count = $repairStatusCounts[$statusKey] ?? 0;
                             $percent = round(($count / $statusTotal) * 100);
@@ -78,7 +78,7 @@
                                 <span>{{ $count }} job{{ $count === 1 ? '' : 's' }}</span>
                             </div>
                             <div class="mt-2 h-3 overflow-hidden rounded-xl bg-slate-100">
-                                <div class="h-full rounded-xl bg-teal-500" style="width: {{ max(4, $percent) }}%;"></div>
+                                <div class="h-full rounded-xl bg-teal-500" style="width: {{ $percent }}%;"></div>
                             </div>
                         </div>
                     @endforeach
@@ -91,7 +91,7 @@
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
                     <div>
                         <h2 class="text-xl font-semibold text-slate-900">Assigned Repair Jobs</h2>
-                        <p class="mt-1 text-sm text-slate-500">Open jobs assigned to you.</p>
+                        <p class="workspace-mobile-redundant mt-1 text-sm text-slate-500">Open jobs assigned to you.</p>
                     </div>
                     <a href="{{ route('app.repair-jobs.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-800">
                         View all repair jobs

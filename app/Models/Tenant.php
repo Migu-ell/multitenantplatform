@@ -8,6 +8,7 @@ use DomainException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDomains;
@@ -17,6 +18,7 @@ use Stancl\Tenancy\DatabaseConfig;
 class Tenant extends BaseTenant implements TenantWithDatabase
 {
     use HasDatabase, HasDomains;
+    use SoftDeletes;
 
     protected $connection = 'central';
 
@@ -80,6 +82,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'provisioning_error',
             'provisioning_failed_at',
             'provisioned_at',
+            'deleted_at',
         ];
     }
 

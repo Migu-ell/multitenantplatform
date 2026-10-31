@@ -86,6 +86,35 @@ class Sale extends TenantModel
             ->orderBy($model->qualifyColumn('id'), 'desc');
     }
 
+    public function scopeMatchingSearch(Builder $query, string $search): Builder
+    {
+        $model = $query->getModel();
+        $id = $model->qualifyColumn('id');
+        $occurredAt = $model->qualifyColumn('occurred_at');
+        $createdAt = $model->qualifyColumn('created_at');
+        $pattern = '%'.$search.'%';
+        $reference = OrderReference::normalize($search);
+
+        // Match the displayed Manila date and padded base-36 ID, including partial references.
+        $referenceSql = <<<SQL
+            CONCAT(
+                'ORD-',
+                COALESCE(DATE_FORMAT(CONVERT_TZ(COALESCE({$occurredAt}, {$createdAt}), '+00:00', '+08:00'), '%Y%m%d'), 'UNDATED'),
+                '-',
+                LPAD(UPPER(CONV({$id}, 10, 36)), GREATEST(6, CHAR_LENGTH(CONV({$id}, 10, 36))), '0')
+            )
+            SQL;
+
+        return $query->where(function (Builder $matches) use ($pattern, $referenceSql, $reference): void {
+            $matches->where('purchaser_name', 'like', $pattern)
+                ->orWhereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $pattern))
+                ->orWhereHas('items', fn (Builder $item) => $item->where('name', 'like', $pattern));
+            if ($reference !== '') {
+                $matches->orWhereRaw($referenceSql.' LIKE ?', ['%'.$reference.'%']);
+            }
+        });
+    }
+
     public function cashier()
     {
         return $this->belongsTo(User::class, 'cashier_id');

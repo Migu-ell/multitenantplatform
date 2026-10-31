@@ -1,14 +1,14 @@
 <x-layouts.super-admin>
     <div class="mx-auto max-w-7xl space-y-6">
-        <section class="rounded-lg bg-slate-950 p-6 text-white">
-            <p class="text-xs font-semibold uppercase tracking-widest text-cyan-300">Super Admin Settings</p>
+        <section class="workspace-hero workspace-hero-copy rounded-lg bg-slate-950 p-6 text-white">
+            <p class="workspace-mobile-redundant text-xs font-semibold uppercase tracking-widest text-cyan-300">Super Admin Settings</p>
             <h1 class="mt-2 text-2xl font-semibold">Settings</h1>
-            <p class="mt-2 text-sm text-slate-300">Personalize your administration workspace.</p>
+            <p class="workspace-mobile-redundant mt-2 text-sm text-slate-300">Personalize your administration workspace.</p>
         </section>
         <x-form-errors />
         <section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-labelledby="admin-security-heading">
             <h2 id="admin-security-heading" class="text-lg font-semibold text-slate-950">Account security</h2>
-            <p class="mt-1 text-sm text-slate-600">Manage the password for your platform administrator account.</p>
+            <p class="workspace-mobile-redundant mt-1 text-sm text-slate-600">Manage the password for your platform administrator account.</p>
             <div class="mt-4 flex flex-wrap gap-3">
                 <a href="{{ route('admin.settings.password.edit') }}" class="btn-secondary">Change administrator password</a>
             </div>

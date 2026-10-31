@@ -215,9 +215,12 @@
                 </x-slot:actions>
             </x-page-summary-hero>
 
-            <section class="space-y-4">
-                <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <div class="metric-card metric-card-compact">
+            <section class="space-y-4" aria-label="Current shop operations">
+                <div>
+                    <h2 class="dashboard-section-heading">Current operations</h2>
+                </div>
+                <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <a href="{{ route('app.products.index') }}" class="metric-card metric-card-compact metric-card-link" title="View inventory">
                         <div class="flex items-start justify-between gap-4">
                             <div class="min-w-0">
                                 <p class="metric-card-label">Total Products</p>
@@ -227,9 +230,9 @@
                                 <i class="fas fa-boxes text-sm"></i>
                             </div>
                         </div>
-                    </div>
+                    </a>
 
-                    <div class="metric-card metric-card-compact">
+                    <a href="{{ route('app.products.index', ['stock_status' => 'low']) }}" class="metric-card metric-card-compact metric-card-link" title="View low-stock products">
                         <div class="flex items-start justify-between gap-4">
                             <div class="min-w-0">
                                 <p class="metric-card-label">Low Stock Items</p>
@@ -239,12 +242,12 @@
                                 <i class="fas fa-exclamation-triangle text-sm"></i>
                             </div>
                         </div>
-                    </div>
+                    </a>
 
                     <div class="metric-card metric-card-compact">
                         <div class="flex items-start justify-between gap-4">
                             <div class="min-w-0">
-                                <p class="metric-card-label">Today's Sales</p>
+                                <p class="metric-card-label">Today's Revenue</p>
                                 <p class="metric-card-value" x-text="formatMoney(snapshot.data.sales_today.amount)">₱{{ number_format($todaySales ?? 0, 2) }}</p>
                             </div>
                             <div class="metric-card-icon bg-[#ECFDF5] text-[#166534]">
@@ -253,7 +256,7 @@
                         </div>
                     </div>
 
-                    <div class="metric-card metric-card-compact">
+                    <a href="{{ route('app.repair-jobs.index', ['status' => 'ongoing']) }}" class="metric-card metric-card-compact metric-card-link" title="View ongoing repairs">
                         <div class="flex items-start justify-between gap-4">
                             <div class="min-w-0">
                                 <p class="metric-card-label">Ongoing Repair Jobs</p>
@@ -263,7 +266,7 @@
                                 <i class="fas fa-tools text-sm"></i>
                             </div>
                         </div>
-                    </div>
+                    </a>
                 </div>
 
                 <div class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
@@ -271,12 +274,12 @@
                         <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                             <div>
                                 <h2 class="workspace-panel-title">Daily Sales</h2>
-                                <p class="workspace-panel-description">Sales for the selected month.</p>
+                                <p class="workspace-mobile-redundant workspace-panel-description">Sales for the selected month.</p>
                             </div>
                             <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $selectedMonthLabel }}</span>
                         </div>
                         <div class="mt-6 h-72">
-                            <canvas id="salesChart"></canvas>
+                            <canvas id="salesChart" role="img" aria-label="Daily sales revenue in Philippine pesos for {{ $selectedMonthLabel }}"></canvas>
                         </div>
                     </div>
 
@@ -284,7 +287,7 @@
                         <div class="flex items-center justify-between">
                             <div>
                                 <h2 class="text-lg font-semibold">Low Stock Alerts</h2>
-                                <p class="mt-1 text-sm text-slate-400">Products that need restocking soon.</p>
+                                <p class="workspace-mobile-redundant mt-1 text-sm text-slate-400">Products that need restocking soon.</p>
                             </div>
                             <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">{{ $lowStockProducts->count() }} items</span>
                         </div>
@@ -323,7 +326,7 @@
                     <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
                             <h2 class="workspace-panel-title">Recent Transactions</h2>
-                            <p class="workspace-panel-description">Latest sales across the shop.</p>
+                            <p class="workspace-mobile-redundant workspace-panel-description">Latest sales across the shop.</p>
                         </div>
                         <a href="{{ route('app.sales.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">View all</a>
                     </div>
@@ -346,7 +349,7 @@
                                         <td class="px-4 py-4 font-mono text-xs text-slate-900" x-text="sale.id"></td>
                                         <td class="px-4 py-4" x-text="sale.customer_name || 'Walk-in'"></td>
                                         <td class="px-4 py-4 font-semibold text-slate-900" x-text="formatMoney(sale.amount)"></td>
-                                        <td class="px-4 py-4" x-text="`${sale.item_count} items`"></td>
+                                        <td class="px-4 py-4" x-text="sale.item_count > 0 ? `${sale.item_count} items` : 'Not recorded'"></td>
                                         <td class="px-4 py-4" x-text="paymentLabel(sale.payment_method)"></td>
                                         <td class="px-4 py-4" x-text="formatRecordedAt(sale.occurred_at || sale.recorded_at)"></td>
                                     </tr>
@@ -361,7 +364,7 @@
                     <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
                             <h2 class="workspace-panel-title">Recent Repair Jobs</h2>
-                            <p class="workspace-panel-description">Latest repair jobs at the shop.</p>
+                            <p class="workspace-mobile-redundant workspace-panel-description">Latest repair jobs at the shop.</p>
                         </div>
                         <a href="{{ route('app.repair-jobs.index') }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">Manage repairs</a>
                     </div>

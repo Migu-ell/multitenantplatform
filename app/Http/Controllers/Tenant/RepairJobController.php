@@ -23,7 +23,7 @@ class RepairJobController extends Controller
     {
         Gate::authorize('viewAny', RepairJob::class);
         $status = $request->input('status');
-        $status = in_array($status, ['pending', 'in_progress', 'completed', 'released'], true) ? $status : null;
+        $status = in_array($status, ['pending', 'in_progress', 'completed', 'released', 'ongoing'], true) ? $status : null;
         $sort = $request->input('sort');
         $sort = in_array($sort, ['newest', 'oldest', 'name_asc', 'name_desc', 'device_asc', 'device_desc'], true) ? $sort : 'newest';
         $perPage = $request->input('per_page', 15);
@@ -31,7 +31,9 @@ class RepairJobController extends Controller
         $perPage = in_array($perPage, [10, 15, 25, 50], true) ? $perPage : 15;
         $repairJobsQuery = RepairJob::with('customer')
             ->when($status, function ($query) use ($status): void {
-                $query->where('repair_jobs.status', $status);
+                $status === 'ongoing'
+                    ? $query->whereIn('repair_jobs.status', ['pending', 'in_progress'])
+                    : $query->where('repair_jobs.status', $status);
             });
 
         if (auth()->user()->role === 'technician') {

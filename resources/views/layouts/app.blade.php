@@ -28,26 +28,27 @@
             : config('tenant_appearance.default', 'classic');
     }
 @endphp
-<body @if ($tenantTheme) data-tenant-theme="{{ $tenantTheme }}" @endif class="{{ ($fixedViewport ?? false) ? 'h-[100dvh] overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
+<body data-mobile-workspace @if ($fixedViewport ?? false) data-mobile-document @endif @if ($tenantTheme) data-tenant-theme="{{ $tenantTheme }}" @endif class="{{ ($fixedViewport ?? false) ? 'h-[100dvh] overflow-hidden' : 'min-h-screen' }} bg-slate-50 font-sans text-slate-900 antialiased">
+    <x-skip-link />
     <div x-data="{ sidebarOpen: false }">
-        <x-sidebar :show-footer-profile="($sidebarFooterProfile ?? false) || $shopAdminHeaderless" />
+        <x-sidebar :show-footer-profile="($sidebarFooterProfile ?? false) || $shopAdminHeaderless" :show-mobile-close="true" />
 
-        <div class="lg:ml-72 flex {{ ($fixedViewport ?? false) ? 'h-[100dvh] min-h-0' : 'min-h-screen' }} flex-col">
+        <div class="workspace-page-frame lg:ml-72 flex {{ ($fixedViewport ?? false) ? 'h-[100dvh] min-h-0' : 'min-h-screen' }} flex-col">
             @unless (($hideHeader ?? false) || $shopAdminHeaderless)
                 <x-header />
             @endunless
 
             @if ($shopAdminHeaderless)
                 <div class="flex h-12 shrink-0 items-center border-b border-slate-200 bg-white px-4 lg:hidden">
-                    <button type="button" @click="sidebarOpen = true" aria-label="Open navigation"
-                            class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600">
+                    <button type="button" @click="sidebarOpen = true" :aria-expanded="sidebarOpen.toString()" aria-label="Open navigation"
+                            class="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600">
                         <i class="fas fa-bars" aria-hidden="true"></i>
                     </button>
                 </div>
             @endif
 
-            <main class="min-h-0 flex-1 {{ ($fixedViewport ?? false) ? 'overflow-hidden' : 'overflow-auto' }}">
-                <div class="{{ ($fixedViewport ?? false) ? 'h-full min-h-0' : '' }} p-4 sm:p-6 lg:p-8">
+            <main id="main-content" tabindex="-1" class="workspace-page-content min-h-0 flex-1 {{ ($fixedViewport ?? false) ? 'overflow-hidden' : 'overflow-auto' }}">
+                <div class="workspace-page-inner {{ ($fixedViewport ?? false) ? 'h-full min-h-0' : '' }} p-4 sm:p-6 lg:p-8">
                     {{ $slot }}
                 </div>
             </main>

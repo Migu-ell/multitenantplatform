@@ -5,18 +5,19 @@
                         description="Review products, prices, and stock counts."
                         :stats="$pageSummary">
             <x-slot:actions>
-                <x-button href="{{ route('app.products.export', request()->only('q', 'sort', 'direction')) }}" variant="secondary">
+                <x-mobile-actions id="inventory-secondary-actions">
+                <x-button :href="route('app.products.export', request()->only('q', 'sort', 'direction', 'stock_status'))" variant="secondary">
                     <x-lucide name="download" class="h-4 w-4" aria-hidden="true" /> Export CSV
                 </x-button>
                 <x-button href="{{ route('app.products.import.form') }}" variant="secondary">
                     <i class="fas fa-file-import"></i> Import products
                 </x-button>
+                </x-mobile-actions>
                 <x-button href="{{ route('app.products.create') }}" variant="primary">
                     <i class="fas fa-plus"></i> Add Product
                 </x-button>
             </x-slot:actions>
         </x-page-summary-hero>
-        <p class="mt-2 text-sm text-slate-600">CSV includes all matching products across every page, including archived products. Service quantities are left blank. Stock snapshot for review.</p>
         </div>
 
         <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Products inventory">
@@ -35,6 +36,7 @@
             <div class="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
                 <form method="GET" action="{{ route('app.products.index') }}" role="search" class="flex w-full flex-wrap items-center gap-2" x-on:submit.prevent="searchNow">
                     <input type="hidden" name="per_page" value="{{ $products->perPage() }}">
+                    @if (request('stock_status'))<input type="hidden" name="stock_status" value="{{ request('stock_status') }}">@endif
                     @if ($sort)
                         <input type="hidden" name="direction" value="{{ $direction }}">
                     @endif
@@ -62,15 +64,17 @@
                 </form>
                 <button type="button" x-show="query.length > 0" x-cloak x-on:click="clearSearch" class="text-sm font-semibold text-teal-700 hover:text-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Clear search</button>
                 <p class="sr-only" role="status" aria-live="polite" x-text="status"></p>
+                <p x-cloak x-show="loading || status.startsWith('Search could not')" x-text="status" aria-hidden="true" class="text-sm text-slate-600"></p>
             </div>
             <div id="inventory-results" class="flex min-h-0 flex-1 flex-col" x-bind:aria-busy="loading.toString()">
             <p class="inventory-result-count sr-only">{{ number_format($products->total()) }} matching products</p>
+            <div class="px-4 sm:px-5 shrink-0"><x-active-filters :clear-url="route('app.products.index')" :fields="['q' => 'Search', 'stock_status' => 'Stock', 'sort' => 'Sort', 'direction' => 'Direction']" /></div>
             @if ($products->isEmpty())
                 <div class="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
                     <i class="fas fa-box-open text-2xl text-slate-400" aria-hidden="true"></i>
-                    <h2 class="mt-3 text-base font-semibold text-slate-900">{{ $search !== '' ? 'No matching products' : 'No products yet' }}</h2>
-                    <p class="mt-1 text-sm text-slate-500">{{ $search !== '' ? 'Try another SKU, name, or category.' : 'Add a product or import your catalog to get started.' }}</p>
-                    @if ($search === '')
+                    <h2 class="mt-3 text-base font-semibold text-slate-900">{{ $search !== '' || request('stock_status') ? 'No matching products' : 'No products yet' }}</h2>
+                    <p class="mt-1 text-sm text-slate-500">{{ $search !== '' || request('stock_status') ? 'Try another search or clear the filters.' : 'Add a product or import your catalog to get started.' }}</p>
+                    @if ($search === '' && ! request('stock_status'))
                         <a href="{{ route('app.products.create') }}" class="mt-4 text-sm font-semibold text-teal-700 hover:text-teal-900">Add a product</a>
                     @endif
                 </div>
@@ -92,7 +96,7 @@
                                                 $nextDirection = $active && $direction === 'asc' ? 'desc' : 'asc';
                                             @endphp
                                             <th scope="col" @if ($active) aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}" @endif>
-                                                <a href="{{ route('app.products.index', ['q' => $search !== '' ? $search : null, 'per_page' => $products->perPage(), 'sort' => $column, 'direction' => $nextDirection]) }}"
+                                                <a href="{{ route('app.products.index', ['q' => $search !== '' ? $search : null, 'stock_status' => request('stock_status'), 'per_page' => $products->perPage(), 'sort' => $column, 'direction' => $nextDirection]) }}"
                                                    aria-label="Sort by {{ $label }} {{ $nextDirection === 'asc' ? 'ascending' : 'descending' }}"
                                                    class="inline-flex items-center gap-1 whitespace-nowrap text-slate-700 transition hover:text-teal-700 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
                                                     <span>{{ $label }}</span>
@@ -106,7 +110,7 @@
                                 </thead>
                             </table>
                         </div>
-                        <div class="inventory-table-gutter min-h-0 flex-1 overflow-y-auto">
+                        <div class="inventory-table-gutter min-h-0 flex-1 overflow-y-auto" tabindex="0" role="region" aria-label="Product rows">
                             <table class="inventory-table w-full table-fixed text-left">
                                 <colgroup>
                                     @foreach ($columnWidths as $width)
@@ -142,7 +146,7 @@
                                                     <form action="{{ route('app.products.destroy', $product->id) }}" method="POST" class="inline" data-confirm-title="Archive this product?" data-confirm-message="{{ $product->name }} will no longer be available for new sales. Existing receipts remain on record.">
                                                         @csrf
                                                         @method('DELETE')
-                                                        <button type="submit" class="action-link-danger">Delete</button>
+                                                        <button type="submit" class="action-link-danger">Archive</button>
                                                     </form>
                                                 </div>
                                             </td>
