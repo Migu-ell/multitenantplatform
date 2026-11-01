@@ -3,22 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { authState, tenantPath } from '../support/environment.js';
 import { assertNoHorizontalOverflow, assertAxeSeriousCritical, watchRuntime } from '../support/quality.js';
 
-const actuals = Array.from({ length: 30 }, (_, index) => ({
-    date: new Date(Date.UTC(2026, 8, 16 + index)).toISOString().slice(0, 10),
-    quantity: index % 6 === 0 ? 0 : index % 4 + 1,
+const shift = (value, days) => new Date(Date.parse(`${value}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+const actuals = target => Array.from({ length: 30 }, (_, index) => ({
+    date: shift(target, index - 30), quantity: index % 6 === 0 ? 0 : index % 4 + 1,
 }));
-const product = (id, status = 'complete', range = true) => ({
+const product = (id, status = 'complete', range = true, target = '2026-10-16') => ({
     id, name: `Synthetic forecast item ${id}`, sku: `SYNTHETIC-${id}`,
-    units_sold_30d: 62 - id, actuals, status,
-    forecast: status === 'complete' ? {
-        date: '2026-10-17', predicted_qty: id + .6,
+    units_sold_30d: 62 - id, actuals: actuals(target), status,
+    forecasts: status === 'complete' ? Array.from({ length: 7 }, (_, index) => ({
+        date: shift(target, index), predicted_qty: id + .6,
         ...(range ? { lower_bound: 1, upper_bound: 7 } : {}),
-    } : null,
+    })) : [],
 });
-const batch = (status, products) => ({
+const batch = (status, products, target = '2026-10-16') => ({
     status, batch_id: 'synthetic-batch', status_url: '/analytics/forecast/synthetic-batch/status',
-    target_date: '2026-10-17', history_end: '2026-10-15',
-    generated_at: '2026-10-16T09:00:00+08:00',
+    target_date: target, history_end: shift(target, -1), forecast_end_date: shift(target, 6), horizon: 7,
+    generated_at: `${target}T09:00:00+08:00`,
     progress: { total: products.length, completed: products.filter(item => item.status === 'complete').length, unavailable: products.filter(item => item.status === 'unavailable').length },
     products,
 });
@@ -86,13 +86,16 @@ for (const mobile of [false, true]) {
         await page.locator('#daily-data summary').click();
         await expect(page.locator('#daily-table-body tr')).toHaveCount(30);
         await page.locator('#history-chart').focus();
-        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('Home');
         await expect(page.locator('#chart-day')).toContainText('16 Sep');
+        await page.keyboard.press('ArrowRight');
+        await expect(page.locator('#chart-day')).toContainText('17 Sep');
         expect(polls).toBe(beforeSelect);
         await page.locator('#product-list button').first().click();
         await expect(page.locator('#tomorrow-forecast')).toContainText('units expected');
-        await expect(page.locator('#tomorrow-range')).toHaveText('1–7 units');
-        await expect(page.locator('#forecast-target-label')).toContainText('17 Oct');
+        await expect(page.locator('#tomorrow-range')).toHaveText('Possible sales range: 1–7 units');
+        await expect(page.locator('#forecast-target-label')).toContainText('Today');
+        await expect(page.locator('#forecast-target-label')).toContainText('16 Oct');
         await expect(page.locator('#demand-forecasting')).not.toContainText(/Prophet|SARIMA|MAE|winner/i);
         if (mobile) await expect.poll(() => page.locator('aside').evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
         await page.screenshot({ path: testInfo.outputPath(mobile ? 'mobile.png' : 'desktop.png'), fullPage: true });
@@ -240,7 +243,8 @@ test('Manila midnight marks the displayed estimate as dated and allows a fresh b
         if (path === '/analytics' && request.method() === 'GET') return route.fulfill({ contentType: 'text/html', body: html });
         if (path === '/analytics/forecast' && request.method() === 'POST') {
             posts++;
-            return route.fulfill({ status: 200, json: batch('complete', [product(1)]) });
+            const target = posts === 1 ? '2026-10-16' : '2026-10-17';
+            return route.fulfill({ status: 200, json: batch('complete', [product(1, 'complete', true, target)], target) });
         }
         return route.continue();
     });
@@ -248,12 +252,16 @@ test('Manila midnight marks the displayed estimate as dated and allows a fresh b
     await page.clock.install({ time: new Date('2026-10-16T15:59:50Z') });
     await page.goto(tenantPath('/analytics'));
     await page.getByRole('button', { name: 'Generate forecasts' }).click();
-    await expect(page.locator('#forecast-target-label')).toContainText('Tomorrow');
+    await expect(page.locator('#forecast-target-label')).toContainText('Today');
+    await expect(page.locator('#forecast-target-label')).toContainText('16 Oct');
     await page.clock.fastForward(11_000);
-    await expect(page.locator('#forecast-target-label')).toContainText(/Estimate · \w+ 17 Oct/);
+    await expect(page.locator('#forecast-target-label')).toContainText('Previous forecast');
+    await expect(page.locator('#forecast-target-label')).toContainText('16 Oct');
     await expect(page.locator('#forecast-status')).toContainText('A new day has started');
     await expect(page.getByRole('button', { name: 'Generate forecasts' })).toBeEnabled();
     await page.getByRole('button', { name: 'Generate forecasts' }).click();
     expect(posts).toBe(2);
+    await expect(page.locator('#forecast-target-label')).toContainText('Today');
+    await expect(page.locator('#forecast-target-label')).toContainText('17 Oct');
     await context.close();
 });

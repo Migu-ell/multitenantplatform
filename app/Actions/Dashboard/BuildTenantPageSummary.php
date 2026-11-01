@@ -33,7 +33,7 @@ final class BuildTenantPageSummary
             'repairs' => $this->repairs($start, $end, $user),
             'warranty' => $this->warranty($start, $end),
             'customers' => $this->customers($start, $end),
-            'staff' => $this->staff($start, $end),
+            'staff' => $this->staff($now->startOfMonth()->utc(), $now->startOfMonth()->addMonth()->utc()),
             'analytics' => $this->analytics($start, $end),
             'dashboard' => $user?->role === 'technician'
                 ? $this->repairs($start, $end, $user)
@@ -115,7 +115,7 @@ final class BuildTenantPageSummary
 
         return [
             $this->stat('Active Staff', (clone $staff)->where('is_active', true)->count(), 'Cashiers and technicians'),
-            $this->stat('New Today', (clone $staff)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added today'),
+            $this->stat('New This Month', (clone $staff)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added this month'),
             $this->stat('Inactive Staff', (clone $staff)->where('is_active', false)->count(), 'Accounts currently disabled'),
         ];
     }

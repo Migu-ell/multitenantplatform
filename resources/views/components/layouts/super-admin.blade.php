@@ -3,6 +3,7 @@
     'hideHeader' => true,
     'sidebarFooterProfile' => true,
     'fixedViewport' => false,
+    'mobileReports' => false,
 ])
 
 @include('layouts.super-admin', [
@@ -11,4 +12,5 @@
     'hideHeader' => $hideHeader,
     'sidebarFooterProfile' => $sidebarFooterProfile,
     'fixedViewport' => $fixedViewport,
+    'mobileReports' => $mobileReports,
 ])

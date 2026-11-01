@@ -36,7 +36,7 @@ return [
     ],
 
     'forecasting' => [
-        'model_version' => 'daily-v3-sarima101-0107-prophet-weekly-selective-refit',
+        'model_version' => 'daily-v4-prophet-weekly-mean7-fallback',
         'key' => env('ML_FORECASTING_KEY', ''),
         'cache_connection' => env('ML_FORECAST_CACHE_CONNECTION', 'cache'),
     ],

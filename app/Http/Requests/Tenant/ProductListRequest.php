@@ -16,6 +16,7 @@ class ProductListRequest extends FormRequest
     {
         return [
             'q' => ['nullable', 'string', 'max:100'],
+            'stock_status' => ['nullable', 'string', Rule::in(['low'])],
             'sort' => ['nullable', 'string', Rule::in(['sku', 'name', 'category', 'price', 'cost', 'stock', 'uom', 'newest', 'oldest', 'name_asc', 'name_desc'])],
             'direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
         ];

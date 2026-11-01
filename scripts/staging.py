@@ -372,6 +372,7 @@ def smoke(compose, state):
     create_url, _ = request('/admin/tenants', {
         '_token': token(tenants_page), 'shop_name': 'Staging',
         'owner_name': 'Synthetic Staging Owner', 'email': seed + '@example.invalid',
+        'phone_number': '09171234567',
         'password': first_password, 'status': 'active',
     })
     if urlparse(create_url).path != '/admin/tenants':

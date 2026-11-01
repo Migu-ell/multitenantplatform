@@ -22,6 +22,7 @@
                 <x-list-sort id="customers-sort" :value="$sort" />
                 <button type="submit" class="btn-secondary">Apply filters</button>
             </form>
+            <x-active-filters :clear-url="route('app.customers.index')" />
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="border-b border-gray-200">
@@ -59,7 +60,11 @@
                         @empty
                             <tr>
                                 <td colspan="4" class="py-8 text-center text-gray-500">
-                                    No customers yet. <a href="{{ route('app.customers.create') }}" class="text-green-600 hover:underline">Add a customer</a>
+                                    @if ($search !== '')
+                                        No matching customers. Try another name or clear the search.
+                                    @else
+                                        No customers yet. <a href="{{ route('app.customers.create') }}" class="text-green-600 hover:underline">Add a customer</a>
+                                    @endif
                                 </td>
                             </tr>
                         @endforelse

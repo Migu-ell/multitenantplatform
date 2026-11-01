@@ -53,5 +53,3 @@ services:
     environment: *pilot-environment
   tenant-migrator:
     environment: *pilot-environment
-  legacy-cutover:
-    environment: *pilot-environment

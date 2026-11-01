@@ -101,21 +101,8 @@ return [
 
     ],
 
-    /*
-    |--------------------------------------------------------------------------
-    | Job Batching
-    |--------------------------------------------------------------------------
-    |
-    | The following options configure the database and table that store job
-    | batching information. These options can be updated to any database
-    | connection and table which has been defined by your application.
-    |
-    */
-
-    'batching' => [
-        'database' => env('DB_CONNECTION', 'sqlite'),
-        'table' => 'job_batches',
-    ],
+    // Override Laravel's merged SQL batching defaults; AppServiceProvider rejects batch APIs.
+    'batching' => null,
 
     /*
     |--------------------------------------------------------------------------

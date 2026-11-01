@@ -24,9 +24,4 @@ class RepairJob extends TenantModel
     {
         return $this->belongsTo(Customer::class);
     }
-
-    public function items()
-    {
-        return $this->hasMany(RepairItem::class);
-    }
 }

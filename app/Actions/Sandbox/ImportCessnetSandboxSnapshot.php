@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Imports\TenantInventoryImportLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /** An isolated local snapshot: source stock is opening stock; old sales do not move it. */
@@ -204,12 +205,24 @@ final class ImportCessnetSandboxSnapshot
     {
         foreach ([
             'categories', 'products', 'sales', 'sale_items', 'stock_logs', 'customers',
-            'quotations', 'quotation_items', 'repair_jobs', 'repair_items', 'packages',
-            'package_items', 'rma_claims', 'inventory_import_batches',
+            'quotations', 'quotation_items', 'repair_jobs', 'rma_claims',
+            'inventory_import_batches',
             'historical_import_batches', 'historical_import_records',
-            'historical_sales', 'historical_sale_items',
         ] as $table) {
             if (DB::connection('tenant')->table($table)->exists()) {
+                throw new RuntimeException('The sandbox target already contains business data.');
+            }
+        }
+
+        $archiveHeaders = Schema::connection('tenant')->hasTable('historical_sales');
+        $archiveLines = Schema::connection('tenant')->hasTable('historical_sale_items');
+        if ($archiveHeaders !== $archiveLines) {
+            throw new RuntimeException('The sandbox target has a partial archive schema.');
+        }
+
+        foreach (['repair_items', 'legacy_product_mappings', 'historical_sales', 'historical_sale_items'] as $table) {
+            if (Schema::connection('tenant')->hasTable($table)
+                && DB::connection('tenant')->table($table)->exists()) {
                 throw new RuntimeException('The sandbox target already contains business data.');
             }
         }

@@ -4,6 +4,7 @@ use App\Http\Controllers\Operations\ReadinessController;
 use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EnsureTenantDomainIsEligible;
 use App\Http\Middleware\EnsureTenantUser;
+use App\Http\Middleware\RequireStaffPasswordChange;
 use App\Http\Middleware\RequireTermsAcceptance;
 use App\Http\Middleware\TrustConfiguredHosts;
 use App\Http\Middleware\TrustConfiguredProxies;
@@ -42,6 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => CheckRole::class,
             'tenant.available' => EnsureTenantDomainIsEligible::class,
             'tenant.user' => EnsureTenantUser::class,
+            'staff.password.current' => RequireStaffPasswordChange::class,
             'terms.accepted' => RequireTermsAcceptance::class,
         ]);
 

@@ -65,7 +65,7 @@ test('tenant sign-ins and sign-outs are recorded without passwords or session id
     $baseUrl = 'http://'.$tenant->domains->first()->domain;
     $this->post($baseUrl.'/login', ['email' => $tenant->email, 'password' => 'password'])
         ->assertRedirect($baseUrl.'/dashboard');
-    $this->post($baseUrl.'/logout')->assertRedirect(route('landing'));
+    $this->post($baseUrl.'/logout')->assertRedirect($baseUrl.'/login');
     $logs = DB::connection('central')->table('tenant_activity_logs')->where('tenant_id', $tenant->id)->orderBy('id')->get();
     expect($logs->pluck('action')->all())->toBe(['Signed in', 'Signed out'])
         ->and($logs->pluck('actor_role')->unique()->all())->toBe(['shop_admin'])

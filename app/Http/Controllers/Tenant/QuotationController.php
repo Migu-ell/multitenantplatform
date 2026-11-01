@@ -11,8 +11,10 @@ use App\Http\Requests\Tenant\StoreQuotationRequest;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Quotation;
+use App\Services\Quotations\QuotationPdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
@@ -90,6 +92,22 @@ class QuotationController extends Controller
         Gate::authorize('view', $quotation);
 
         return view('app.quotations.print', ['quotation' => $quotation->load(['items', 'convertedSale']), 'shop' => tenant()]);
+    }
+
+    public function pdf(Quotation $quotation, QuotationPdf $quotationPdf): Response
+    {
+        Gate::authorize('view', $quotation);
+
+        $quotation->loadMissing(['items', 'convertedSale']);
+        $filename = preg_replace('/[^A-Za-z0-9-]/', '-', $quotation->quote_no) ?: (string) $quotation->id;
+
+        return response($quotationPdf->render($quotation, tenant()), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="quote-'.$filename.'.pdf"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function convert(ConvertQuotationRequest $request, Quotation $quotation, ConvertQuotationAction $convert)

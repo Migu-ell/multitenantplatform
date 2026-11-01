@@ -266,6 +266,8 @@ while IFS= read -r backup_database; do
         "${backup_database//_/\\_}" "$account_host" >>"$statement_file"
 done < <(mysql --defaults-extra-file="$defaults_file" --batch --skip-column-names --execute="SELECT table_schema FROM information_schema.tables WHERE table_name = 'tenant_database_metadata' AND table_schema LIKE 'tenant\\_%' ESCAPE '\\\\' ORDER BY table_schema")
 
+# Dormant legacy account grants remain for installed deployment compatibility.
+# Current application source has no shared-central copy command or service.
 for legacy_table in \
     categories customers products quotations quotation_items sales sale_items \
     repair_jobs repair_items stock_logs packages package_items

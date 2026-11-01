@@ -3,7 +3,7 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
-$legacyCopyTestingFallback = env('APP_ENV') === 'testing';
+$testingConnectionFallback = env('APP_ENV') === 'testing';
 
 return [
 
@@ -77,42 +77,6 @@ return [
             ]) : [],
         ],
 
-        // Cutover reads use a separate session and a SELECT-only production
-        // account. A URL is intentionally unsupported.
-        'legacy_copy_source' => [
-            'driver' => env('LEGACY_COPY_SOURCE_DB_DRIVER', 'mysql'),
-            'host' => env(
-                'LEGACY_COPY_SOURCE_DB_HOST',
-                $legacyCopyTestingFallback ? env('CENTRAL_DB_HOST', env('DB_HOST')) : null,
-            ),
-            'port' => env(
-                'LEGACY_COPY_SOURCE_DB_PORT',
-                $legacyCopyTestingFallback ? env('CENTRAL_DB_PORT', env('DB_PORT', '3306')) : '3306',
-            ),
-            'database' => env(
-                'LEGACY_COPY_SOURCE_DB_DATABASE',
-                $legacyCopyTestingFallback ? env('CENTRAL_DB_DATABASE', env('DB_DATABASE')) : null,
-            ),
-            'username' => env(
-                'LEGACY_COPY_SOURCE_DB_USERNAME',
-                $legacyCopyTestingFallback ? env('CENTRAL_DB_USERNAME', env('DB_USERNAME')) : null,
-            ),
-            'password' => env(
-                'LEGACY_COPY_SOURCE_DB_PASSWORD',
-                $legacyCopyTestingFallback ? env('CENTRAL_DB_PASSWORD', env('DB_PASSWORD')) : null,
-            ),
-            'unix_socket' => env('LEGACY_COPY_SOURCE_DB_SOCKET', ''),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
-        ],
-
         // Stancl clones this transport-only connection and replaces the database,
         // username, and password from the fail-closed tenant credential resolver.
         // Never add a URL or shared runtime account to this template.
@@ -162,17 +126,17 @@ return [
             'driver' => env('TENANT_SESSION_REAPER_DB_DRIVER', 'mysql'),
             'host' => env(
                 'TENANT_SESSION_REAPER_DB_HOST',
-                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_HOST') : null,
+                $testingConnectionFallback ? env('TENANT_PROVISIONER_DB_HOST') : null,
             ),
             'port' => env('TENANT_SESSION_REAPER_DB_PORT', '3306'),
             'database' => null,
             'username' => env(
                 'TENANT_SESSION_REAPER_DB_USERNAME',
-                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_USERNAME') : null,
+                $testingConnectionFallback ? env('TENANT_PROVISIONER_DB_USERNAME') : null,
             ),
             'password' => env(
                 'TENANT_SESSION_REAPER_DB_PASSWORD',
-                $legacyCopyTestingFallback ? env('TENANT_PROVISIONER_DB_PASSWORD') : null,
+                $testingConnectionFallback ? env('TENANT_PROVISIONER_DB_PASSWORD') : null,
             ),
             'unix_socket' => env('TENANT_SESSION_REAPER_DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),

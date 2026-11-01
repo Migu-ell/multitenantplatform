@@ -45,6 +45,9 @@ test('receipt renders historical sale snapshots and repeated reads do not change
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
     for ($read = 0; $read < 2; $read++) {
         $this->get($url)->assertOk()
+            ->assertSee('Preview / print PDF')
+            ->assertSee('target="_blank"', false)
+            ->assertDontSee('window.print()', false)
             ->assertSee($reference)
             ->assertSee('Original item')->assertDontSee('Current catalog name')
             ->assertSee('₱25.50')->assertDontSee('₱99.99')

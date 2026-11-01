@@ -10,6 +10,7 @@ use App\Models\SaleItem;
 use App\Models\User;
 use App\Services\Forecasting\ForecastCache;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Vite;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ test('Manila midnight expires old status and pins queued history to its original
     Bus::fake();
     tenancy()->end();
     $first = forecastBatchPost($this, $tenant, $admin)->assertAccepted()
-        ->assertJsonPath('target_date', '2026-10-17')->json();
+        ->assertJsonPath('target_date', '2026-10-16')->json();
     $GLOBALS['forecast_batch_ids'][] = $first['batch_id'];
 
     Carbon::setTestNow(CarbonImmutable::parse('2026-10-16 16:05:00', 'UTC'));
@@ -109,24 +110,20 @@ function forecastBatchPost($test, $tenant, $admin)
 function forecastBatchResult(array $history): array
 {
     $count = count($history);
-    $holdout = min(28, intdiv($count, 4));
     $last = CarbonImmutable::parse($history[$count - 1]['date']);
     $forecasts = [];
-    for ($i = 1; $i <= 2; $i++) {
+    for ($i = 1; $i <= ForecastCache::HORIZON; $i++) {
         $forecasts[] = ['date' => $last->addDays($i)->toDateString(), 'predicted_qty' => 3.0,
             'lower_bound' => 2.0, 'upper_bound' => 4.0];
     }
 
     return [
         'model_version' => config('services.forecasting.model_version'), 'data_points' => $count,
-        'train_size' => $count - $holdout, 'test_size' => $holdout,
         'history_start' => $history[0]['date'], 'history_end' => $history[$count - 1]['date'],
-        'evaluation_start' => $history[$count - $holdout]['date'],
-        'evaluation_end' => $history[$count - 1]['date'], 'winner' => 'prophet',
+        'winner' => 'prophet',
         'models' => [
-            'baseline' => ['status' => 'evaluated', 'mae' => 3.0],
-            'sarima' => ['status' => 'refit_failed', 'mae' => 1.0, 'error' => 'Model is currently unavailable.'],
-            'prophet' => ['status' => 'selected', 'mae' => 2.0, 'forecasts' => $forecasts],
+            'baseline' => ['status' => 'standby'],
+            'prophet' => ['status' => 'selected', 'forecasts' => $forecasts],
         ],
     ];
 }
@@ -184,9 +181,9 @@ test('shortlist filters eligibility and services before global top ten and break
         ->and((float) $rows[0]->units_sold_30d)->toBe(156.0);
 });
 
-test('selected-only v3 result publishes tomorrow and revision change hides old batch', function (): void {
+test('v4 result publishes seven days starting today and revision change hides old batch', function (): void {
     [$tenant, $admin] = forecastBatchFixture();
-    $product = forecastBatchProduct('SYN-V3');
+    $product = forecastBatchProduct('SYN-V4');
     forecastBatchEligible($admin, $product);
     Bus::fake();
     tenancy()->end();
@@ -199,13 +196,13 @@ test('selected-only v3 result publishes tomorrow and revision change hides old b
         ->handle($cache, app(SelectRecentTopSellers::class), app(BuildProductHistory::class));
     $history = app(BuildProductHistory::class)->execute((string) $product->id);
     Http::fake(['http://forecast-test.invalid/forecast' => Http::response(forecastBatchResult($history))]);
-    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $product->id, $history, 2),
-        $history, 2, $first['batch_id'], (string) $product->id, $revision))->handle($cache);
+    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $product->id, $history, ForecastCache::HORIZON),
+        $history, ForecastCache::HORIZON, $first['batch_id'], (string) $product->id, $revision))->handle($cache);
     tenancy()->end();
     $complete = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->getJson($first['status_url'])->assertOk()->assertJsonPath('progress.completed', 1)->json();
-    expect($complete['products'][0]['forecast']['date'])->toBe($first['target_date'])
-        ->and((float) $complete['products'][0]['forecast']['predicted_qty'])->toBe(3.0);
+    expect($complete['products'][0]['forecasts'][0]['date'])->toBe($first['target_date'])
+        ->and((float) $complete['products'][0]['forecasts'][0]['predicted_qty'])->toBe(3.0);
 
     initializeTestTenant($tenant);
     $cache->invalidateTenant($tenant->id);
@@ -291,7 +288,7 @@ test('worker reuses a completed product forecast without contacting Python', fun
     forecastBatchEligible($admin, $product);
     $history = app(BuildProductHistory::class)->execute((string) $product->id);
     $cache = app(ForecastCache::class);
-    $key = $cache->key($tenant->id, (string) $product->id, $history, 2);
+    $key = $cache->key($tenant->id, (string) $product->id, $history, ForecastCache::HORIZON);
     $cache->store()->put($key, ['status' => 'complete', 'result' => forecastBatchResult($history)], 3600);
     Bus::fake();
     tenancy()->end();
@@ -302,7 +299,7 @@ test('worker reuses a completed product forecast without contacting Python', fun
         ->handle($cache, app(SelectRecentTopSellers::class), app(BuildProductHistory::class));
     $state = $cache->store()->get($cache->batchKey($first['batch_id']));
     expect($state['status'])->toBe('complete')
-        ->and($state['products'][0]['forecast']['date'])->toBe($first['target_date']);
+        ->and($state['products'][0]['forecasts'][0]['date'])->toBe($first['target_date']);
     Bus::assertNotDispatched(ForecastProductDemand::class);
     Http::assertNothingSent();
     $cache->store()->forget($key);
@@ -328,10 +325,10 @@ test('batch reports partial failure without exposing model diagnostics', functio
     $historyB = app(BuildProductHistory::class)->execute((string) $secondProduct->id);
     Http::fake(['http://forecast-test.invalid/forecast' => Http::sequence()
         ->push(['error' => 'unavailable'], 503)->push(forecastBatchResult($historyB))]);
-    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $firstProduct->id, $historyA, 2),
-        $historyA, 2, $batch['batch_id'], (string) $firstProduct->id, $revision))->handle($cache);
-    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $secondProduct->id, $historyB, 2),
-        $historyB, 2, $batch['batch_id'], (string) $secondProduct->id, $revision))->handle($cache);
+    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $firstProduct->id, $historyA, ForecastCache::HORIZON),
+        $historyA, ForecastCache::HORIZON, $batch['batch_id'], (string) $firstProduct->id, $revision))->handle($cache);
+    (new ForecastProductDemand($tenant->id, $cache->key($tenant->id, (string) $secondProduct->id, $historyB, ForecastCache::HORIZON),
+        $historyB, ForecastCache::HORIZON, $batch['batch_id'], (string) $secondProduct->id, $revision))->handle($cache);
     tenancy()->end();
     $response = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->getJson($batch['status_url'])->assertOk()
@@ -340,8 +337,8 @@ test('batch reports partial failure without exposing model diagnostics', functio
         ->assertJsonPath('progress.unavailable', 1)->json();
     expect(collect($response['products'])->pluck('status')->sort()->values()->all())->toBe(['complete', 'unavailable'])
         ->and(json_encode($response))->not->toContain('mae', 'winner', 'prophet', 'sarima');
-    $cache->store()->forget($cache->key($tenant->id, (string) $firstProduct->id, $historyA, 2));
-    $cache->store()->forget($cache->key($tenant->id, (string) $secondProduct->id, $historyB, 2));
+    $cache->store()->forget($cache->key($tenant->id, (string) $firstProduct->id, $historyA, ForecastCache::HORIZON));
+    $cache->store()->forget($cache->key($tenant->id, (string) $secondProduct->id, $historyB, ForecastCache::HORIZON));
 });
 
 test('worker accepts baseline winner and rejects malformed selected-only responses', function (string $case): void {
@@ -350,14 +347,13 @@ test('worker accepts baseline winner and rejects malformed selected-only respons
     forecastBatchEligible($admin, $product);
     $history = app(BuildProductHistory::class)->execute((string) $product->id);
     $cache = app(ForecastCache::class);
-    $key = $cache->key($tenant->id, (string) $product->id, $history, 2);
+    $key = $cache->key($tenant->id, (string) $product->id, $history, ForecastCache::HORIZON);
     $result = forecastBatchResult($history);
     if ($case === 'baseline') {
+        $points = array_map(fn ($row) => ['date' => $row['date'], 'predicted_qty' => $row['predicted_qty']], $result['models']['prophet']['forecasts']);
         $result['winner'] = 'baseline';
-        $result['models']['baseline'] = ['status' => 'selected', 'mae' => 0.5,
-            'forecasts' => $result['models']['prophet']['forecasts']];
-        $result['models']['sarima'] = ['status' => 'evaluated', 'mae' => 1.0];
-        $result['models']['prophet'] = ['status' => 'evaluated', 'mae' => 2.0];
+        $result['models']['baseline'] = ['status' => 'selected', 'forecasts' => $points];
+        $result['models']['prophet'] = ['status' => 'unavailable', 'error' => 'Model is currently unavailable.'];
     } elseif ($case === 'version') {
         $result['model_version'] = 'old';
     } elseif ($case === 'winner') {
@@ -366,12 +362,18 @@ test('worker accepts baseline winner and rejects malformed selected-only respons
         $result['models']['baseline']['forecasts'] = $result['models']['prophet']['forecasts'];
     } elseif ($case === 'date') {
         $result['models']['prophet']['forecasts'][1]['date'] = $history[count($history) - 1]['date'];
+    } elseif ($case === 'count') {
+        array_pop($result['models']['prophet']['forecasts']);
+    } elseif ($case === 'bounds') {
+        $result['models']['prophet']['forecasts'][0]['lower_bound'] = 4;
+    } elseif ($case === 'missing-bound') {
+        unset($result['models']['prophet']['forecasts'][0]['upper_bound']);
     }
     Http::fake(['http://forecast-test.invalid/forecast' => Http::response($result)]);
-    (new ForecastProductDemand($tenant->id, $key, $history, 2))->handle($cache);
+    (new ForecastProductDemand($tenant->id, $key, $history, ForecastCache::HORIZON))->handle($cache);
     expect($cache->store()->get($key)['status'])->toBe($case === 'baseline' ? 'complete' : 'unavailable');
     $cache->store()->forget($key);
-})->with(['baseline', 'version', 'winner', 'future', 'date']);
+})->with(['baseline', 'version', 'winner', 'future', 'date', 'count', 'bounds', 'missing-bound']);
 
 test('queue configuration and tenant context guard fitting', function (): void {
     config(['queue.connections.redis.retry_after' => 95]);
@@ -381,8 +383,139 @@ test('queue configuration and tenant context guard fitting', function (): void {
     $product = forecastBatchProduct('SYN-CONTEXT');
     forecastBatchEligible($admin, $product);
     $history = app(BuildProductHistory::class)->execute((string) $product->id);
-    $job = new ForecastProductDemand($tenant->id, 'synthetic-key', $history, 2);
+    $job = new ForecastProductDemand($tenant->id, 'synthetic-key', $history, ForecastCache::HORIZON);
     tenancy()->end();
     expect(fn () => $job->handle(app(ForecastCache::class)))->toThrow(RuntimeException::class);
     Http::assertNothingSent();
+});
+
+test('seven dated results are reused beyond an hour and survive batch-cache loss without another fit', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-30 06:00:00', 'Asia/Manila'));
+    [$tenant, $admin] = forecastBatchFixture();
+    $product = forecastBatchProduct('SYN-DAILY-REUSE');
+    forecastBatchEligible($admin, $product);
+    Bus::fake();
+    tenancy()->end();
+    $first = forecastBatchPost($this, $tenant, $admin)->assertAccepted()
+        ->assertJsonPath('target_date', '2026-10-30')->assertJsonPath('horizon', 7)
+        ->assertJsonPath('forecast_end_date', '2026-11-05')->json();
+    $GLOBALS['forecast_batch_ids'][] = $first['batch_id'];
+    initializeTestTenant($tenant);
+    $cache = app(ForecastCache::class);
+    $revision = $cache->revision($tenant->id);
+    $history = app(BuildProductHistory::class)->execute((string) $product->id);
+    $key = $cache->key($tenant->id, (string) $product->id, $history, 7);
+    (new PrepareForecastBatch($tenant->id, $first['batch_id'], $revision, $first['target_date']))
+        ->handle($cache, app(SelectRecentTopSellers::class), app(BuildProductHistory::class));
+    Http::fake(['http://forecast-test.invalid/forecast' => Http::response(forecastBatchResult($history))]);
+    (new ForecastProductDemand($tenant->id, $key, $history, 7, $first['batch_id'], (string) $product->id, $revision))->handle($cache);
+    $complete = $cache->store()->get($cache->batchKey($first['batch_id']));
+    expect($complete['products'][0]['forecasts'])->toHaveCount(7)
+        ->and(array_column($complete['products'][0]['forecasts'], 'date'))->toBe([
+            '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05',
+        ]);
+    $store = $cache->store()->getStore();
+    $ttl = $store->getRedis()->connection('cache')->ttl($store->getPrefix().$key);
+    expect($ttl)->toBeGreaterThan(64790)->toBeLessThanOrEqual(64800);
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-30 09:00:00', 'Asia/Manila'));
+    tenancy()->end();
+    forecastBatchPost($this, $tenant, $admin)->assertOk()->assertJsonPath('generated_at', $complete['generated_at']);
+    Bus::assertDispatchedTimes(PrepareForecastBatch::class, 1);
+    initializeTestTenant($tenant);
+    $cache->store()->forget($cache->batchKey($first['batch_id']));
+    tenancy()->end();
+    forecastBatchPost($this, $tenant, $admin)->assertAccepted();
+    initializeTestTenant($tenant);
+    (new PrepareForecastBatch($tenant->id, $first['batch_id'], $revision, $first['target_date']))
+        ->handle($cache, app(SelectRecentTopSellers::class), app(BuildProductHistory::class));
+    $recovered = $cache->store()->get($cache->batchKey($first['batch_id']));
+    expect($recovered['status'])->toBe('complete')->and($recovered['generated_at'])->toBe($complete['generated_at']);
+    Http::assertSentCount(1);
+    $cache->store()->forget($key);
+});
+
+test('a result finishing after Manila midnight is discarded instead of being published for yesterday', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-30 23:59:00', 'Asia/Manila'));
+    [$tenant, $admin] = forecastBatchFixture();
+    $product = forecastBatchProduct('SYN-LATE-FIT');
+    forecastBatchEligible($admin, $product);
+    $history = app(BuildProductHistory::class)->execute((string) $product->id);
+    $cache = app(ForecastCache::class);
+    $key = $cache->key($tenant->id, (string) $product->id, $history, 7);
+    Http::fake(['http://forecast-test.invalid/forecast' => function () use ($history) {
+        Carbon::setTestNow(CarbonImmutable::parse('2026-10-31 00:01:00', 'Asia/Manila'));
+
+        return Http::response(forecastBatchResult($history));
+    }]);
+    (new ForecastProductDemand($tenant->id, $key, $history, 7))->handle($cache);
+    expect($cache->store()->get($key))->toBeNull();
+    Http::assertSentCount(1);
+});
+
+test('a malformed cached model result is recomputed rather than marked complete', function (): void {
+    [$tenant, $admin] = forecastBatchFixture();
+    $product = forecastBatchProduct('SYN-BAD-CACHE');
+    forecastBatchEligible($admin, $product);
+    $history = app(BuildProductHistory::class)->execute((string) $product->id);
+    $cache = app(ForecastCache::class);
+    $key = $cache->key($tenant->id, (string) $product->id, $history, 7);
+    $bad = forecastBatchResult($history);
+    array_pop($bad['models']['prophet']['forecasts']);
+    $cache->store()->put($key, ['status' => 'complete', 'result' => $bad], 300);
+    Bus::fake();
+    tenancy()->end();
+    $first = forecastBatchPost($this, $tenant, $admin)->assertAccepted()->json();
+    $GLOBALS['forecast_batch_ids'][] = $first['batch_id'];
+    initializeTestTenant($tenant);
+    (new PrepareForecastBatch($tenant->id, $first['batch_id'], $cache->revision($tenant->id), $first['target_date']))
+        ->handle($cache, app(SelectRecentTopSellers::class), app(BuildProductHistory::class));
+    expect($cache->store()->get($cache->batchKey($first['batch_id']))['products'][0]['status'])->toBe('pending');
+    Bus::assertDispatchedTimes(ForecastProductDemand::class, 1);
+    $cache->store()->forget($key);
+});
+
+test('renders the implemented forecast view for isolated synthetic browser checks', function (): void {
+    [$tenant, $admin] = forecastBatchFixture();
+    $this->withVite();
+    app(Vite::class)->useHotFile(storage_path('framework/testing/forecast-no-hot-file'));
+    tenancy()->end();
+    $html = $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get('http://'.$tenant->domains->first()->domain.'/analytics')->assertOk()->getContent();
+    $html = str_replace('http://'.$tenant->domains->first()->domain, 'http://localhost:18084', $html);
+    file_put_contents(storage_path('framework/testing/forecast-next-preview.html'), $html);
+    expect($html)->toContain('forecast-day-select', 'forecast-window');
+});
+
+test('submission crossing Manila midnight returns a batch for the new day', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-30 23:59:59', 'Asia/Manila'));
+    [$tenant, $admin] = forecastBatchFixture();
+    $submitted = [];
+    Bus::partialMock()->shouldReceive('dispatch')->twice()->andReturnUsing(function ($job) use (&$submitted) {
+        $submitted[] = $job->targetDate;
+        $GLOBALS['forecast_batch_ids'][] = $job->batchId;
+        if (count($submitted) === 1) {
+            Carbon::setTestNow(CarbonImmutable::parse('2026-10-31 00:00:01', 'Asia/Manila'));
+        }
+    });
+    tenancy()->end();
+    forecastBatchPost($this, $tenant, $admin)->assertAccepted()->assertJsonPath('target_date', '2026-10-31');
+    expect($submitted)->toBe(['2026-10-30', '2026-10-31']);
+});
+
+test('submission retries a changed history revision before returning its status URL', function (): void {
+    [$tenant, $admin] = forecastBatchFixture();
+    $initial = app(ForecastCache::class)->revision($tenant->id);
+    $submitted = [];
+    Bus::partialMock()->shouldReceive('dispatch')->twice()->andReturnUsing(function ($job) use (&$submitted, $tenant) {
+        $submitted[] = $job->revision;
+        $GLOBALS['forecast_batch_ids'][] = $job->batchId;
+        if (count($submitted) === 1) {
+            app(ForecastCache::class)->invalidateTenant($tenant->id);
+        }
+    });
+    tenancy()->end();
+    $response = forecastBatchPost($this, $tenant, $admin)->assertAccepted()->json();
+    expect($submitted)->toHaveCount(2)->and($submitted[0])->toBe($initial)->and($submitted[1])->not->toBe($initial);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->getJson($response['status_url'])->assertAccepted();
 });

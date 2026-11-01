@@ -9,6 +9,16 @@ use Illuminate\Validation\Rule;
 
 class ProfileUpdateRequest extends FormRequest
 {
+    public function authorize(): bool
+    {
+        $user = $this->user();
+
+        return $user !== null
+            && $user->role === 'shop_admin'
+            && $user->is_active
+            && $user->belongsToCurrentTenant();
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *

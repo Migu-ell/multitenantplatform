@@ -61,8 +61,8 @@
                         <p class="font-semibold text-ink">{{ $import['queued'] ? 'Waiting to import' : 'Adding and updating products' }}</p>
                         <p class="text-app-body-sm text-ink-muted">You can leave this page and check the result later. Please do not submit the import again.</p>
                     </div>
-                    <button type="button" class="btn-secondary ml-auto" x-on:click="refresh" x-bind:disabled="loading">
-                        Refresh status
+                    <button type="button" class="btn-secondary ml-auto h-11 w-11 shrink-0 p-0" x-on:click="refresh" x-bind:disabled="loading" x-bind:aria-busy="loading.toString()" aria-label="Refresh import status" title="Refresh import status">
+                        <x-lucide name="refresh-cw" class="h-4 w-4" aria-hidden="true" />
                     </button>
                 </div>
                 <p

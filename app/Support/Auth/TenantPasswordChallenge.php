@@ -114,6 +114,7 @@ final class TenantPasswordChallenge
      * The callback receives locked, freshly authorized target and actor models. Cache is consumed
      * inside the database transaction, so a cache failure rolls the mutation back; the account
      * lock remains held through commit. A database commit failure may require a fresh code.
+     * Do not retry this callback: Redis consumption cannot be rolled back with SQL.
      */
     public function complete(
         string $challengeId,
@@ -193,7 +194,7 @@ final class TenantPasswordChallenge
                     }
 
                     return $result;
-                }, 3);
+                }, 1);
             });
     }
 

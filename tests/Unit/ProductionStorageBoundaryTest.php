@@ -24,8 +24,7 @@ test('tenant storage is persistent for every tenant-aware production service', f
     $sections = [
         productionComposeSection($compose, 'x-app: &app', 'services:'),
         productionComposeSection($compose, '  central-provisioning-worker:', '  scheduler:'),
-        productionComposeSection($compose, '  tenant-migrator:', '  legacy-cutover:'),
-        productionComposeSection($compose, '  legacy-cutover:', '  mysql-grant-reconciler:'),
+        productionComposeSection($compose, '  tenant-migrator:', '  mysql-grant-reconciler:'),
     ];
 
     foreach ($sections as $section) {
@@ -39,6 +38,8 @@ test('tenant storage is persistent for every tenant-aware production service', f
     expect($sections[0])
         ->toContain('/var/www/html/storage/framework:size=128m')
         ->toContain('read_only: true');
+
+    expect($compose)->not->toContain('  legacy-cutover:', 'tenancy:copy-central-data', 'SAAS_GRANT_PROFILE: cutover');
 });
 
 test('nginx receives only the central public storage directory', function (): void {

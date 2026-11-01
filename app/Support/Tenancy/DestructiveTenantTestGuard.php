@@ -32,7 +32,6 @@ final class DestructiveTenantTestGuard
 
         foreach ([
             'central',
-            'legacy_copy_source',
             'tenant_lifecycle_lock',
             'tenant_provisioner',
             'tenant_session_reaper',
@@ -55,8 +54,5 @@ final class DestructiveTenantTestGuard
             throw new LogicException('Destructive tenant test operations require the central testing database.');
         }
 
-        if (config('database.connections.legacy_copy_source.database') !== 'testing') {
-            throw new LogicException('Destructive tenant tests require the legacy source testing database.');
-        }
     }
 }

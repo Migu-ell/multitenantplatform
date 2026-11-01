@@ -68,10 +68,11 @@ def profile():
             assert volume.get('type') == 'bind' and volume.get('read_only'), f'{name}: {target}'
             assert Path(volume.get('source', '')).resolve() == expected_source, f'{name}: {filename}'
     for name in ['php', 'worker', 'central-provisioning-worker', 'scheduler',
-                 'central-migrator', 'tenant-migrator', 'legacy-cutover']:
+                 'central-migrator', 'tenant-migrator']:
         env_config = services[name]['environment']
         assert all(env_config.get(key) == value for key, value in LIMITS.items()), name
         assert env_config['SAAS_VERIFY_GRANTS'] == 'true', name
+    assert 'legacy-cutover' not in services
     assert '--queue=tenant,default' in services['worker']['command']
     assert '--queue=provisioning' in services['central-provisioning-worker']['command']
     assert services['scheduler']['command'] == ['php', 'artisan', 'schedule:work']

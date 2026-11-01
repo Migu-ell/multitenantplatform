@@ -32,7 +32,7 @@ test_environment=(
     APP_ENV=testing SESSION_DRIVER=array SESSION_CONNECTION=central
     CACHE_STORE=array QUEUE_CONNECTION=sync
     TENANCY_DATABASE_PREFIX=testing_ DB_DATABASE=testing
-    CENTRAL_DB_DATABASE=testing LEGACY_COPY_SOURCE_DB_DATABASE=testing
+    CENTRAL_DB_DATABASE=testing
 )
 ./vendor/bin/sail exec -T laravel.test env "${test_environment[@]}" \
     ./vendor/bin/pest tests/Feature/Tenancy/OfflineSaleSyncTest.php \

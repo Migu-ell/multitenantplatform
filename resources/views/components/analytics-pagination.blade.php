@@ -5,15 +5,15 @@
     @if ($showControls || $paginator->hasPages())
         <nav aria-label="{{ $label }}" class="flex items-center gap-2">
             @if ($paginator->onFirstPage())
-                <button type="button" class="btn-secondary px-3" disabled>Previous</button>
+                <button type="button" class="btn-secondary px-3" disabled><x-lucide name="chevron-left" class="h-4 w-4" aria-hidden="true" /> Previous</button>
             @else
-                <a href="{{ $paginator->previousPageUrl() }}" rel="prev" class="btn-secondary px-3">Previous</a>
+                <a href="{{ $paginator->previousPageUrl() }}" rel="prev" class="btn-secondary px-3"><x-lucide name="chevron-left" class="h-4 w-4" aria-hidden="true" /> Previous</a>
             @endif
-            <span class="whitespace-nowrap tabular-nums">{{ $paginator->currentPage() }} / {{ $paginator->lastPage() }}</span>
+            <span class="whitespace-nowrap tabular-nums" aria-label="Page {{ $paginator->currentPage() }} of {{ $paginator->lastPage() }}">{{ $paginator->currentPage() }} / {{ $paginator->lastPage() }}</span>
             @if ($paginator->hasMorePages())
-                <a href="{{ $paginator->nextPageUrl() }}" rel="next" class="btn-secondary px-3">Next</a>
+                <a href="{{ $paginator->nextPageUrl() }}" rel="next" class="btn-secondary px-3">Next <x-lucide name="chevron-right" class="h-4 w-4" aria-hidden="true" /></a>
             @else
-                <button type="button" class="btn-secondary px-3" disabled>Next</button>
+                <button type="button" class="btn-secondary px-3" disabled>Next <x-lucide name="chevron-right" class="h-4 w-4" aria-hidden="true" /></button>
             @endif
         </nav>
     @endif

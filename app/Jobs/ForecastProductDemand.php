@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Services\Forecasting\ForecastCache;
+use App\Services\Forecasting\ForecastResult;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -50,15 +51,15 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
         if ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision) {
             return;
         }
-        $targetDate = CarbonImmutable::parse($this->history[count($this->history) - 1]['date'])->addDays(2)->toDateString();
-        if ($this->batchId !== null && CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString() !== $targetDate) {
+        $targetDate = CarbonImmutable::parse($this->history[count($this->history) - 1]['date'])->addDay()->toDateString();
+        if (! $cache->isCurrentDay($targetDate)) {
             return;
         }
         $existing = $cache->store()->get($this->cacheKey);
-        if (($existing['status'] ?? null) === 'complete') {
-            $tomorrow = self::tomorrow($existing['result'], $targetDate);
-            if ($tomorrow !== null) {
-                $this->finishBatch($cache, 'complete', $tomorrow);
+        if (($existing['status'] ?? null) === 'complete' && is_array($existing['result'] ?? null)) {
+            $points = ForecastResult::points($existing['result'], $this->history, $this->horizon);
+            if ($points !== null) {
+                $this->finishBatch($cache, 'complete', $points, $existing['result']['generated_at'] ?? null);
 
                 return;
             }
@@ -78,11 +79,12 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
             }
             $result['generated_at'] = now()->toIso8601String();
             $result['assumptions'] = 'Complete Manila calendar days; days without recorded sales are zero. Closures, missing records and stockouts are not distinguished.';
-            if ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision) {
+            if (! $cache->isCurrentDay($targetDate)
+                || ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision)) {
                 return;
             }
-            $cache->store()->put($this->cacheKey, ['status' => 'complete', 'result' => $result], 3600);
-            $this->finishBatch($cache, 'complete', self::tomorrow($result, $targetDate));
+            $cache->store()->put($this->cacheKey, ['status' => 'complete', 'result' => $result], $cache->expiresAt($targetDate));
+            $this->finishBatch($cache, 'complete', ForecastResult::points($result, $this->history, $this->horizon), $result['generated_at']);
         } catch (Throwable $exception) {
             Log::warning('Forecast computation unavailable.', ['exception' => $exception::class]);
             $this->unavailable($cache);
@@ -96,94 +98,17 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
 
     private function validResult(array $result): bool
     {
-        $count = count($this->history);
-        $holdout = min(28, intdiv($count, 4));
-        if (($result['model_version'] ?? null) !== config('services.forecasting.model_version')
-            || ($result['data_points'] ?? null) !== $count
-            || ($result['train_size'] ?? null) !== $count - $holdout
-            || ($result['test_size'] ?? null) !== $holdout
-            || ($result['history_start'] ?? null) !== $this->history[0]['date']
-            || ($result['history_end'] ?? null) !== $this->history[$count - 1]['date']
-            || ($result['evaluation_start'] ?? null) !== $this->history[$count - $holdout]['date']
-            || ($result['evaluation_end'] ?? null) !== $this->history[$count - 1]['date']
-            || ! is_array($result['models'] ?? null)
-            || count($result['models']) !== 3) {
-            return false;
-        }
-        $scores = [];
-        $available = [];
-        $start = CarbonImmutable::parse($this->history[$count - 1]['date'])->addDay();
-        foreach (['baseline', 'sarima', 'prophet'] as $name) {
-            $model = $result['models'][$name] ?? null;
-            if (! is_array($model)) {
-                return false;
-            }
-            if (($model['status'] ?? null) === 'unavailable' && $name !== 'baseline') {
-                if (($model['error'] ?? null) !== 'Model is currently unavailable.' || isset($model['mae']) || isset($model['forecasts'])) {
-                    return false;
-                }
-
-                continue;
-            }
-            $status = $model['status'] ?? null;
-            if (! in_array($status, ['selected', 'evaluated', 'refit_failed'], true) || ! $this->quantity($model['mae'] ?? null)
-                || ($name === 'baseline' && $status === 'refit_failed')) {
-                return false;
-            }
-            $scores[$name] = $model['mae'];
-            if ($status !== 'selected') {
-                if (isset($model['forecasts']) || ($status === 'refit_failed' && ($model['error'] ?? null) !== 'Model is currently unavailable.')) {
-                    return false;
-                }
-
-                continue;
-            }
-            if (! is_array($model['forecasts'] ?? null) || ! array_is_list($model['forecasts'])
-                || count($model['forecasts']) !== $this->horizon) {
-                return false;
-            }
-            $available[] = $name;
-            foreach ($model['forecasts'] as $index => $row) {
-                if (! is_array($row) || ($row['date'] ?? null) !== $start->addDays($index)->toDateString()
-                    || ! $this->quantity($row['predicted_qty'] ?? null)) {
-                    return false;
-                }
-                $hasBounds = array_key_exists('lower_bound', $row) || array_key_exists('upper_bound', $row);
-                if ($hasBounds && (! $this->quantity($row['lower_bound'] ?? null) || ! $this->quantity($row['upper_bound'] ?? null)
-                    || $row['lower_bound'] > $row['predicted_qty'] || $row['upper_bound'] < $row['predicted_qty'])) {
-                    return false;
-                }
-            }
-        }
-        $winner = $result['winner'] ?? null;
-        if (! is_string($winner) || $available !== [$winner]) {
-            return false;
-        }
-        $ranking = array_keys($scores);
-        usort($ranking, fn (string $left, string $right): int => ($scores[$left] <=> $scores[$right]) ?: (array_search($left, ['baseline', 'sarima', 'prophet'], true) <=> array_search($right, ['baseline', 'sarima', 'prophet'], true)));
-        foreach ($ranking as $name) {
-            if ($name === $winner) {
-                return true;
-            }
-            if (($result['models'][$name]['status'] ?? null) !== 'refit_failed') {
-                return false;
-            }
-        }
-
-        return false;
-    }
-
-    private function quantity(mixed $value): bool
-    {
-        return (is_int($value) || is_float($value)) && is_finite((float) $value) && $value >= 0 && $value <= 1000000;
+        return ForecastResult::points($result, $this->history, $this->horizon) !== null;
     }
 
     private function unavailable(ForecastCache $cache): void
     {
-        if ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision) {
+        $targetDate = CarbonImmutable::parse($this->history[count($this->history) - 1]['date'])->addDay()->toDateString();
+        if (! $cache->isCurrentDay($targetDate)
+            || ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision)) {
             return;
         }
-        $cache->store()->put($this->cacheKey, ['status' => 'unavailable', 'error' => 'Forecasting is currently unavailable. Try again later.'], 300);
+        $cache->store()->put($this->cacheKey, ['status' => 'unavailable', 'error' => 'Forecasting is currently unavailable. Try again later.'], $cache->expiresAt($targetDate, 300));
         $this->finishBatch($cache, 'unavailable', null);
     }
 
@@ -198,23 +123,25 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
         return null;
     }
 
-    private function finishBatch(ForecastCache $cache, string $status, ?array $forecast): void
+    private function finishBatch(ForecastCache $cache, string $status, ?array $forecasts, ?string $generatedAt = null): void
     {
         if ($this->batchId === null || $this->productId === null) {
             return;
         }
         $store = $cache->store();
         $lock = $store->lock('batch-lock:'.$this->batchId, 10);
-        $lock->block(5, function () use ($cache, $store, $status, $forecast): void {
+        $lock->block(5, function () use ($cache, $store, $status, $forecasts, $generatedAt): void {
             $key = $cache->batchKey($this->batchId);
             $state = $store->get($key);
-            if (! is_array($state) || ($state['revision'] ?? null) !== $this->revision || $cache->revision($this->tenantId) !== $this->revision) {
+            if (! is_array($state) || ($state['revision'] ?? null) !== $this->revision
+                || $cache->revision($this->tenantId) !== $this->revision || ! $cache->isCurrentDay($state['target_date'])) {
                 return;
             }
             foreach ($state['products'] as &$product) {
                 if ($product['id'] === $this->productId && $product['status'] === 'pending') {
                     $product['status'] = $status;
-                    $product['forecast'] = $forecast;
+                    $product['forecasts'] = $forecasts ?? [];
+                    $product['generated_at'] = $generatedAt;
                     $state['progress'][$status === 'complete' ? 'completed' : 'unavailable']++;
                     break;
                 }
@@ -222,9 +149,9 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
             unset($product);
             if ($state['progress']['completed'] + $state['progress']['unavailable'] >= $state['progress']['total']) {
                 $state['status'] = 'complete';
-                $state['generated_at'] = now()->toIso8601String();
+                $state['generated_at'] = collect($state['products'])->pluck('generated_at')->filter()->max() ?? now()->toIso8601String();
             }
-            $store->put($key, $state, $state['status'] === 'complete' && $state['progress']['unavailable'] > 0 ? 300 : 3600);
+            $store->put($key, $state, $cache->batchExpiresAt($state));
         });
     }
 }

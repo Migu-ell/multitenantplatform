@@ -1,5 +1,7 @@
 @import "./import-wizard.css";
 @import "./legal.css";
+@import "./workspace-hci.css";
+@import "./workspace-mobile.css";
 
 @tailwind base;
 @tailwind components;
@@ -1089,6 +1091,12 @@ input[type="number"] {
     .form-control {
         @apply rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10;
     }
+
+    select.form-control:not([multiple]),
+    .workspace-period-control select {
+        padding-right: 2.5rem;
+        background-position: right 0.75rem center;
+    }
 }
 @layer utilities {
     .app-sidebar-surface {
@@ -1221,4 +1229,180 @@ body[data-tenant-theme="evergreen"] input[name="theme"]:checked + span .appearan
 body[data-tenant-theme="graphite"] input[name="theme"]:checked + span .appearance-check {
     border-color: var(--appearance-action);
     background-color: var(--appearance-action);
+}
+
+/* Reports opt into document scrolling on mobile; desktop geometry stays untouched. */
+@media (max-width: 1023.98px) {
+    body[data-mobile-reports] {
+        overflow: visible;
+    }
+
+    body[data-mobile-reports] .admin-page-frame {
+        height: auto;
+        min-height: 100dvh;
+    }
+
+    body[data-mobile-reports] .admin-page-content,
+    body[data-mobile-reports] .reports-panel,
+    body[data-mobile-reports] .reports-feed {
+        overflow: visible;
+        flex: none;
+    }
+
+    body[data-mobile-reports] .admin-page-inner,
+    body[data-mobile-reports] .reports-page {
+        height: auto;
+    }
+
+    body[data-mobile-reports] .admin-page-inner {
+        padding: 16px;
+    }
+
+    body[data-mobile-reports] .reports-content {
+        flex: none;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    body[data-mobile-reports] .reports-hero {
+        padding: 12px 16px;
+    }
+
+    body[data-mobile-reports] .reports-hero-content {
+        gap: 8px;
+    }
+
+    body[data-mobile-reports] .reports-hero-title {
+        margin-top: 4px;
+        font-size: 20px;
+        line-height: 24px;
+    }
+
+    body[data-mobile-reports] .reports-hero-meta {
+        margin-top: 4px;
+    }
+
+    body[data-mobile-reports] .reports-actions {
+        display: grid;
+        width: 100%;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+        gap: 12px;
+    }
+
+    body[data-mobile-reports] .reports-actions > * {
+        min-width: 0;
+        min-height: 44px;
+    }
+
+    body[data-mobile-reports] .reports-metrics .metric-card {
+        min-height: 80px;
+        border-radius: 8px;
+    }
+
+    body[data-mobile-reports] .reports-metrics .metric-card-label {
+        text-transform: none;
+        overflow-wrap: anywhere;
+    }
+
+    body[data-mobile-reports] .reports-activity {
+        overflow-wrap: anywhere;
+    }
+
+    body[data-mobile-reports] .reports-activity > div:first-child {
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    body[data-mobile-reports] .reports-activity summary {
+        min-height: 44px;
+    }
+
+    body[data-mobile-reports] .reports-search {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 44px;
+        gap: 12px;
+    }
+
+    body[data-mobile-reports] .reports-search > div {
+        min-width: 0;
+    }
+
+    body[data-mobile-reports] .reports-search-input,
+    body[data-mobile-reports] .reports-search > a {
+        grid-column: 1 / -1;
+    }
+
+    body[data-mobile-reports] .reports-search > button {
+        width: 44px;
+        height: 44px;
+    }
+
+    body[data-mobile-reports] .reports-tenant-row {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr) auto 12px;
+        grid-template-areas: "icon identity identity chevron" ". count status chevron";
+        column-gap: 12px;
+        row-gap: 8px;
+        padding: 16px;
+        overflow-wrap: anywhere;
+    }
+
+    body[data-mobile-reports] .reports-tenant-row > span:first-child {
+        grid-area: icon;
+    }
+
+    body[data-mobile-reports] .reports-tenant-identity {
+        grid-area: identity;
+    }
+
+    body[data-mobile-reports] .reports-tenant-status {
+        grid-area: status;
+        align-self: start;
+    }
+
+    body[data-mobile-reports] .reports-tenant-count {
+        grid-area: count;
+        min-width: 0;
+    }
+
+    body[data-mobile-reports] .reports-tenant-chevron {
+        grid-area: chevron;
+    }
+
+    body[data-mobile-reports] .reports-panel > div:last-child > div {
+        justify-content: center;
+    }
+
+    body[data-mobile-reports] .reports-panel nav {
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+
+    body[data-mobile-reports] .app-sidebar-surface {
+        max-width: calc(100% - 48px);
+    }
+
+    body[data-mobile-reports] .reports-filter-modal > div:last-child {
+        padding: 16px;
+    }
+
+    body[data-mobile-reports] .reports-filter-form {
+        max-height: calc(100dvh - 32px);
+        padding: 16px;
+        overscroll-behavior: contain;
+    }
+
+    body[data-mobile-reports] .reports-filter-form input,
+    body[data-mobile-reports] .reports-filter-form select {
+        min-width: 0;
+        max-width: 100%;
+        font-size: 16px;
+    }
+
+    body[data-mobile-reports] .reports-filter-actions {
+        position: sticky;
+        bottom: -16px;
+        margin-inline: -16px;
+        padding: 16px;
+        background: rgb(var(--magjp-color-surface));
+    }
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import shopDashboardPoller from '../../../resources/js/shop-dashboard-poller.js';
+import inventoryImportStatus from '../../../resources/js/inventory-import-status.js';
+import provisioningPoller from '../../../resources/js/provisioning-poller.js';
 
 const timers = new Map();
 let nextTimer = 0;
@@ -28,6 +30,49 @@ globalThis.window = {
 const poller = shopDashboardPoller({
     summaryEndpoint: '/page-summary/products',
 });
+assert.equal(poller.summaryLabel('Sales This Month'), 'Transactions this month');
+assert.equal(poller.summaryLabel('Revenue Today'), 'Revenue today');
+assert.equal(poller.summaryLabel('Active Products'), 'Active Products');
+assert.equal(poller.paymentLabel(null), 'Not Recorded');
+assert.equal(poller.paymentLabel('cash'), 'Cash');
+assert.equal(poller.mobileStatusText, poller.freshnessText);
+assert.equal(poller.statusText, poller.freshnessText);
+assert.equal(poller.statusText.includes('Auto-refresh on'), false);
+const importStatus = inventoryImportStatus();
+assert.equal(importStatus.freshnessLabel(), 'Checking for updates…');
+importStatus.updatedAt = '2026-10-31T04:00:00.000Z';
+assert.match(importStatus.freshnessLabel(), /^Updated /);
+assert.equal(importStatus.freshnessLabel().includes('Auto-refresh on'), false);
+importStatus.offline = true;
+assert.match(importStatus.freshnessLabel(), /^Offline\./);
+importStatus.offline = false;
+importStatus.delayed = true;
+assert.match(importStatus.freshnessLabel(), /^Update delayed\./);
+const provisioning = provisioningPoller({
+    tenants: [{ id: 'test-shop', status: 'provisioning' }],
+    initialUpdatedAt: new Date().toISOString(),
+});
+assert.equal(provisioning.freshnessText(), 'Last updated just now.');
+assert.equal(provisioning.freshnessText().includes('Auto-refresh on'), false);
+provisioning.online = false;
+assert.match(provisioning.freshnessText(), /^Offline\./);
+provisioning.online = true;
+provisioning.updateError = 'temporary';
+assert.match(provisioning.freshnessText(), /^Update delayed\./);
+provisioning.updateError = null;
+provisioning.inFlight = true;
+assert.match(provisioning.freshnessText(), /^Refreshing status\./);
+provisioning.inFlight = false;
+provisioning.records['test-shop'].status = 'active';
+provisioning.records['test-shop'].terminal = true;
+assert.match(provisioning.freshnessText(), /^Automatic updates stopped\./);
+for (const state of ['offline', 'paused', 'retrying', 'session-ended']) {
+    poller.visualState = state;
+    poller.failureCount = state === 'retrying' ? 1 : 0;
+    assert.equal(poller.mobileStatusText, poller.statusText, `${state} must retain the full status message on mobile`);
+}
+poller.visualState = 'healthy';
+poller.failureCount = 0;
 const inFlight = poller.refresh();
 assert.equal(poller.isFetching, true);
 poller.destroy();

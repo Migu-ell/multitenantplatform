@@ -46,8 +46,8 @@
                     required
                 />
 
-                <x-input label="Password" name="password" type="password" placeholder="At least 12 characters" required />
-                <p class="-mt-3 text-xs text-slate-600">If it is forgotten, reset it with a code sent to the shop administrator email.</p>
+                <x-input label="Temporary password" name="password" type="password" placeholder="At least 12 characters" required />
+                <p class="-mt-3 text-xs text-slate-600">Give this password to the staff member securely. They must choose a personal password when they first sign in. Forgotten passwords are reset by the shop administrator.</p>
 
                 <div class="pt-4 flex justify-end gap-3">
                     <x-button href="{{ route('app.staff.index') }}" variant="secondary">

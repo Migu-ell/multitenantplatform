@@ -20,6 +20,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -120,6 +121,8 @@ test('history routes reject cashiers and cross-host sessions while matching shop
 
     $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $a->id])
         ->get(historyUrl($a, '/history-imports'))->assertForbidden();
+    $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $a->id])
+        ->get(historyUrl($a, '/history-imports/'.$batchA->id))->assertForbidden();
     $this->actingAs($adminA, 'web')->withSession(['tenant_context_id' => $a->id])
         ->get(historyUrl($b, '/history-imports'))->assertForbidden();
     $this->actingAs($adminA, 'web')->withSession(['tenant_context_id' => $a->id])
@@ -240,6 +243,48 @@ test('queued history job carries only identifiers and rejects a wrong tenant con
         ->and($batch->fresh()->status)->toBe('completed');
 });
 
+test('already confirmed queued history recovers and commits once after the HTTP history flag is disabled', function (): void {
+    [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
+    initializeTestTenant($tenant);
+    $product = Product::query()->create([
+        'sku' => 'HIST-1', 'name' => 'Queued history item', 'price' => '20.00',
+        'cost' => '1.00', 'stock' => 17,
+    ]);
+    Queue::fake();
+    config()->set('imports.history.queue_threshold_records', 0);
+    $batch = historyPrepare($admin, historySalesCsv());
+    $confirmed = app(ConfirmHistoricalImportAction::class)->execute(
+        $batch, $admin, (int) $batch->version, $batch->confirmation_token,
+    );
+    expect($confirmed['queued'])->toBeTrue()
+        ->and($batch->fresh()->status)->toBe('queued')
+        ->and($batch->fresh()->confirmer_id)->toBe($admin->id);
+    $originalJob = Queue::pushed(CommitHistoricalImport::class)->sole();
+    $token = $originalJob->dispatchToken;
+    // Simulate a lost delivery while the durable queued batch remains.
+    Queue::fake();
+    $batch->fresh()->forceFill(['dispatch_lease_expires_at' => now()->subSecond()])->save();
+    tenancy()->end();
+
+    config()->set('imports.history.enabled', false);
+    expect(Artisan::call('history-imports:dispatch-pending'))->toBe(0);
+    $recoveredJob = Queue::pushed(CommitHistoricalImport::class)->sole();
+    expect($recoveredJob->tenantId)->toBe($tenant->id)
+        ->and($recoveredJob->batchId)->toBe($batch->id)
+        ->and($recoveredJob->dispatchToken)->toBe($token);
+
+    initializeTestTenant($tenant);
+    $recoveredJob->handle(app(CommitHistoricalImportAction::class));
+    $originalJob->handle(app(CommitHistoricalImportAction::class));
+    expect($batch->fresh()->status)->toBe('completed')
+        ->and($batch->fresh()->confirmer_id)->toBe($admin->id)
+        ->and($batch->fresh()->created_count)->toBe(1)
+        ->and(Sale::query()->count())->toBe(1)
+        ->and(SaleItem::query()->count())->toBe(1)
+        ->and(HistoricalImportRecord::query()->count())->toBe(1)
+        ->and($product->fresh()->stock)->toBe(17);
+});
+
 test('private file purge reaches eligible batches after one hundred retained metadata rows', function (): void {
     [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
     initializeTestTenant($tenant);
@@ -305,7 +350,7 @@ test('a failed private deletion preserves purge paths for a later retry', functi
         ->and(is_file($absolute))->toBeTrue();
 });
 
-test('HTTP mapping preserves an explicitly excluded optional source column', function (): void {
+test('internal preparation preserves an explicitly excluded optional source column', function (): void {
     [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
     initializeTestTenant($tenant);
     Product::query()->create(['sku' => 'HIST-1', 'name' => 'Mapped item', 'price' => '20.00', 'cost' => '1.00', 'stock' => 17]);
@@ -313,17 +358,145 @@ test('HTTP mapping preserves an explicitly excluded optional source column', fun
     $batch = app(UploadHistoricalImportAction::class)->execute($file, $admin, [
         'kind' => 'sales', 'source_system' => 'synthetic-mapping', 'timezone' => 'Asia/Manila',
     ]);
-    $batch = $batch->fresh();
-    tenancy()->end();
-    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
-        ->post(historyUrl($tenant, '/history-imports/'.$batch->id.'/prepare'), [
-            'batch_version' => $batch->version, 'mapping' => ['labor' => ''],
-        ])->assertRedirect(historyUrl($tenant, '/history-imports/'.$batch->id));
-    initializeTestTenant($tenant);
-    expect($batch->fresh()->mapping['labor'])->toBe('')
-        ->and($batch->fresh()->preview['error_count'])->toBe(0)
+    $prepared = app(PrepareHistoricalImportAction::class)->execute($batch, ['labor' => ''], null, (int) $batch->version);
+    expect($prepared->mapping['labor'])->toBe('')
+        ->and($prepared->preview['error_count'])->toBe(0)
         ->and(Sale::query()->count())->toBe(0);
 });
+
+test('retired history HTTP endpoints cannot create or change batches even when the history flag is enabled', function (): void {
+    [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
+    initializeTestTenant($tenant);
+    $batch = HistoricalImportBatch::query()->create([
+        'actor_id' => $admin->id, 'kind' => 'sales', 'format' => 'csv',
+        'source_system' => 'synthetic-retired-http', 'timezone' => 'Asia/Manila',
+        'source_sha256' => hash('sha256', 'synthetic-http-source'),
+    ]);
+    $batch->forceFill([
+        'source_path' => 'history-imports/private-synthetic-source.csv',
+        'staged_path' => 'history-imports/private-synthetic-stage.json',
+        'confirmation_token' => (string) Str::uuid(),
+    ])->save();
+    $before = DB::connection('tenant')->table('historical_import_batches')->where('id', $batch->id)->first();
+    $batchCount = HistoricalImportBatch::query()->count();
+    $cashier = User::factory()->create(['role' => 'cashier', 'is_active' => true]);
+    $technician = User::factory()->create(['role' => 'technician', 'is_active' => true]);
+    tenancy()->end();
+
+    foreach ([$admin, $cashier, $technician] as $actor) {
+        $this->actingAs($actor, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+        foreach (['/history-imports', '/history-imports/'.$batch->id.'/prepare', '/history-imports/'.$batch->id.'/confirm'] as $path) {
+            $response = $this->post(historyUrl($tenant, $path), [
+                'batch_version' => $batch->version,
+                'confirmation_token' => $batch->confirmation_token,
+                'history_file' => UploadedFile::fake()->createWithContent('synthetic.csv', historySalesCsv()),
+            ]);
+            expect($response->getStatusCode())->toBeIn([404, 405]);
+        }
+    }
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+    $this->get(historyUrl($tenant, '/history-imports/template?kind=sales'))->assertNotFound();
+    $this->get(historyUrl($tenant, '/history-imports/'.$batch->id.'/mapping'))->assertNotFound();
+
+    initializeTestTenant($tenant);
+    expect(HistoricalImportBatch::query()->count())->toBe($batchCount)
+        ->and(DB::connection('tenant')->table('historical_import_batches')->where('id', $batch->id)->first())->toEqual($before)
+        ->and(Sale::query()->count())->toBe(0)
+        ->and(HistoricalImportRecord::query()->count())->toBe(0);
+    tenancy()->end();
+});
+
+test('history remains hidden with the default disabled flag', function (): void {
+    [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
+    initializeTestTenant($tenant);
+    $batch = HistoricalImportBatch::query()->create([
+        'actor_id' => $admin->id, 'kind' => 'sales', 'format' => 'csv',
+        'source_system' => 'synthetic-disabled', 'timezone' => 'Asia/Manila',
+        'source_sha256' => hash('sha256', 'synthetic-disabled'),
+    ]);
+    tenancy()->end();
+    config()->set('imports.history.enabled', false);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->get(historyUrl($tenant, '/history-imports'))->assertNotFound();
+    $this->get(historyUrl($tenant, '/history-imports/'.$batch->id))->assertNotFound();
+});
+
+test('history index and every retained batch status render read-only results without private values', function (): void {
+    [$tenant, $admin] = provisionTestTenant(historyTenantId(), historyDomain());
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+    $emptyIndex = $this->get(historyUrl($tenant, '/history-imports'))->assertOk()->getContent();
+    historyAssertReadOnlySurface($emptyIndex);
+    historyCaptureRender('empty-index', $emptyIndex);
+
+    initializeTestTenant($tenant);
+    $batches = [];
+    foreach (['uploaded', 'ready', 'queued', 'importing', 'completed', 'failed'] as $status) {
+        $batch = HistoricalImportBatch::query()->create([
+            'actor_id' => $admin->id, 'kind' => 'sales', 'format' => 'csv',
+            'source_system' => 'synthetic-'.$status, 'timezone' => 'Asia/Manila',
+            'source_sha256' => hash('sha256', 'synthetic-'.$status), 'status' => $status,
+        ]);
+        $batch->forceFill([
+            'source_path' => 'history-imports/private-synthetic-source-marker.csv',
+            'staged_path' => 'history-imports/private-synthetic-stage-marker.json',
+            'confirmation_token' => (string) Str::uuid(),
+            'preview' => [
+                'error_count' => $status === 'failed' ? 1 : 0,
+                'record_count' => 1,
+                'errors' => [['row' => 1, 'field' => 'record', 'code' => 'invalid_record', 'raw_value' => 'synthetic-raw-row-secret-marker']],
+            ],
+        ])->save();
+        $batches[$status] = $batch;
+    }
+    $before = DB::connection('tenant')->table('historical_import_batches')->orderBy('id')->get()->toArray();
+    tenancy()->end();
+
+    $index = $this->get(historyUrl($tenant, '/history-imports'))->assertOk()->getContent();
+    historyAssertReadOnlySurface($index);
+    foreach ($batches as $batch) {
+        expect($index)->toContain(historyUrl($tenant, '/history-imports/'.$batch->id));
+    }
+    historyCaptureRender('index', $index);
+    foreach ($batches as $status => $batch) {
+        $html = $this->get(historyUrl($tenant, '/history-imports/'.$batch->id))->assertOk()->getContent();
+        historyAssertReadOnlySurface($html);
+        expect($html)->toContain('Import status:')
+            ->not->toContain('private-synthetic-source-marker', 'private-synthetic-stage-marker',
+                (string) $batch->confirmation_token, 'synthetic-raw-row-secret-marker');
+        historyCaptureRender($status, $html);
+    }
+
+    initializeTestTenant($tenant);
+    expect(DB::connection('tenant')->table('historical_import_batches')->orderBy('id')->get()->toArray())->toEqual($before)
+        ->and(Sale::query()->count())->toBe(0)
+        ->and(HistoricalImportRecord::query()->count())->toBe(0);
+    tenancy()->end();
+});
+
+function historyAssertReadOnlySurface(string $html): void
+{
+    $document = new DOMDocument;
+    $previous = libxml_use_internal_errors(true);
+    try {
+        $document->loadHTML($html);
+    } finally {
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+    }
+    $xpath = new DOMXPath($document);
+    $forms = $xpath->query("//div[contains(concat(' ', normalize-space(@class), ' '), ' import-workspace ')]//form");
+    expect($forms->length)->toBe(0);
+}
+
+function historyCaptureRender(string $name, string $html): void
+{
+    if (getenv('HISTORY_RETIREMENT_CAPTURE') !== '1') {
+        return;
+    }
+    $directory = storage_path('framework/testing/history-entrypoint-retirement-20261028/rendered');
+    File::ensureDirectoryExists($directory);
+    file_put_contents($directory.'/'.$name.'.html', $html);
+}
 
 function historySql(): string
 {

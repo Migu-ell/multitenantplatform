@@ -53,7 +53,7 @@ $resolvedLabel = $label
                 ? '[autofocus], input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled)'
                 : '[autofocus], [data-modal-primary]';
             const target = this.$refs.panel.querySelector(preferred)
-                || this.$refs.panel.querySelector('a[href], button:not(:disabled):not([data-modal-close]), input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex=-1])')
+                || this.$refs.panel.querySelector('a[href], button:not(:disabled):not([data-modal-close]), input:not([type=hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex=&quot;-1&quot;])')
                 || this.$refs.panel.querySelector('[data-modal-close]')
                 || this.$refs.panel;
             target.focus({ preventScroll: true });
@@ -103,7 +103,7 @@ $resolvedLabel = $label
         x-transition:leave-end="opacity-0"
     ></div>
 
-    <div class="relative z-modal flex min-h-full items-center justify-center px-4 py-16 sm:px-6">
+    <div class="workspace-modal-positioner relative z-modal flex min-h-full items-center justify-center px-4 py-16 sm:px-6">
         <section
             id="{{ $dialogId }}"
             x-ref="panel"
@@ -113,7 +113,7 @@ $resolvedLabel = $label
             aria-modal="true"
             @if ($resolvedLabelledby) aria-labelledby="{{ $resolvedLabelledby }}" @else aria-label="{{ $resolvedLabel }}" @endif
             tabindex="-1"
-            class="relative w-full {{ $maxWidthClass }} rounded-overlay bg-surface text-ink shadow-overlay transition duration-state"
+            class="workspace-modal-panel relative w-full {{ $maxWidthClass }} rounded-overlay bg-surface text-ink shadow-overlay transition duration-state"
             x-on:click.stop
             x-transition:enter="ease-out"
             x-transition:enter-start="translate-y-2 opacity-0"

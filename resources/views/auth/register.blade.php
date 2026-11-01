@@ -1,4 +1,5 @@
 <x-guest-layout>
+    <h1 class="mb-6 text-2xl font-semibold text-slate-950">Create an account</h1>
     @php
         $centralDomains = config('tenancy.central_domains', []);
         $isCentral = in_array(request()->getHost(), $centralDomains, true);

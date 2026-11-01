@@ -34,10 +34,6 @@
         <env name="CENTRAL_DB_PORT" value="3306" force="true"/>
         <env name="CENTRAL_DB_DATABASE" value="testing" force="true"/>
         <env name="CENTRAL_DB_URL" value="" force="true"/>
-        <env name="LEGACY_COPY_SOURCE_DB_DRIVER" value="mysql" force="true"/>
-        <env name="LEGACY_COPY_SOURCE_DB_HOST" value="mysql" force="true"/>
-        <env name="LEGACY_COPY_SOURCE_DB_PORT" value="3306" force="true"/>
-        <env name="LEGACY_COPY_SOURCE_DB_DATABASE" value="testing" force="true"/>
         <env name="TENANT_DB_URL" value="" force="true"/>
         <env name="TENANT_RUNTIME_DB_DRIVER" value="mysql" force="true"/>
         <env name="TENANT_RUNTIME_DB_HOST" value="mysql" force="true"/>

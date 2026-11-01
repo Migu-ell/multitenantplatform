@@ -6,7 +6,7 @@
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <form method="POST" action="{{ request()->routeIs('admin.*') ? route('admin.login') : url('/login') }}" class="space-y-5">
+    <form method="POST" action="{{ request()->routeIs('admin.*') ? route('admin.login') : url('/login') }}" class="space-y-5" data-required-cues="false">
         @csrf
 
         <div>

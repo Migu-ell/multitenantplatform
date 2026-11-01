@@ -2,6 +2,7 @@
 
 return [
     'history' => [
+        // Exposes retained result pages only; historical upload/confirmation routes are retired.
         'enabled' => (bool) env('HISTORICAL_IMPORTS_ENABLED', false),
         'max_file_bytes' => 10 * 1024 * 1024,
         'max_rows' => 10_000,

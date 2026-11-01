@@ -8,7 +8,7 @@
                         <x-button type="button" x-ref="paymentTrigger" x-on:click="$refs.paymentDialog.showModal()">Record cash sale</x-button>
                     @endcan
                 @endif
-                <a class="inline-flex min-h-11 items-center text-green-700 underline" target="_blank" rel="noopener" href="{{ route('app.quotations.print', $quotation) }}">Print quotation</a>
+                <a class="inline-flex min-h-11 items-center text-green-700 underline" target="_blank" rel="noopener noreferrer" href="{{ route('app.quotations.pdf', $quotation) }}">Preview / print PDF<span class="sr-only"> (opens in a new tab)</span></a>
             </div>
         </div>
         @if($errors->any())

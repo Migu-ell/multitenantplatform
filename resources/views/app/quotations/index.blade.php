@@ -41,6 +41,7 @@
                     <a href="{{ route('app.quotations.index') }}" class="inline-flex min-h-11 items-center px-2 text-green-700 underline">Clear</a>
                 </div>
             </form>
+            <x-active-filters :clear-url="route('app.quotations.index')" />
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead><tr class="border-b text-slate-700"><th scope="col" class="p-3">Quotation</th><th scope="col" class="p-3">Date</th><th scope="col" class="p-3">Customer</th><th scope="col" class="p-3">Total</th><th scope="col" class="p-3">Status</th></tr></thead>

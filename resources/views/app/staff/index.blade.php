@@ -42,6 +42,7 @@
             <button type="submit" class="btn-secondary min-h-11">Apply filters</button>
         </form>
 
+        <x-active-filters :clear-url="route('app.staff.index')" />
         <div class="mb-8">
             <div class="mb-4 flex items-center justify-between">
                 <h2 id="cashiers-heading" class="workspace-panel-title scroll-mt-6">Cashiers</h2>

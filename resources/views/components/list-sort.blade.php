@@ -2,7 +2,7 @@
 
 <div>
     <label for="{{ $id }}" class="form-label">Sort</label>
-    <select id="{{ $id }}" name="{{ $name }}" {{ $attributes->class(['form-control w-full']) }}>
+    <select id="{{ $id }}" name="{{ $name }}" {{ $attributes->class(['form-control w-full pr-10']) }}>
         @foreach ($options as $key => $label)
             <option value="{{ $key }}" @selected($value === $key)>{{ $label }}</option>
         @endforeach

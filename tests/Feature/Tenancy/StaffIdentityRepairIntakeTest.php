@@ -22,7 +22,7 @@ test('staff can be created with a username and no email then sign in by username
 
     auth('web')->logout();
     $this->post($this->base.'/login', ['email' => 'tech.one', 'password' => 'synthetic-password-123'])
-        ->assertRedirect('/dashboard');
+        ->assertRedirect($this->base.'/staff-password/change');
     $this->assertAuthenticatedAs($staff, 'web');
 });
 
@@ -41,6 +41,10 @@ test('new staff email cannot be used to sign in and old staff without usernames 
     $this->post($this->base.'/login', ['email' => $staff->email, 'password' => 'synthetic-password-123'])
         ->assertSessionHasErrors('email');
     $this->assertGuest('web');
+    $this->post($this->base.'/login', ['email' => $staff->username, 'password' => 'synthetic-password-123'])
+        ->assertRedirect('/dashboard');
+    $this->assertAuthenticatedAs($staff, 'web');
+    auth('web')->logout();
     $this->post($this->base.'/login', ['email' => $legacy->email, 'password' => 'synthetic-password-123'])
         ->assertRedirect('/dashboard');
     $this->assertAuthenticatedAs($legacy, 'web');

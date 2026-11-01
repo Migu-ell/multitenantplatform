@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
     authState,
-    centralPath,
     tenantPath,
     chromiumLaunchOptions,
 } from '../support/environment.js';
@@ -965,8 +964,8 @@ test.describe('offline POS release gate', () => {
         const logoutPayload = await logoutResponse.json();
 
         expect(logoutResponse.status()).toBe(200);
-        expect(new URL(logoutPayload.redirect_to).toString()).toBe(centralPath('/'));
-        await expect(page).toHaveURL(centralPath('/'));
+        expect(new URL(logoutPayload.redirect_to).toString()).toBe(tenantPath('/login'));
+        await expect(page).toHaveURL(tenantPath('/login'));
 
         await page.goto(tenantPath('/login'));
         const remainingDeviceData = await page.evaluate(async () => ({

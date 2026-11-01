@@ -8,27 +8,35 @@
     'error' => null,
 ])
 
-<div class="mb-4">
+@php
+    $fieldId = $attributes->get('id', $name);
+    $message = $error ?? $errors->first($name);
+    $errorId = $fieldId.'-error';
+    $describedBy = trim(($attributes->get('aria-describedby') ?? '').($message ? ' '.$errorId : ''));
+@endphp
+<div class="field-group mb-4">
     @if ($label)
-        <label for="{{ $name }}" class="block text-sm font-medium text-gray-700 mb-1">
+        <label for="{{ $fieldId }}" class="form-label">
             {{ $label }}
             @if ($required)
-                <span class="text-red-500">*</span>
+                <span aria-hidden="true" class="font-normal text-slate-600">(required)</span>
             @endif
         </label>
     @endif
 
     <input
         type="{{ $type }}"
-        id="{{ $name }}"
+        id="{{ $fieldId }}"
         name="{{ $name }}"
-        value="{{ old($name, $value) }}"
+        value="{{ $type === 'password' ? '' : old($name, $value) }}"
         placeholder="{{ $placeholder }}"
         @if($required) required @endif
-        {{ $attributes->merge(['class' => 'w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 ' . ($error ? 'border-red-500' : 'border-gray-300')]) }}
+        @if ($message) aria-invalid="true" @endif
+        @if ($describedBy) aria-describedby="{{ $describedBy }}" @endif
+        {{ $attributes->except(['id', 'aria-describedby', ...($message ? ['aria-invalid'] : [])])->class(['form-control w-full']) }}
     />
 
-    @if ($error || $errors->has($name))
-        <p class="text-red-500 text-sm mt-1">{{ $error ?? $errors->first($name) }}</p>
+    @if ($message)
+        <p id="{{ $errorId }}" class="form-error">{{ $message }}</p>
     @endif
 </div>

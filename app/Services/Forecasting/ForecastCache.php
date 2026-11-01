@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Forecasting;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Cache\RedisStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,8 @@ use RuntimeException;
 
 final class ForecastCache
 {
+    public const HORIZON = 7;
+
     private static int $automaticInvalidationSuspensions = 0;
 
     public static function withoutAutomaticInvalidation(callable $callback): mixed
@@ -64,7 +67,27 @@ final class ForecastCache
 
     public function batchId(string $tenantId, string $targetDate, string $revision): string
     {
-        return hash('sha256', json_encode([$tenantId, $targetDate, $revision, config('services.forecasting.model_version')], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([$tenantId, $targetDate, self::HORIZON, $revision, config('services.forecasting.model_version')], JSON_THROW_ON_ERROR));
+    }
+
+    public function isCurrentDay(string $targetDate): bool
+    {
+        return $targetDate === CarbonImmutable::now('Asia/Manila')->toDateString();
+    }
+
+    public function expiresAt(string $targetDate, ?int $maximumSeconds = null): CarbonImmutable
+    {
+        $midnight = CarbonImmutable::parse($targetDate, 'Asia/Manila')->startOfDay()->addDay();
+
+        return $maximumSeconds === null ? $midnight : $midnight->min(CarbonImmutable::now('Asia/Manila')->addSeconds($maximumSeconds));
+    }
+
+    public function batchExpiresAt(array $state): CarbonImmutable
+    {
+        $maximumSeconds = ($state['status'] ?? null) !== 'complete' ? 3600
+            : (($state['progress']['unavailable'] ?? 0) > 0 ? 300 : null);
+
+        return $this->expiresAt($state['target_date'], $maximumSeconds);
     }
 
     public function batchKey(string $batchId): string

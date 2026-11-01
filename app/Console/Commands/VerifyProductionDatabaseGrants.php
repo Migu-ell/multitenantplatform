@@ -13,7 +13,7 @@ use Throwable;
 final class VerifyProductionDatabaseGrants extends Command
 {
     protected $signature = 'production:verify-database-grants
-                            {--profile=runtime : runtime, provisioning, cutover, deployer, or tenant_migrator}';
+                            {--profile=runtime : runtime, provisioning, deployer, or tenant_migrator}';
 
     protected $description = 'Fail unless this service has its exact production database privilege boundary';
 
@@ -29,7 +29,6 @@ final class VerifyProductionDatabaseGrants extends Command
             match ((string) $this->option('profile')) {
                 'runtime' => $this->verifyRuntime(),
                 'provisioning' => $this->verifyProvisioning(),
-                'cutover' => $this->verifyCutover(),
                 'deployer' => $this->verifyDeployer(),
                 'tenant_migrator' => $this->verifyTenantMigrator(),
                 default => throw new RuntimeException('Unknown grant verification profile.'),
@@ -81,27 +80,6 @@ final class VerifyProductionDatabaseGrants extends Command
             '/`central`\.`(?:products|customers|sales|sale_items|repair_jobs|stock_logs)`/',
         );
 
-        $this->verifyProvisionerAccount();
-        $this->verifyMigratorAccount();
-        $this->verifyLifecycleLock();
-    }
-
-    private function verifyCutover(): void
-    {
-        $grants = $this->grants(DB::connection('central'));
-        $this->assertAccount($grants, 'central_cutover');
-        $this->assertMatches(
-            $grants,
-            '/GRANT SELECT, INSERT ON `central`\.`tenant_cutover_evidences`/',
-        );
-        $this->assertNotMatches(
-            $grants,
-            '/GRANT .*\b(?:UPDATE|DELETE)\b.*`central`\.`tenant_cutover_evidences`/',
-        );
-        $source = $this->grants(DB::connection('legacy_copy_source'));
-        $this->assertAccount($source, 'legacy_copy_reader');
-        $this->assertMatches($source, '/GRANT LOCK TABLES ON `central`\.\*/');
-        $this->assertNotMatches($source, '/\b(?:INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/');
         $this->verifyProvisionerAccount();
         $this->verifyMigratorAccount();
         $this->verifyLifecycleLock();

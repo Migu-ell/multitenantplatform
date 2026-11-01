@@ -4,9 +4,9 @@
         $movementLabels = ['all' => 'All products', 'fast' => 'Fast moving', 'slow' => 'Slow moving', 'dead' => 'Dead stock'];
     @endphp
     <div class="page-shell max-w-7xl forecast-workspace">
-        <header class="rounded-2xl bg-slate-950 px-4 py-5 text-white sm:px-5 lg:px-6">
+        <header class="workspace-hero workspace-hero-copy rounded-2xl bg-slate-950 px-4 py-5 text-white sm:px-5 lg:px-6">
             <h1 class="text-xl font-semibold sm:text-2xl">Forecast and stock movement</h1>
-            <p class="mt-1 text-sm text-slate-200">Explore product demand and recorded sales over the last 30 days.</p>
+            <p class="workspace-mobile-redundant mt-1 text-sm text-slate-200">Explore product demand and recorded sales over the last 30 days.</p>
         </header>
 
         <section id="demand-forecasting" class="surface-panel scroll-mt-4 p-4 sm:p-6" aria-labelledby="demand-heading">
@@ -21,7 +21,7 @@
                 </div>
             @else
                 <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p class="section-description !mt-0">Tomorrow’s demand for up to 10 recent top sellers across your shop.</p>
+                    <p class="section-description !mt-0">The next seven days of demand for up to 10 recent top sellers across your shop.</p>
                     <button id="run-forecast" type="button" class="btn-primary shrink-0">Generate forecasts</button>
                 </div>
                 <p class="mt-3 text-sm text-slate-600">Products are ranked by units sold in the last 30 complete days. Each needs 56 complete history days and sales on at least 14 days. Missing recorded sales count as zero; stockouts and incomplete imports can affect an estimate.</p>
@@ -41,18 +41,25 @@
                             <div><h3 id="selected-product" class="font-semibold text-slate-900"></h3><p id="selected-sku" class="mt-1 text-xs text-slate-600"></p></div>
                             <span id="selected-rank" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"></span>
                         </div>
-                        <div class="grid gap-4 border-b border-slate-200 bg-teal-50/50 p-4 sm:grid-cols-2 sm:p-5">
-                            <div><p id="forecast-target-label" class="text-sm font-medium text-teal-900"></p><p id="tomorrow-forecast" class="mt-1 text-3xl font-semibold tabular-nums text-slate-900"></p><p class="mt-1 text-xs text-teal-800">Rounded estimate</p></div>
-                            <div><p class="text-sm font-medium text-teal-900">Possible sales range</p><p id="tomorrow-range" class="mt-1 text-lg font-semibold tabular-nums text-slate-900"></p><p class="mt-1 text-xs text-teal-800">An estimate, not a guaranteed sale.</p></div>
-                        </div>
                         <div class="p-4 sm:p-5">
-                            <h4 class="font-semibold text-slate-900">Actual sales · Last 30 complete days</h4>
+                            <h4 class="font-semibold text-slate-900">Actual sales and seven-day forecast</h4>
                             <p id="history-summary" class="mt-1 text-sm text-slate-600"></p>
-                            <p class="mt-4 text-xs text-slate-600">Units sold per day</p>
-                            <svg id="history-chart" class="mt-2 h-56 w-full rounded-lg bg-slate-50" viewBox="0 0 600 220" role="img" tabindex="0" aria-labelledby="history-chart-title history-chart-desc"><title id="history-chart-title">Actual daily sales</title><desc id="history-chart-desc">Use arrow keys to inspect a day, or open the daily sales table.</desc></svg>
-                            <p id="chart-day" class="mt-2 min-h-5 text-sm text-slate-700" aria-live="polite">Use arrow keys or point at the chart to inspect a day.</p>
-                            <details id="daily-data" class="mt-4 rounded-lg border border-slate-200 p-3"><summary class="cursor-pointer font-medium text-teal-800">View daily sales data</summary><div class="mt-3 max-h-64 overflow-auto" tabindex="0" role="region" aria-label="Daily sales data"><table class="table-soft w-full text-sm"><caption class="sr-only">Actual units sold on each day</caption><thead><tr><th scope="col">Date</th><th scope="col" class="numeric-cell">Units sold</th></tr></thead><tbody id="daily-table-body"></tbody></table></div></details>
-                            <p id="history-note" class="mt-4 text-xs text-slate-600"></p>
+                            <p id="forecast-window" class="mt-4 text-sm font-semibold text-slate-900"></p>
+                            <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700" aria-label="Chart legend">
+                                <span class="inline-flex items-center gap-2"><span class="inline-block w-6 border-t-2 border-slate-600" aria-hidden="true"></span>Actual sales · solid</span>
+                                <span class="inline-flex items-center gap-2"><span class="inline-block w-6 border-t-2 border-dashed border-emerald-700" aria-hidden="true"></span>Forecast · dashed</span>
+                                <span id="range-legend" class="hidden items-center gap-2"><span class="inline-block h-3 w-6 bg-emerald-700/20" aria-hidden="true"></span>Possible sales range</span>
+                            </div>
+                            <div id="forecast-chart-wrap" class="mt-3 min-w-0">
+                                <svg id="history-chart" class="block h-[290px] w-full touch-pan-y sm:h-[320px]" viewBox="0 0 600 320" role="img" tabindex="0" aria-labelledby="history-chart-title history-chart-desc"><title id="history-chart-title">Actual daily sales and seven-day forecast</title><desc id="history-chart-desc">Use arrow keys to inspect each date, or open the daily data table.</desc></svg>
+                            </div>
+                            <div class="mt-2 grid gap-3 rounded-lg bg-teal-50 p-3 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,1.5fr)] sm:items-center sm:p-4">
+                                <div><label for="forecast-day-select" class="block text-xs font-medium text-teal-900">Inspect a day</label><select id="forecast-day-select" class="form-control mt-1 w-full min-h-11"></select></div>
+                                <div aria-live="polite"><p id="forecast-target-label" class="text-sm font-medium text-teal-900"></p><p id="tomorrow-forecast" class="mt-1 text-xl font-semibold tabular-nums text-slate-900"></p><p id="tomorrow-range" class="mt-1 text-xs text-teal-800"></p></div>
+                            </div>
+                            <p id="chart-day" class="sr-only" aria-live="polite"></p>
+                            <p id="history-note" class="mt-3 text-xs text-slate-600"></p>
+                            <details id="daily-data" class="mt-4 rounded-lg border border-slate-200 p-3"><summary class="w-fit cursor-pointer font-medium text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">View daily sales and forecast data</summary><div class="mt-3 max-h-72 overflow-auto" tabindex="0" role="region" aria-label="Daily sales and forecast data"><table class="table-soft w-full min-w-[28rem] text-sm"><caption class="sr-only">Actual and estimated daily units with available ranges</caption><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col" class="numeric-cell">Units</th><th scope="col" class="numeric-cell">Range</th></tr></thead><tbody id="daily-table-body"></tbody></table></div></details>
                         </div>
                     </section>
                 </div>

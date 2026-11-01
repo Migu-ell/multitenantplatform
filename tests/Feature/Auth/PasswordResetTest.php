@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 
 uses(DatabaseMigrations::class);
 
@@ -41,7 +42,7 @@ test('tenant password recovery uses an admin-only six-digit code and never write
     $this->get($base.'/reset-password')->assertOk();
 
     initializeTestTenant($tenant);
-    expect(DB::connection('tenant')->table('password_reset_tokens')->count())->toBe(0);
+    expect(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse();
     tenancy()->end();
     expect(DB::connection('central')->table('password_reset_tokens')->count())->toBe(0);
 
@@ -63,7 +64,7 @@ test('tenant password recovery uses an admin-only six-digit code and never write
     ])->assertRedirect($base.'/login');
     initializeTestTenant($tenant);
     expect(Hash::check($password, $admin->fresh()->password))->toBeTrue()
-        ->and(DB::connection('tenant')->table('password_reset_tokens')->count())->toBe(0);
+        ->and(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse();
 });
 
 test('staff and unknown recovery requests have the same generic response and send no staff code', function (): void {
@@ -84,7 +85,7 @@ test('staff and unknown recovery requests have the same generic response and sen
     }
     Notification::assertNothingSent();
     initializeTestTenant($tenant);
-    expect(DB::connection('tenant')->table('password_reset_tokens')->count())->toBe(0)
+    expect(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse()
         ->and(Hash::check('old staff pass', $staff->fresh()->password))->toBeTrue();
 });
 
@@ -111,11 +112,15 @@ test('central super admin password resets still use only the central broker', fu
         'is_active' => true,
     ]);
     [$tenant] = provisionTestTenant('central_reset_guard', 'central-reset-guard.test', ['email' => $email]);
+    initializeTestTenant($tenant);
+    $tenantPassword = User::query()->where('email', $email)->firstOrFail()->getAuthPassword();
+    tenancy()->end();
 
     $token = Password::broker('central_users')->createToken($centralUser);
     expect(DB::connection('central')->table('password_reset_tokens')->where('email', $email)->count())->toBe(1);
     initializeTestTenant($tenant);
-    expect(DB::connection('tenant')->table('password_reset_tokens')->where('email', $email)->count())->toBe(0);
+    expect(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse()
+        ->and(User::query()->where('email', $email)->firstOrFail()->getAuthPassword())->toBe($tenantPassword);
     tenancy()->end();
 
     $status = Password::broker('central_users')->reset([
@@ -130,5 +135,6 @@ test('central super admin password resets still use only the central broker', fu
         ->and(Hash::check('new-central-password', $centralUser->fresh()->password))->toBeTrue()
         ->and(DB::connection('central')->table('password_reset_tokens')->where('email', $email)->count())->toBe(0);
     initializeTestTenant($tenant);
-    expect(DB::connection('tenant')->table('password_reset_tokens')->where('email', $email)->count())->toBe(0);
+    expect(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse()
+        ->and(User::query()->where('email', $email)->firstOrFail()->getAuthPassword())->toBe($tenantPassword);
 });

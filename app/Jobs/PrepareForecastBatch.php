@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Actions\Forecasting\BuildProductHistory;
 use App\Actions\Forecasting\SelectRecentTopSellers;
 use App\Services\Forecasting\ForecastCache;
+use App\Services\Forecasting\ForecastResult;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -38,10 +39,10 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
         if (! tenancy()->initialized || (string) tenant('id') !== $this->tenantId) {
             throw new RuntimeException('Forecast tenant context missing.');
         }
-        if ($cache->revision($this->tenantId) !== $this->revision) {
+        if ($cache->revision($this->tenantId) !== $this->revision || ! $cache->isCurrentDay($this->targetDate)) {
             return;
         }
-        $yesterday = CarbonImmutable::parse($this->targetDate, 'Asia/Manila')->subDays(2);
+        $yesterday = CarbonImmutable::parse($this->targetDate, 'Asia/Manila')->subDay();
         $products = [];
         $fits = [];
         foreach ($select->execute($yesterday) as $product) {
@@ -49,9 +50,11 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
             if (count($history) < 56 || count(array_filter($history, fn (array $row): bool => $row['quantity'] > 0)) < 14) {
                 continue;
             }
-            $key = $cache->key($this->tenantId, (string) $product->id, $history, 2);
+            $key = $cache->key($this->tenantId, (string) $product->id, $history, ForecastCache::HORIZON);
             $cached = $cache->store()->get($key);
-            $status = ($cached['status'] ?? null) === 'complete' ? 'complete' : 'pending';
+            $points = ($cached['status'] ?? null) === 'complete' && is_array($cached['result'] ?? null)
+                ? ForecastResult::points($cached['result'], $history, ForecastCache::HORIZON) : null;
+            $status = $points !== null ? 'complete' : 'pending';
             $products[] = [
                 'id' => (string) $product->id,
                 'name' => $product->name,
@@ -59,14 +62,15 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
                 'units_sold_30d' => (float) $product->units_sold_30d,
                 'actuals' => $this->actuals($history, $yesterday),
                 'status' => $status,
-                'forecast' => $status === 'complete' ? ForecastProductDemand::tomorrow($cached['result'], $this->targetDate) : null,
+                'forecasts' => $points ?? [],
+                'generated_at' => $status === 'complete' ? ($cached['result']['generated_at'] ?? null) : null,
             ];
             if ($status !== 'complete') {
                 $fits[] = [$key, $history, (string) $product->id];
             }
         }
         if ($cache->revision($this->tenantId) !== $this->revision
-            || CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString() !== $this->targetDate) {
+            || ! $cache->isCurrentDay($this->targetDate)) {
             return;
         }
         $store = $cache->store();
@@ -77,12 +81,18 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
         }
         $state['products'] = $products;
         $state['status'] = count($fits) === 0 ? 'complete' : 'pending';
-        $state['generated_at'] = count($fits) === 0 ? now()->toIso8601String() : null;
+        $state['generated_at'] = count($fits) === 0 ? (collect($products)->pluck('generated_at')->filter()->max() ?? now()->toIso8601String()) : null;
         $state['progress'] = ['total' => count($products), 'completed' => count($products) - count($fits), 'unavailable' => 0];
         $state['history_end'] = $yesterday->toDateString();
-        $store->put($batchKey, $state, $state['status'] === 'complete' && $state['progress']['unavailable'] > 0 ? 300 : 3600);
+        if (! $cache->isCurrentDay($this->targetDate) || $cache->revision($this->tenantId) !== $this->revision) {
+            return;
+        }
+        $store->put($batchKey, $state, $cache->batchExpiresAt($state));
         foreach ($fits as [$key, $history, $productId]) {
-            ForecastProductDemand::dispatch($this->tenantId, $key, $history, 2, $this->batchId, $productId, $this->revision);
+            if (! $cache->isCurrentDay($this->targetDate) || $cache->revision($this->tenantId) !== $this->revision) {
+                return;
+            }
+            ForecastProductDemand::dispatch($this->tenantId, $key, $history, ForecastCache::HORIZON, $this->batchId, $productId, $this->revision);
         }
     }
 
@@ -92,9 +102,9 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
         $cache = app(ForecastCache::class);
         $key = $cache->batchKey($this->batchId);
         $state = $cache->store()->get($key);
-        if (is_array($state) && ($state['revision'] ?? null) === $this->revision) {
+        if (is_array($state) && ($state['revision'] ?? null) === $this->revision && $cache->isCurrentDay($this->targetDate)) {
             $state['status'] = 'unavailable';
-            $cache->store()->put($key, $state, 300);
+            $cache->store()->put($key, $state, $cache->expiresAt($this->targetDate, 300));
         }
     }
 

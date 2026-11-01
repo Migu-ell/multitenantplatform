@@ -70,7 +70,8 @@ test('quotation shows the cash-sale dialog and prints labor only when charged', 
 
     $this->get($base.$withoutLabor->id)->assertOk()
         ->assertSee('id="quotation-payment"', false)->assertDontSee('Labor charge');
-    $this->get($base.$withoutLabor->id.'/print')->assertOk()->assertDontSee('Labor charge');
+    $this->get($base.$withoutLabor->id.'/print')->assertOk()->assertDontSee('Labor charge')
+        ->assertSee('Preview / print PDF')->assertDontSee('window.print()', false);
     $this->get($base.$withLabor->id)->assertOk()->assertSee('Labor charge');
     $this->get($base.$withLabor->id.'/print')->assertOk()->assertSee('Labor charge');
 });

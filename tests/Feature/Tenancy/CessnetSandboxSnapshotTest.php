@@ -9,10 +9,17 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockLog;
 use App\Models\User;
+use App\Support\Tenancy\MySqlTenantIdentifier;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Tests\Support\ArchiveRetirementFixture;
 
 test('synthetic CESSNET snapshot retains native history and source catalog stock', function (): void {
     [$tenant, $admin] = provisionTestTenant('sandbox-snapshot-a', 'sandbox-snapshot-a.test');
     initializeTestTenant($tenant);
+    expect(Schema::connection('tenant')->hasTable('historical_sales'))->toBeFalse()
+        ->and(Schema::connection('tenant')->hasTable('historical_sale_items'))->toBeFalse();
     $action = app(ImportCessnetSandboxSnapshot::class);
     $snapshot = sandboxSnapshot();
     $result = $action->execute($snapshot, $admin, (string) $tenant->id);
@@ -82,6 +89,68 @@ test('sandbox snapshot rejects a wrong tenant and nonempty target', function ():
         ->and(Sale::query()->count())->toBe(0)
         ->and(HistoricalImportBatch::query()->count())->toBe(0);
 });
+
+test('sandbox snapshot permits an empty old archive pair and refuses retained archive rows', function (): void {
+    [$emptyTenant, $emptyAdmin] = provisionTestTenant('sandbox-archive-empty', 'sandbox-archive-empty.test');
+    ArchiveRetirementFixture::withConnection($emptyTenant, fn () => ArchiveRetirementFixture::migration()->down());
+    initializeTestTenant($emptyTenant);
+    expect(app(ImportCessnetSandboxSnapshot::class)->execute(sandboxSnapshot(), $emptyAdmin, (string) $emptyTenant->id)['replay'])
+        ->toBeFalse();
+    tenancy()->end();
+
+    [$retainedTenant, $retainedAdmin] = provisionTestTenant('sandbox-archive-retained', 'sandbox-archive-retained.test');
+    ArchiveRetirementFixture::withConnection($retainedTenant, fn () => ArchiveRetirementFixture::migration()->down());
+    initializeTestTenant($retainedTenant);
+    $db = DB::connection('tenant');
+    $batch = (string) Str::uuid();
+    $db->table('historical_import_batches')->insert([
+        'id' => $batch, 'actor_id' => $retainedAdmin->id, 'kind' => 'sales', 'format' => 'synthetic',
+        'source_system' => 'synthetic_archive', 'timezone' => 'Asia/Manila',
+        'source_sha256' => hash('sha256', 'synthetic-archive'),
+    ]);
+    $db->table('historical_sales')->insert([
+        'batch_id' => $batch, 'source_system' => 'synthetic_archive', 'source_sale_id' => 'synthetic-1',
+        'payload_sha256' => hash('sha256', 'synthetic-row'), 'sold_at' => '2026-10-01 00:00:00',
+        'source_timestamp' => '2026-10-01T08:00:00+08:00', 'currency' => 'PHP',
+    ]);
+    expect(fn () => app(ImportCessnetSandboxSnapshot::class)->execute(sandboxSnapshot(), $retainedAdmin, (string) $retainedTenant->id))
+        ->toThrow(RuntimeException::class, 'The sandbox target already contains business data.');
+    expect($db->table('historical_sales')->count())->toBe(1)
+        ->and(Product::query()->count())->toBe(0);
+});
+
+test('sandbox snapshot refuses rows in an old optional target table', function (string $table): void {
+    $tenantId = 'sandbox-retired-'.($table === 'repair_items' ? 'repair' : 'mapping');
+    [$tenant, $admin] = provisionTestTenant($tenantId, $tenantId.'.test');
+    initializeTestTenant($tenant);
+    $migrationConnection = 'tenant_migration';
+    $original = config("database.connections.{$migrationConnection}");
+    $connection = $original;
+    unset($connection['url']);
+    $connection['database'] = MySqlTenantIdentifier::databaseNameFor($tenant);
+    try {
+        DB::purge($migrationConnection);
+        config()->set("database.connections.{$migrationConnection}", $connection);
+        Schema::connection($migrationConnection)->create($table, function ($blueprint): void {
+            $blueprint->id();
+        });
+    } finally {
+        DB::purge($migrationConnection);
+        config()->set("database.connections.{$migrationConnection}", $original);
+    }
+    DB::connection('tenant')->table($table)->insert(['id' => 1]);
+
+    expect(fn () => app(ImportCessnetSandboxSnapshot::class)->execute(sandboxSnapshot(), $admin, (string) $tenant->id))
+        ->toThrow(RuntimeException::class, 'The sandbox target already contains business data.');
+    expect(Product::query()->count())->toBe(0)
+        ->and(Sale::query()->count())->toBe(0)
+        ->and(HistoricalImportBatch::query()->count())->toBe(0)
+        ->and(DB::connection('tenant')->table($table)->count())->toBe(1);
+
+    DB::connection('tenant')->table($table)->delete();
+    expect(app(ImportCessnetSandboxSnapshot::class)->execute(sandboxSnapshot(), $admin, (string) $tenant->id)['replay'])
+        ->toBeFalse();
+})->with(['repair_items', 'legacy_product_mappings']);
 
 test('a database failure during the last receipt rolls back catalog and every receipt', function (): void {
     [$tenant, $admin] = provisionTestTenant('sandbox-snapshot-c', 'sandbox-snapshot-c.test');

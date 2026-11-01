@@ -20,15 +20,15 @@
 
 <x-layouts.super-admin :fixed-viewport="true">
     <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4" x-data="provisioningPoller(@js($provisioningPolling))">
-        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
-            <div class="grid gap-5 lg:grid-cols-[1.25fr_auto] lg:items-center">
-                <div>
+        <section class="workspace-hero shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="workspace-hero-grid grid gap-5 lg:grid-cols-[1.25fr_auto] lg:items-center">
+                <div class="workspace-hero-copy">
                     <a href="{{ route('admin.tenants.index') }}" class="inline-flex items-center gap-2 text-sm font-semibold text-cyan-200 transition hover:text-white">
                         <i class="fas fa-arrow-left text-xs"></i>
                         Back to Tenants
                     </a>
-                    <p class="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Profile</p>
-                    <div class="mt-2 flex flex-wrap items-center gap-3">
+                    <p class="workspace-mobile-redundant mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Profile</p>
+                    <div class="workspace-mobile-heading-row mt-2 flex flex-wrap items-center gap-3">
                         <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ $tenant->shop_name }}</h1>
                         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                             x-bind:class='statusClassMap(tenant(@json($tenantPollingId)).status)'
@@ -37,8 +37,8 @@
                     <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Tenant ID: {{ $tenant->id }}</p>
                 </div>
 
-                <div class="grid gap-3 sm:grid-cols-[auto_auto] sm:items-center">
-                    <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                <div class="workspace-hero-actions grid gap-3 sm:grid-cols-[auto_auto] sm:items-center">
+                    <div class="workspace-hero-stat rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
                         <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Staff Members</p>
                         <p class="mt-2 text-3xl font-semibold">{{ $tenantDatabaseAvailable ? $staff->count() : '—' }}</p>
                     </div>
@@ -60,7 +60,7 @@
             <p class="mt-1 text-red-700" x-text='errorText(tenant(@json($tenantPollingId)))'></p>
             <div class="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
                 <span x-text="freshnessText()">Provisioning status loaded with this page.</span>
-                <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" class="font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">Refresh status</button>
+                <button type="button" @click="requestNow(true)" :disabled="inFlight || !online" :aria-busy="inFlight.toString()" aria-label="Refresh tenant status" title="Refresh tenant status" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-teal-700 hover:bg-slate-50 hover:text-teal-900 disabled:opacity-50"><x-lucide name="refresh-cw" class="h-4 w-4" aria-hidden="true" /></button>
             </div>
         </div>
 
@@ -102,17 +102,13 @@
                     <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"><i class="fas fa-shield-alt"></i></span>
                     <div>
                         <h2 class="text-base font-semibold text-slate-950">Account Details</h2>
-                        <p class="text-sm text-slate-500">Sign-in details and domain.</p>
+                        <p class="text-sm text-slate-500">Status and domain.</p>
                     </div>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <div class="rounded-xl bg-slate-50 p-3">
+                    <div class="rounded-xl bg-slate-50 p-3 sm:col-span-2">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</p>
                         <div class="mt-1"><x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge></div>
-                    </div>
-                    <div class="rounded-xl bg-slate-50 p-3">
-                        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p>
-                        <p class="mt-1 text-sm text-slate-900">{{ $tenant->username ?? 'N/A' }}</p>
                     </div>
                     <div class="rounded-xl bg-slate-50 p-3 sm:col-span-2">
                         <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Domain</p>

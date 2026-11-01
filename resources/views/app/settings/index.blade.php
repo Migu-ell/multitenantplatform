@@ -2,8 +2,8 @@
     <div class="mx-auto max-w-6xl space-y-8">
         <header class="flex flex-wrap items-start justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-semibold text-slate-950">Shop settings</h1>
-                <p class="mt-2 text-sm text-slate-600">Manage your shop workspace.</p>
+                <h1 class="text-2xl font-semibold text-slate-950"><span class="workspace-desktop-copy">Shop settings</span><span class="workspace-mobile-copy">Settings</span></h1>
+                <p class="workspace-mobile-redundant mt-2 text-sm text-slate-600">Manage your shop workspace.</p>
             </div>
             <a href="{{ route('app.dashboard') }}" class="btn-secondary">
                 <i class="fas fa-arrow-left text-xs" aria-hidden="true"></i>
@@ -33,7 +33,7 @@
 
             <fieldset>
                 <legend class="text-base font-semibold text-slate-950">Workspace preset</legend>
-                <p class="mt-1 text-sm text-slate-600">The current look is preserved until you save another preset.</p>
+                <p class="workspace-mobile-redundant mt-1 text-sm text-slate-600">The current look is preserved until you save another preset.</p>
 
                 <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                     @foreach ($presets as $key => $preset)

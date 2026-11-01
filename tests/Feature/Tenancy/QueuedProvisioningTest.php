@@ -7,65 +7,8 @@ use App\Models\CentralUser;
 use App\Models\Tenant;
 use App\Models\TenantDataCopy;
 use App\Models\TenantProvisioningAttempt;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-
-test('copy completion guard refuses to run without a global source freeze', function (): void {
-    $maintenance = app()->maintenanceMode();
-    $previousMaintenanceData = $maintenance->active() ? $maintenance->data() : null;
-    $maintenance->deactivate();
-
-    try {
-        $this->artisan('tenancy:assert-copy-complete')
-            ->expectsOutputToContain('SOURCE FREEZE REQUIRED')
-            ->assertFailed();
-    } finally {
-        if ($previousMaintenanceData !== null) {
-            $maintenance->activate($previousMaintenanceData);
-        }
-    }
-});
-
-test('copy completion guard aborts incomplete copies', function (): void {
-    $central = DB::connection('central');
-    $maintenance = app()->maintenanceMode();
-    $previousMaintenanceData = $maintenance->active() ? $maintenance->data() : null;
-
-    $central->beginTransaction();
-
-    try {
-        // The command intentionally evaluates the entire tenant registry. Hide any
-        // pre-existing fixtures inside this transaction, then roll everything back.
-        $central->table('tenant_data_copies')->delete();
-        $central->table('domains')->delete();
-        $central->table('tenants')->delete();
-
-        $tenant = Tenant::query()->create([
-            'id' => 'guard-'.Str::lower(Str::random(10)),
-            'shop_name' => 'Guard Shop',
-            'owner_name' => 'Guard Owner',
-            'email' => 'guard-'.Str::lower(Str::random(10)).'@example.test',
-            'status' => 'inactive',
-        ]);
-        $maintenance->activate(['time' => now()->timestamp, 'retry' => 60]);
-
-        $this->artisan('tenancy:assert-copy-complete')
-            ->expectsOutputToContain('CUTOVER ABORTED')
-            ->assertFailed();
-
-    } finally {
-        $maintenance->deactivate();
-
-        if ($previousMaintenanceData !== null) {
-            $maintenance->activate($previousMaintenanceData);
-        }
-
-        if ($central->transactionLevel() > 0) {
-            $central->rollBack();
-        }
-    }
-});
 
 test('pending tenant cannot be activated until provisioning completes', function (): void {
     $suffix = Str::lower(Str::random(10));
@@ -89,7 +32,7 @@ test('pending tenant cannot be activated until provisioning completes', function
         'shop_name' => 'Pending Activation',
         'business_address' => null,
         'owner_name' => 'Pending Owner',
-        'phone_number' => null,
+        'phone_number' => '09171234567',
         'username' => null,
         'status' => 'active',
     ];
@@ -225,7 +168,7 @@ test('tenant lifecycle changes do not rewrite terminal provisioning intent', fun
             'shop_name' => 'Lifecycle Shop',
             'business_address' => null,
             'owner_name' => 'Lifecycle Owner',
-            'phone_number' => null,
+            'phone_number' => '09171234567',
             'username' => null,
             'status' => 'inactive',
         ];

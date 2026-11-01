@@ -7,6 +7,7 @@
         <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
             <h1 class="text-2xl font-semibold tracking-tight text-slate-950">Reset {{ $member->name }}'s password</h1>
             <p class="mt-2 text-sm leading-6 text-slate-600">A six-digit code is sent only to your shop administrator email{{ $recipientEmail ? ': '.$recipientEmail : '' }}. The staff member does not receive this code.</p>
+            <p class="mt-2 text-sm leading-6 text-slate-600">Set a temporary password and give it to the staff member securely. They must choose a personal password when they next sign in.</p>
 
             <x-auth-session-status class="mt-5" :status="session('status')" />
             <x-input-error :messages="$errors->get('code')" class="mt-2" />
@@ -24,7 +25,7 @@
                     </div>
 
                     <div>
-                        <x-input-label for="password" value="New staff password" />
+                        <x-input-label for="password" value="Temporary staff password" />
                         <x-text-input id="password" class="mt-2 block w-full" type="password" name="password" minlength="12" required autocomplete="new-password" />
                         <x-input-error :messages="$errors->get('password')" class="mt-2" />
                     </div>

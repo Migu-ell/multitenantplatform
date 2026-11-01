@@ -49,11 +49,11 @@ test('users can logout', function () {
 
     $this->assertGuest('web');
     $response
-        ->assertRedirect('http://localhost')
+        ->assertRedirect('http://auth-logout.test/login')
         ->assertHeader('Clear-Site-Data', '"cache", "storage"');
 });
 
-test('tenant PWA logout leaves storage cleanup to the guarded client before central navigation', function () {
+test('tenant PWA logout leaves storage cleanup to the guarded client before returning to tenant login', function () {
     [$tenant, $user] = provisionTestTenant('auth_pwa_logout', 'auth-pwa-logout.test');
 
     $response = $this
@@ -68,7 +68,7 @@ test('tenant PWA logout leaves storage cleanup to the guarded client before cent
     $this->assertGuest('web');
     $response
         ->assertOk()
-        ->assertJson(['redirect_to' => 'http://localhost'])
+        ->assertJson(['redirect_to' => 'http://auth-pwa-logout.test/login'])
         ->assertHeader('Clear-Site-Data', '"cache"')
         ->assertHeaderMissing('Location');
 });
@@ -84,6 +84,26 @@ test('central logout does not clear tenant browser storage', function () {
 
     $response = $this
         ->actingAs($admin, 'central')
+        ->post('http://localhost/logout');
+
+    $this->assertGuest('central');
+    $response
+        ->assertRedirect('http://localhost')
+        ->assertHeaderMissing('Clear-Site-Data');
+});
+
+test('central JSON logout keeps the central landing redirect', function () {
+    $admin = CentralUser::query()->create([
+        'name' => 'Central JSON Logout Admin',
+        'email' => 'central-json-logout@example.test',
+        'password' => 'password',
+        'role' => 'super_admin',
+        'is_active' => true,
+    ]);
+
+    $response = $this
+        ->actingAs($admin, 'central')
+        ->withHeader('Accept', 'application/json')
         ->post('http://localhost/logout');
 
     $this->assertGuest('central');

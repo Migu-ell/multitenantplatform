@@ -1,13 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
-const tenantURL = process.env.HISTORY_IMPORT_TENANT_URL ?? 'http://browser-history-import-20261006.localhost:18084';
-const publicPort = new URL(tenantURL).port || '80';
-
 export default defineConfig({
     testDir: './tests/Browser/specs',
     testMatch: 'historical-import.spec.js',
-    globalSetup: './tests/Browser/support/history-import-global-setup.js',
-    outputDir: './storage/framework/testing/history-import/browser-results-current',
+    outputDir: './storage/framework/testing/history-entrypoint-retirement-20261028/browser-results',
     workers: 1,
     fullyParallel: false,
     timeout: 90_000,
@@ -19,9 +15,6 @@ export default defineConfig({
         timezoneId: 'Asia/Manila',
         serviceWorkers: 'block',
         screenshot: 'only-on-failure',
-        trace: 'on',
-        launchOptions: process.env.LARAVEL_SAIL === '1'
-            ? { args: [`--host-resolver-rules=MAP *.localhost:${publicPort} 127.0.0.1:80`] }
-            : {},
+        trace: 'retain-on-failure',
     },
 });

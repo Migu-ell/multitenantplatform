@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Tenancy\RuntimeDatabaseTenancyBootstrapper;
 use App\Tenancy\SafeMySqlDatabaseManager;
 use Database\Seeders\TenantDatabaseSeeder;
 use Stancl\Tenancy\Bootstrappers\CacheTenancyBootstrapper;
-use Stancl\Tenancy\Bootstrappers\DatabaseTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\FilesystemTenancyBootstrapper;
 use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 use Stancl\Tenancy\Database\Models\Domain;
@@ -31,8 +31,6 @@ return [
 
     'provisioning_lock_timeout' => (int) env('TENANT_PROVISIONING_LOCK_TIMEOUT', 10),
     'provisioning_lease_seconds' => (int) env('TENANT_PROVISIONING_LEASE_SECONDS', 930),
-    'legacy_copy_source_connection' => 'legacy_copy_source',
-    'legacy_copy_barrier_timeout' => (int) env('LEGACY_COPY_BARRIER_TIMEOUT', 10),
     'cutover_evidence' => [
         'current_key_id' => env('TENANT_CUTOVER_EVIDENCE_CURRENT_KEY_ID'),
         'current_key' => env('TENANT_CUTOVER_EVIDENCE_CURRENT_KEY'),
@@ -61,7 +59,7 @@ return [
      * To configure their behavior, see the config keys below.
      */
     'bootstrappers' => [
-        DatabaseTenancyBootstrapper::class,
+        RuntimeDatabaseTenancyBootstrapper::class,
         CacheTenancyBootstrapper::class,
         FilesystemTenancyBootstrapper::class,
         QueueTenancyBootstrapper::class,

@@ -28,10 +28,23 @@ class TenantController extends Controller
 
     public function index(Request $request)
     {
-        $sort = $request->input('sort', 'newest');
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
+            'status' => ['nullable', 'in:active,inactive,pending,provisioning,failed'],
+            'sort' => ['nullable', 'in:newest,oldest,name_asc,name_desc,status'],
+            'deleted' => ['nullable', 'boolean'],
+        ]);
+        $sort = $filters['sort'] ?? 'newest';
 
         $tenants = Tenant::with('domains')
-            ->when($request->q, fn ($query, $q) => $query->where('shop_name', 'like', "%{$q}%"))
+            ->when($request->boolean('deleted'), fn ($query) => $query->onlyTrashed())
+            ->when(filled($filters['q'] ?? null), function ($query) use ($filters): void {
+                $search = '%'.trim($filters['q']).'%';
+                $query->where(function ($query) use ($search): void {
+                    $query->where('shop_name', 'like', $search)->orWhere('owner_name', 'like', $search)
+                        ->orWhere('email', 'like', $search)->orWhere('id', 'like', $search);
+                });
+            })
             ->when($request->status, fn ($query, $status) => $query->where('status', $status))
             ->when($sort === 'oldest', fn ($query) => $query->oldest())
             ->when($sort === 'name_asc', fn ($query) => $query->orderBy('shop_name'))
@@ -69,7 +82,6 @@ class TenantController extends Controller
                 'phone_number' => $validated['phone_number'] ?? null,
                 'status' => 'pending',
                 'business_address' => $validated['business_address'] ?? null,
-                'username' => $validated['username'] ?? null,
                 'requested_status' => $validated['status'],
             ]);
 
@@ -129,7 +141,6 @@ class TenantController extends Controller
             'owner_name' => $validated['owner_name'],
             'phone_number' => $validated['phone_number'] ?? null,
             'business_address' => $validated['business_address'] ?? null,
-            'username' => $validated['username'] ?? null,
         ])->save();
 
         DB::connection('central')->transaction(function () use ($tenant, $validated): void {
@@ -178,6 +189,65 @@ class TenantController extends Controller
 
         return redirect()->route('admin.tenants.index')
             ->with('success', 'Tenant deactivated. Its database was retained.');
+    }
+
+    public function activate(Tenant $tenant)
+    {
+        DB::connection('central')->transaction(function () use ($tenant): void {
+            $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->firstOrFail();
+            if ($lockedTenant->status !== 'inactive') {
+                throw ValidationException::withMessages(['tenant_activation' => 'Only inactive tenants can be activated.']);
+            }
+
+            $attempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();
+            if ($attempt !== null && in_array($attempt->state, [
+                ProvisioningAttemptState::Pending,
+                ProvisioningAttemptState::Running,
+            ], true)) {
+                throw ValidationException::withMessages(['tenant_activation' => 'Wait for tenant setup to finish before activating this tenant.']);
+            }
+
+            if (! $lockedTenant->isReadyForActivation()) {
+                throw ValidationException::withMessages(['tenant_activation' => 'Provisioning or a verified legacy data copy must complete before activation.']);
+            }
+
+            $lockedTenant->forceFill(['requested_status' => 'active'])->save();
+            $lockedTenant->activate();
+        });
+
+        return redirect()->route('admin.tenants.index')
+            ->with('success', 'Tenant activated.');
+    }
+
+    public function archive(Tenant $tenant)
+    {
+        DB::connection('central')->transaction(function () use ($tenant): void {
+            $locked = Tenant::whereKey($tenant->getKey())->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'inactive') {
+                throw ValidationException::withMessages(['tenant_delete' => 'Only inactive tenants can be deleted. Deactivate the tenant first.']);
+            }
+            $attempt = $locked->currentProvisioningAttempt()->lockForUpdate()->first();
+            if (in_array($locked->status, ['pending', 'provisioning'], true)
+                || ($attempt && in_array($attempt->state, [ProvisioningAttemptState::Pending, ProvisioningAttemptState::Running], true))) {
+                throw ValidationException::withMessages(['tenant_delete' => 'Wait for tenant setup to finish before deleting this tenant.']);
+            }
+            $locked->forceFill(['status' => 'inactive', 'requested_status' => 'inactive'])->save();
+            $locked->delete();
+        });
+
+        return redirect()->route('admin.tenants.index')->with('success', 'Tenant deleted. Its records are retained; restore it from Deleted tenants.');
+    }
+
+    public function restore(Tenant $tenant)
+    {
+        abort_unless($tenant->trashed(), 404);
+        DB::connection('central')->transaction(function () use ($tenant): void {
+            $locked = Tenant::onlyTrashed()->whereKey($tenant->getKey())->lockForUpdate()->firstOrFail();
+            $locked->forceFill(['status' => 'inactive', 'requested_status' => 'inactive']);
+            $locked->restore();
+        });
+
+        return redirect()->route('admin.tenants.index')->with('success', 'Tenant restored as inactive. Review its details before activating it.');
     }
 
     public function repair(Request $request, Tenant $tenant)

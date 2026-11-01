@@ -35,16 +35,12 @@ function pageOfflineOwnerKey() {
         || null;
 }
 
-function safeCentralLandingUrl(value) {
-    const configured = document.querySelector('meta[name="magjp-central-landing-url"]')
-        ?.content
-        ?.trim();
-
-    if (!configured || typeof value !== 'string') {
+function safeTenantLoginUrl(value) {
+    if (typeof value !== 'string') {
         throw new Error('The post-logout destination could not be verified.');
     }
 
-    const expected = new URL(configured, window.location.href);
+    const expected = new URL('/login', window.location.href);
     const candidate = new URL(value, window.location.href);
 
     if (
@@ -300,7 +296,7 @@ export function installOfflineLogoutGuard() {
             }
 
             const payload = await response.json();
-            const redirectTo = safeCentralLandingUrl(payload?.redirect_to);
+            const redirectTo = safeTenantLoginUrl(payload?.redirect_to);
 
             try {
                 await purgeTenantPwaData(ownerKey);
@@ -314,14 +310,10 @@ export function installOfflineLogoutGuard() {
             if (serverLoggedOut) {
                 noteOfflineOwnerSignedOut();
                 forgetOfflineOwnerKey();
-                const configuredRedirect = document.querySelector(
-                    'meta[name="magjp-central-landing-url"]',
-                )?.content;
-
                 try {
                     showCleanupBlocked(
                         ownerKey,
-                        safeCentralLandingUrl(configuredRedirect),
+                        safeTenantLoginUrl('/login'),
                     );
                 } catch {
                     window.alert(

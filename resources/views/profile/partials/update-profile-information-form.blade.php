@@ -1,6 +1,6 @@
 <section x-data="{ proposedEmail: @js(old('new_email', old('email', session('profile_new_email', $user->email)))) }">
     <header>
-        <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">
+        <h2 id="profile-information-heading" class="text-lg font-medium text-gray-900 dark:text-gray-100">
             {{ __('Profile Information') }}
         </h2>
 

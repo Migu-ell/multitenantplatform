@@ -5,35 +5,43 @@ if (config) {
     const button = el('run-forecast');
     const status = el('forecast-status');
     const chart = el('history-chart');
-    let data = null, selectedId = null, batchId = null, timer = null, dayTimer = null, controller = null;
-    let busy = false, stopped = false, sessionEnded = false, polls = 0, highlighted = -1;
+    const daySelect = el('forecast-day-select');
+    const dayMs = 86400000;
+    let data = null, selectedId = null, selectedDate = null, batchId = null;
+    let timer = null, dayTimer = null, controller = null, busy = false, stopped = false, sessionEnded = false, polls = 0;
+    let chartDays = [], chartPoint = null, chartGuide = null;
     const products = () => Array.isArray(data?.products) ? data.products.slice(0, 10) : [];
     const selected = () => products().find(item => String(item.id) === String(selectedId));
     const set = (id, value) => { el(id).textContent = value; };
+    const isDate = value => {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parsed = new Date(`${value}T12:00:00Z`);
+        return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    const shift = (value, days) => new Date(Date.parse(`${value}T12:00:00Z`) + days * dayMs).toISOString().slice(0, 10);
     const date = (value, options = { day: 'numeric', month: 'short', year: 'numeric' }) =>
-        /^\d{4}-\d{2}-\d{2}$/.test(String(value))
-            ? new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
-            : value || '';
-    const qty = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+        isDate(value) ? new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`)) : value || '';
+    const number = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) ? Number(value) : null;
+    const quantity = value => Math.max(0, Math.round(value));
     const units = value => `${value} ${value === 1 ? 'unit' : 'units'}`;
     const manilaToday = () => {
         const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
         const value = name => parts.find(part => part.type === name)?.value;
         return `${value('year')}-${value('month')}-${value('day')}`;
     };
-    const manilaTomorrow = () => new Date(Date.parse(`${manilaToday()}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
-    const dayChanged = () => data?.target_date && data.target_date !== manilaTomorrow();
+    const dayChanged = () => isDate(data?.target_date) && data.target_date !== manilaToday();
     function checkDay() {
         clearTimeout(dayTimer);
         if (stopped) return;
         if (dayChanged()) {
             batchId = null;
+            clearTimeout(timer);
             button.disabled = false;
             button.textContent = 'Generate forecasts';
-            status.textContent = 'A new day has started. Generate forecasts for tomorrow.';
-            if (selected()) set('forecast-target-label', `Estimate · ${date(data.target_date, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+            status.textContent = 'A new day has started. Generate forecasts for today and the next six days.';
+            renderDetail();
         }
-        const nextMidnight = Date.parse(`${manilaToday()}T00:00:00+08:00`) + 86400000;
+        const nextMidnight = Date.parse(`${manilaToday()}T00:00:00+08:00`) + dayMs;
         dayTimer = setTimeout(checkDay, Math.max(1000, nextMidnight - Date.now() + 50));
     }
     const add = (parent, tag, className, text) => {
@@ -55,6 +63,30 @@ if (config) {
         el('forecast-error').textContent = message;
         el('forecast-error').classList.remove('hidden');
     };
+    function series(product) {
+        if (!isDate(data?.target_date) || !isDate(data?.history_end) || shift(data.history_end, 1) !== data.target_date) return [];
+        const start = shift(data.history_end, -29);
+        const actuals = new Map();
+        for (const item of Array.isArray(product.actuals) ? product.actuals : []) {
+            const value = number(item?.quantity);
+            if (isDate(item?.date) && value !== null && value >= 0) actuals.set(item.date, value);
+        }
+        const forecasts = new Map();
+        if (product.status === 'complete') for (const item of Array.isArray(product.forecasts) ? product.forecasts : []) {
+            const value = number(item?.predicted_qty), low = number(item?.lower_bound), high = number(item?.upper_bound);
+            if (isDate(item?.date) && value !== null && value >= 0) forecasts.set(item.date, {
+                value: quantity(value), low: low !== null && high !== null && low >= 0 && low <= value && high >= value ? Math.floor(low) : null,
+                high: low !== null && high !== null && low >= 0 && low <= value && high >= value ? Math.ceil(high) : null,
+            });
+        }
+        const days = [];
+        for (let i = 0; i < 37; i++) {
+            const key = shift(start, i);
+            if (i < 30 && actuals.has(key)) days.push({ date: key, index: i, kind: 'actual', value: actuals.get(key) });
+            if (i >= 30 && forecasts.has(key)) days.push({ date: key, index: i, kind: 'forecast', ...forecasts.get(key) });
+        }
+        return days;
+    }
     function renderList() {
         const list = el('product-list');
         const focusedId = list.contains(document.activeElement) ? document.activeElement.closest('[data-product-id]')?.dataset.productId : null;
@@ -72,10 +104,9 @@ if (config) {
             if (String(product.id) === String(selectedId)) row.classList.add('bg-teal-50');
             const name = add(row, 'span', 'min-w-0', '');
             add(name, 'span', 'block break-words font-medium text-slate-900', `${rank + 1}. ${product.name || 'Unnamed product'}`);
-            add(name, 'span', 'mt-1 block break-words text-xs text-slate-600', `${product.sku || 'No SKU'} · ${units(qty(product.units_sold_30d))} sold`);
-            const estimate = product.status === 'complete' && product.forecast?.date === data.target_date
-                ? `≈${Math.round(qty(product.forecast.predicted_qty))}`
-                : product.status === 'unavailable' ? 'Unavailable' : 'Preparing';
+            add(name, 'span', 'mt-1 block break-words text-xs text-slate-600', `${product.sku || 'No SKU'} · ${units(number(product.units_sold_30d) ?? 0)} sold`);
+            const today = series(product).find(day => day.index === 30);
+            const estimate = today ? `≈${quantity(today.value)}` : product.status === 'unavailable' ? 'Unavailable' : 'Preparing';
             add(row, 'span', 'shrink-0 text-sm font-semibold tabular-nums text-teal-900', estimate);
             list.appendChild(li);
         });
@@ -84,51 +115,106 @@ if (config) {
         if (focusedId) [...list.querySelectorAll('[data-product-id]')].find(row => row.dataset.productId === focusedId)?.focus({ preventScroll: true });
     }
     function inspectDay(index) {
-        const days = selected()?.actuals || [];
-        if (!days.length) return;
-        highlighted = Math.max(0, Math.min(days.length - 1, index));
-        const day = days[highlighted];
-        set('chart-day', `${date(day.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${units(qty(day.quantity))} sold`);
-        chart.querySelectorAll('[data-day]').forEach(node => node.setAttribute('fill', Number(node.dataset.day) === highlighted ? '#115e59' : '#0d9488'));
+        if (!chartDays.length) return;
+        const day = chartDays[Math.max(0, Math.min(chartDays.length - 1, index))];
+        selectedDate = day.date;
+        daySelect.value = day.date;
+        const prefix = day.kind === 'forecast' ? day.index === 30 ? 'Today · ' : day.index === 31 ? 'Tomorrow · ' : 'Estimate · ' : 'Actual · ';
+        const label = date(day.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+        set('forecast-target-label', `${dayChanged() ? 'Previous forecast · ' : prefix}${label}`);
+        set('tomorrow-forecast', day.kind === 'forecast' ? `≈${quantity(day.value)} units expected` : `${units(day.value)} sold`);
+        set('tomorrow-range', day.kind === 'forecast' ? day.low !== null ? `Possible sales range: ${Math.floor(day.low)}–${Math.ceil(day.high)} units` : 'Range unavailable' : 'Completed day · recorded sales');
+        set('chart-day', `${label} · ${day.kind === 'forecast' ? 'estimated' : 'actual'} ${units(day.value)}`);
+        if (chartGuide && chartPoint) {
+            const x = chart.dataset.left * 1 + day.index * chart.dataset.step;
+            const y = chart.dataset.bottom * 1 - day.value / (chart.dataset.ceiling * 1) * chart.dataset.height;
+            chartGuide.setAttribute('x1', x);
+            chartGuide.setAttribute('x2', x);
+            chartPoint.setAttribute('cx', x);
+            chartPoint.setAttribute('cy', y);
+            chartPoint.setAttribute('stroke', day.kind === 'actual' ? '#475569' : '#047857');
+        }
     }
-    function renderHistory(product) {
-        const days = Array.isArray(product.actuals) ? product.actuals.slice(-30) : [];
-        const total = days.reduce((sum, day) => sum + qty(day.quantity), 0);
-        set('history-summary', `${units(total)} sold · ${days.filter(day => qty(day.quantity) > 0).length} of ${days.length} days with sales`);
-        set('history-note', data.history_end ? `Actuals end on ${date(data.history_end)}. Today’s incomplete sales are excluded; tomorrow’s estimate is separate.` : 'Only complete days of recorded sales are shown.');
-        const body = el('daily-table-body');
-        body.replaceChildren();
-        days.forEach(day => {
-            const row = body.insertRow();
-            add(row, 'th', 'text-left', date(day.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })).scope = 'row';
-            add(row, 'td', 'numeric-cell tabular-nums', String(qty(day.quantity)));
-        });
+    function renderChart(days) {
+        const width = Math.max(1, Math.round(el('forecast-chart-wrap').getBoundingClientRect().width || 600));
+        const compact = width < 480, height = compact ? 290 : 320;
+        const left = compact ? 48 : 60, right = width - 12, top = 32, bottom = height - 54;
+        const step = (right - left) / 36;
+        const maximum = Math.max(4, ...days.map(day => Math.max(day.value, day.high ?? day.value)));
+        const ceiling = Math.ceil(maximum * 1.1 / 4) * 4;
+        const x = day => left + day.index * step;
+        const y = value => bottom - value / ceiling * (bottom - top);
+        const boundary = left + 29.5 * step;
+        chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        chart.dataset.left = String(left);
+        chart.dataset.step = String(step);
+        chart.dataset.bottom = String(bottom);
+        chart.dataset.ceiling = String(ceiling);
+        chart.dataset.height = String(bottom - top);
         chart.replaceChildren();
-        svg('title', { id: 'history-chart-title' }, `${product.name || 'Product'} — actual daily sales`);
-        svg('desc', { id: 'history-chart-desc' }, `${units(total)} sold in ${days.length} complete days. Use arrow keys to inspect daily quantities, or open the daily sales table.`);
-        if (!days.length) {
-            svg('text', { x: 300, y: 110, 'text-anchor': 'middle', fill: '#475569', 'font-size': 14 }, 'Daily sales history is unavailable.');
-            set('chart-day', 'Daily sales history is unavailable.');
-            return;
-        }
-        const left = 40, width = 546, top = 16, height = 170;
-        const step = Math.max(1, Math.ceil(Math.max(4, ...days.map(day => qty(day.quantity))) / 4));
+        svg('title', { id: 'history-chart-title' }, `${selected()?.name || 'Product'} — actual sales and seven-day forecast`);
+        svg('desc', { id: 'history-chart-desc' }, 'Solid line: recorded sales through yesterday. Dashed line: estimates from today for seven days. The divider marks the future period; darker shaded bands show available model ranges. Use arrow keys or the day selector to inspect values; the table lists every available point.');
+        svg('rect', { x: left, y: top, width: right - left, height: bottom - top, fill: '#f8fafc', stroke: '#e2e8f0' });
+        svg('rect', { x: boundary, y: top, width: right - boundary, height: bottom - top, fill: '#f0fdfa' });
         for (let tick = 0; tick <= 4; tick++) {
-            const y = top + height - tick * height / 4;
-            svg('line', { x1: left, x2: 586, y1: y, y2: y, stroke: '#cbd5e1' });
-            svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end', fill: '#475569', 'font-size': 11 }, String(tick * step));
+            const value = ceiling * tick / 4, yy = y(value);
+            svg('line', { x1: left, x2: right, y1: yy, y2: yy, stroke: '#cbd5e1', 'stroke-opacity': .7 });
+            svg('text', { x: left - 7, y: yy + 4, 'text-anchor': 'end', fill: '#475569', 'font-size': 11 }, String(value));
         }
-        days.forEach((day, index) => {
-            const slot = width / days.length;
-            const amount = qty(day.quantity);
-            const barHeight = amount / (step * 4) * height;
-            const bar = svg('rect', { x: left + index * slot + slot * .18, y: top + height - barHeight, width: slot * .64, height: Math.max(1, barHeight), rx: 2, fill: '#0d9488', 'data-day': index });
-            bar.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'title')).textContent = `${date(day.date)}: ${units(amount)}`;
-            if ([0, Math.floor((days.length - 1) / 2), days.length - 1].includes(index))
-                svg('text', { x: left + (index + .5) * slot, y: 209, 'text-anchor': 'middle', fill: '#475569', 'font-size': 11 }, date(day.date, { day: 'numeric', month: 'short' }));
-        });
-        if (highlighted >= 0) inspectDay(highlighted);
-        else set('chart-day', 'Use arrow keys or point at the chart to inspect a day.');
+        svg('text', { x: left, y: 19, fill: '#334155', 'font-size': 11 }, compact ? 'Actual sales' : 'Actual sales · 30 complete days');
+        svg('text', { x: boundary + 4, y: 19, fill: '#065f46', 'font-size': 11 }, 'Today');
+        const tickIndexes = compact ? (right - left < 240 ? [0, 18, 36] : [0, 12, 24, 36]) : [0, 9, 18, 27, 30, 36];
+        for (const index of tickIndexes) {
+            const key = shift(shift(data.history_end, -29), index);
+            const xx = left + index * step;
+            svg('line', { x1: xx, x2: xx, y1: bottom, y2: bottom + 4, stroke: '#64748b' });
+            svg('text', { x: xx, y: bottom + 19, 'text-anchor': index === 0 ? 'start' : index === 36 ? 'end' : 'middle', fill: '#475569', 'font-size': 11, 'data-date-tick': '' }, date(key, { day: 'numeric', month: 'short' }));
+        }
+        svg('text', { x: 14, y: (top + bottom) / 2, transform: `rotate(-90 14 ${(top + bottom) / 2})`, 'text-anchor': 'middle', fill: '#475569', 'font-size': 11 }, 'Quantity (units / day)');
+        svg('text', { x: (left + right) / 2, y: height - 5, 'text-anchor': 'middle', fill: '#475569', 'font-size': 11 }, 'Date · Manila');
+        if (!days.length) svg('text', { x: (left + right) / 2, y: (top + bottom) / 2, 'text-anchor': 'middle', fill: '#475569', 'font-size': 13 }, 'Daily sales data is unavailable.');
+        const forecast = days.filter(day => day.kind === 'forecast');
+        const rangeRuns = [];
+        let run = [];
+        for (const day of forecast) {
+            if (day.low !== null && (!run.length || day.index === run.at(-1).index + 1)) run.push(day);
+            else {
+                if (run.length > 1) rangeRuns.push(run);
+                run = day.low !== null ? [day] : [];
+            }
+        }
+        if (run.length > 1) rangeRuns.push(run);
+        rangeRuns.forEach(points => svg('polygon', {
+            points: [...points.map(day => `${x(day)},${y(day.high)}`), ...points.slice().reverse().map(day => `${x(day)},${y(day.low)}`)].join(' '),
+            fill: '#047857', 'fill-opacity': .17, 'data-range-band': '',
+        }));
+        for (const kind of ['actual', 'forecast']) {
+            const items = days.filter(day => day.kind === kind);
+            let segment = [];
+            const drawSegment = () => {
+                if (segment.length > 1) svg('polyline', {
+                    points: segment.map(day => `${x(day)},${y(day.value)}`).join(' '), fill: 'none',
+                    stroke: kind === 'actual' ? '#475569' : '#047857', 'stroke-width': kind === 'actual' ? 2 : 2.5,
+                    ...(kind === 'forecast' ? { 'stroke-dasharray': '5 4' } : {}), 'data-series': kind,
+                });
+            };
+            items.forEach(day => {
+                if (segment.length && day.index !== segment.at(-1).index + 1) { drawSegment(); segment = []; }
+                segment.push(day);
+            });
+            drawSegment();
+            items.forEach(day => svg('circle', {
+                cx: x(day), cy: y(day.value), r: kind === 'actual' ? (compact ? 1.7 : 2.3) : 3.5,
+                fill: kind === 'actual' ? '#475569' : '#fff', stroke: kind === 'forecast' ? '#047857' : 'none',
+                'stroke-width': 2, 'data-point-date': day.date,
+            }));
+        }
+        svg('line', { x1: boundary, x2: boundary, y1: top, y2: bottom, stroke: '#64748b', 'stroke-dasharray': '3 4', 'data-forecast-divider': '' });
+        chartGuide = svg('line', { x1: left, x2: left, y1: top, y2: bottom, stroke: '#64748b', 'stroke-opacity': .45 });
+        chartPoint = svg('circle', { cx: left, cy: bottom, r: 6, fill: '#fff', stroke: '#047857', 'stroke-width': 2.5 });
+        svg('rect', { x: left, y: top, width: right - left, height: bottom - top, fill: 'transparent', 'data-chart-hit': '' });
+        el('range-legend').classList.toggle('hidden', !forecast.some(day => day.low !== null));
+        el('range-legend').classList.toggle('inline-flex', forecast.some(day => day.low !== null));
     }
     function renderDetail() {
         const product = selected();
@@ -137,13 +223,58 @@ if (config) {
         set('selected-product', product.name || 'Unnamed product');
         set('selected-sku', product.sku || 'No SKU');
         set('selected-rank', `#${products().findIndex(item => String(item.id) === String(product.id)) + 1} recent seller`);
-        set('forecast-target-label', `${dayChanged() ? 'Estimate' : 'Tomorrow'} · ${date(data.target_date, { weekday: 'short', day: 'numeric', month: 'short' })}`);
-        const forecast = product.status === 'complete' && product.forecast?.date === data.target_date ? product.forecast : null;
-        set('tomorrow-forecast', forecast ? `≈${Math.round(qty(forecast.predicted_qty))} units expected` : product.status === 'unavailable' ? 'Estimate unavailable' : 'Preparing estimate…');
-        const bounded = forecast && forecast.lower_bound != null && forecast.upper_bound != null
-            && Number.isFinite(Number(forecast.lower_bound)) && Number.isFinite(Number(forecast.upper_bound));
-        set('tomorrow-range', bounded ? `${Math.max(0, Math.floor(Number(forecast.lower_bound)))}–${Math.ceil(Number(forecast.upper_bound))} units` : 'Range unavailable');
-        renderHistory(product);
+        const days = series(product);
+        chartDays = days;
+        const actual = days.filter(day => day.kind === 'actual');
+        const forecast = days.filter(day => day.kind === 'forecast');
+        const total = actual.reduce((sum, day) => sum + day.value, 0);
+        set('history-summary', `${units(total)} sold · ${actual.filter(day => day.value > 0).length} of ${actual.length} days with sales`);
+        const sameYear = data?.target_date?.slice(0, 4) === data?.forecast_end_date?.slice(0, 4);
+        set('forecast-window', data?.target_date && data?.forecast_end_date ? `Next 7 days · ${date(data.target_date, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })}–${date(data.forecast_end_date)}` : 'Next 7 days');
+        set('history-note', dayChanged() ? 'These estimates are from a previous day. Generate forecasts for the current seven-day period.' : `Actual sales end ${date(data.history_end)}. Today is a full-day estimate; completed sales through yesterday are shown as actuals.`);
+        const body = el('daily-table-body');
+        body.replaceChildren();
+        daySelect.replaceChildren();
+        const actualGroup = document.createElement('optgroup'), forecastGroup = document.createElement('optgroup');
+        actualGroup.label = 'Completed actual sales';
+        forecastGroup.label = 'Next seven days · estimates';
+        days.forEach(day => {
+            const option = document.createElement('option');
+            option.value = day.date;
+            option.textContent = `${day.index === 30 ? 'Today · ' : day.index === 31 ? 'Tomorrow · ' : ''}${date(day.date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
+            (day.kind === 'actual' ? actualGroup : forecastGroup).appendChild(option);
+            const row = body.insertRow();
+            if (day.kind === 'forecast') row.className = 'bg-teal-50/50';
+            add(row, 'th', 'text-left', date(day.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })).scope = 'row';
+            add(row, 'td', '', day.kind === 'actual' ? 'Actual' : 'Estimate');
+            add(row, 'td', 'numeric-cell tabular-nums', String(day.kind === 'actual' ? day.value : quantity(day.value)));
+            add(row, 'td', 'numeric-cell tabular-nums', day.kind === 'actual' ? '—' : day.low !== null ? `${Math.floor(day.low)}–${Math.ceil(day.high)}` : 'Range unavailable');
+        });
+        if (actualGroup.children.length) daySelect.appendChild(actualGroup);
+        if (forecastGroup.children.length) daySelect.appendChild(forecastGroup);
+        renderChart(days);
+        if (days.length) {
+            const index = Math.max(0, days.findIndex(day => day.date === selectedDate));
+            inspectDay(selectedDate && days[index]?.date === selectedDate ? index : Math.max(0, days.findIndex(day => day.kind === 'forecast')));
+            if (!forecast.length && product.status === 'unavailable') {
+                set('forecast-target-label', `Today · ${date(data.target_date, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+                set('tomorrow-forecast', 'Estimate unavailable');
+                set('tomorrow-range', 'Range unavailable');
+            } else if (!forecast.length && product.status !== 'complete') {
+                set('forecast-target-label', `Today · ${date(data.target_date, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+                set('tomorrow-forecast', 'Preparing estimate…');
+                set('tomorrow-range', 'Range unavailable');
+            } else if (!forecast.length) {
+                set('forecast-target-label', `Today · ${date(data.target_date, { weekday: 'short', day: 'numeric', month: 'short' })}`);
+                set('tomorrow-forecast', 'Estimate unavailable');
+                set('tomorrow-range', 'Range unavailable');
+            }
+        } else {
+            set('forecast-target-label', '');
+            set('tomorrow-forecast', product.status === 'unavailable' ? 'Estimate unavailable' : 'Preparing estimate…');
+            set('tomorrow-range', 'Range unavailable');
+            set('chart-day', 'Daily sales history is unavailable.');
+        }
     }
     function render() {
         const items = products();
@@ -152,16 +283,13 @@ if (config) {
         status.textContent = !items.length
             ? data.status === 'complete' ? 'No eligible recent sellers were found.' : 'Finding eligible recent sellers…'
             : data.status === 'complete'
-                ? `${complete} ${complete === 1 ? 'estimate' : 'estimates'} ready${unavailable ? ` · ${unavailable} unavailable` : ''}.`
+                ? `${complete} ${complete === 1 ? 'forecast' : 'forecasts'} ready${unavailable ? ` · ${unavailable} unavailable` : ''}.`
                 : `Preparing ${items.length} recent top ${items.length === 1 ? 'seller' : 'sellers'} · ${complete} ready${unavailable ? ` · ${unavailable} unavailable` : ''}.`;
         el('forecast-results').classList.toggle('hidden', !items.length && data.status !== 'complete');
-        if (data.history_end) {
-            const start = new Date(new Date(`${data.history_end}T12:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10);
-            set('forecast-period', `${date(start)}–${date(data.history_end)} · Ranked by units sold`);
-        }
+        if (isDate(data.history_end)) set('forecast-period', `${date(shift(data.history_end, -29))}–${date(data.history_end)} · Ranked by units sold`);
         if (!items.some(item => String(item.id) === String(selectedId))) {
             selectedId = items[0]?.id ?? null;
-            highlighted = -1;
+            selectedDate = null;
         }
         renderList();
         renderDetail();
@@ -199,7 +327,7 @@ if (config) {
     const statusUrl = () => config.dataset.statusUrl.replace('__BATCH_ID__', encodeURIComponent(batchId));
     function schedule() {
         clearTimeout(timer);
-        if (stopped || !batchId || data?.status === 'complete') return;
+        if (stopped || !batchId || data?.status === 'complete' || dayChanged()) return;
         if (document.hidden || !navigator.onLine) {
             status.textContent = navigator.onLine ? 'Preparation paused while this tab is hidden.' : 'Offline. Preparation will resume when you reconnect.';
             return;
@@ -207,7 +335,7 @@ if (config) {
         timer = setTimeout(poll, 3000);
     }
     async function poll() {
-        if (busy || stopped || !batchId || document.hidden || !navigator.onLine) return;
+        if (busy || stopped || !batchId || document.hidden || !navigator.onLine || dayChanged()) return;
         if (polls >= 400) {
             button.disabled = false;
             button.textContent = 'Generate forecasts';
@@ -242,18 +370,19 @@ if (config) {
         clearError();
         status.textContent = batchId && data?.status !== 'complete' ? 'Checking your forecast batch…' : 'Finding recent top sellers and preparing forecasts…';
         try {
-            if (batchId && data?.status !== 'complete') {
-                polls = 0;
-            } else {
+            if (batchId && data?.status !== 'complete' && !dayChanged()) polls = 0;
+            else {
                 data = await request(config.dataset.url, { method: 'POST', body: '{}' });
                 if (!data.batch_id) throw new Error('Forecasting is currently unavailable.');
                 batchId = data.batch_id;
                 selectedId = null;
+                selectedDate = null;
                 el('forecast-product-search').value = '';
                 polls = 0;
                 render();
             }
-            if (data.status !== 'complete') {
+            if (dayChanged()) checkDay();
+            else if (data.status !== 'complete') {
                 button.textContent = 'Preparing forecasts…';
                 schedule();
             } else button.disabled = false;
@@ -270,23 +399,28 @@ if (config) {
         const row = event.target.closest('[data-product-id]');
         if (!row) return;
         selectedId = row.dataset.productId;
-        highlighted = -1;
+        selectedDate = null;
         renderList();
         renderDetail();
         el('product-list').querySelector(`[data-product-id="${CSS.escape(String(selectedId))}"]`)?.focus({ preventScroll: true });
     });
     el('forecast-product-search').addEventListener('input', renderList);
+    daySelect.addEventListener('change', () => inspectDay(chartDays.findIndex(day => day.date === daySelect.value)));
     chart.addEventListener('pointermove', event => {
-        const bar = event.target.closest('[data-day]');
-        if (bar) inspectDay(Number(bar.dataset.day));
+        if (event.pointerType === 'touch' || !event.target.closest('[data-chart-hit]')) return;
+        const box = chart.getBoundingClientRect();
+        const x = (event.clientX - box.left) / box.width * Number(chart.viewBox.baseVal.width);
+        const index = Math.round((x - Number(chart.dataset.left)) / Number(chart.dataset.step));
+        const nearest = chartDays.reduce((best, day, i) => Math.abs(day.index - index) < Math.abs(chartDays[best]?.index - index) ? i : best, 0);
+        inspectDay(nearest);
     });
     chart.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || !chartDays.length) return;
         event.preventDefault();
-        const count = selected()?.actuals?.length || 0;
-        if (!count) return;
-        inspectDay(event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : highlighted < 0 ? 0 : highlighted + (event.key === 'ArrowRight' ? 1 : -1));
+        const current = chartDays.findIndex(day => day.date === selectedDate);
+        inspectDay(event.key === 'Home' ? 0 : event.key === 'End' ? chartDays.length - 1 : Math.max(0, Math.min(chartDays.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1))));
     });
+    if ('ResizeObserver' in window) new ResizeObserver(() => { if (selected()) renderChart(chartDays); if (selectedDate) inspectDay(chartDays.findIndex(day => day.date === selectedDate)); }).observe(el('forecast-chart-wrap'));
     const resume = () => {
         if (!document.hidden) checkDay();
         if (batchId && data?.status !== 'complete' && !busy && !stopped) schedule();

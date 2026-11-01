@@ -9,6 +9,7 @@ use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\StaffPasswordController;
 use App\Http\Controllers\Auth\TermsAcceptanceController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use App\Http\Controllers\ProfileController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Tenant\RmaController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SaleReceiptController;
+use App\Http\Controllers\Tenant\SaleReceiptPdfController;
 use App\Http\Controllers\Tenant\SalesReportController;
 use App\Http\Controllers\Tenant\SettingsController;
 use App\Http\Controllers\Tenant\StaffController;
@@ -52,8 +54,12 @@ Route::middleware('guest:web')->group(function (): void {
         ->name('password.store');
 });
 
-Route::middleware(['auth:web', 'tenant.user'])->group(function (): void {
+Route::middleware(['auth:web', 'tenant.user', 'staff.password.current'])->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+
+    Route::get('/staff-password/change', [StaffPasswordController::class, 'edit'])->name('staff.password.change');
+    Route::put('/staff-password', [StaffPasswordController::class, 'update'])
+        ->middleware('throttle:10,1')->name('staff.password.update');
 
     Route::get('/legal/accept', [TermsAcceptanceController::class, 'create'])
         ->name('tenant.legal.accept');
@@ -92,7 +98,7 @@ Route::middleware(['auth:web', 'tenant.user'])->group(function (): void {
     });
 });
 
-Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.')->group(function (): void {
+Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.accepted:web'])->name('app.')->group(function (): void {
     Route::get('/', fn () => redirect()->route('app.dashboard'))->name('home');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
@@ -146,18 +152,8 @@ Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.
             ->name('products.import.report');
         Route::middleware(EnsureHistoricalImportsEnabled::class)->group(function (): void {
             Route::get('/history-imports', [HistoricalImportController::class, 'index'])->name('history-imports.index');
-            Route::post('/history-imports', [HistoricalImportController::class, 'upload'])
-                ->middleware('throttle:import-uploads')->name('history-imports.upload');
-            Route::get('/history-imports/template', [HistoricalImportController::class, 'template'])
-                ->name('history-imports.template');
-            Route::get('/history-imports/{batch}/mapping', [HistoricalImportController::class, 'mapping'])
-                ->middleware('throttle:import-reads')->name('history-imports.mapping');
-            Route::post('/history-imports/{batch}/prepare', [HistoricalImportController::class, 'prepare'])
-                ->middleware('throttle:imports')->name('history-imports.prepare');
             Route::get('/history-imports/{batch}', [HistoricalImportController::class, 'show'])
-                ->middleware('throttle:import-reads')->name('history-imports.show');
-            Route::post('/history-imports/{batch}/confirm', [HistoricalImportController::class, 'confirm'])
-                ->middleware('throttle:imports')->name('history-imports.confirm');
+                ->whereUuid('batch')->middleware('throttle:import-reads')->name('history-imports.show');
         });
         Route::resource('staff', StaffController::class)
             ->except(['show'])
@@ -188,12 +184,14 @@ Route::middleware(['auth:web', 'tenant.user', 'terms.accepted:web'])->name('app.
         Route::get('/quotations', [QuotationController::class, 'index'])->name('quotations.index');
         Route::get('/quotations/{quotation}', [QuotationController::class, 'show'])->name('quotations.show');
         Route::get('/quotations/{quotation}/print', [QuotationController::class, 'print'])->name('quotations.print');
+        Route::get('/quotations/{quotation}/pdf', [QuotationController::class, 'pdf'])->name('quotations.pdf');
         Route::post('/quotations/{quotation}/convert', [QuotationController::class, 'convert'])
             ->middleware('throttle:sales')->name('quotations.convert');
         Route::get('/sales/offline-catalog', OfflineCatalogController::class)
             ->middleware('throttle:offline-catalog')
             ->name('sales.offline-catalog');
         Route::get('/sales/{sale}/receipt', SaleReceiptController::class)->name('sales.receipt');
+        Route::get('/sales/{sale}/receipt/pdf', SaleReceiptPdfController::class)->name('sales.receipt.pdf');
         Route::resource('sales', SaleController::class)
             ->except(['show'])
             ->middlewareFor('store', 'throttle:sales');

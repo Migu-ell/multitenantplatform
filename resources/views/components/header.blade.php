@@ -36,10 +36,6 @@
         </div>
 
         <div class="ml-auto flex items-center gap-2">
-            <button type="button" title="No new notifications" aria-label="Notifications" class="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
-                <i class="fas fa-bell text-sm"></i>
-            </button>
-
             <x-dropdown align="right" width="48">
                 <x-slot name="trigger">
                     <button type="button" aria-label="Open account menu" class="inline-flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-500/25">
@@ -59,8 +55,12 @@
                         <p class="text-sm font-semibold text-slate-900">{{ $user->name }}</p>
                         <p class="mt-1 text-xs font-medium text-slate-500">Logged in as {{ $roleLabel }}</p>
                     </div>
-                    <x-dropdown-link href="#" class="text-slate-700">Profile</x-dropdown-link>
-                    <x-dropdown-link href="#" class="text-slate-700">Settings</x-dropdown-link>
+                    @unless ($isAdmin)
+                        <x-dropdown-link href="{{ route('profile.edit') }}" class="text-slate-700">My profile</x-dropdown-link>
+                    @endunless
+                    @if ($isAdmin || $user->role === 'shop_admin')
+                        <x-dropdown-link href="{{ route($isAdmin ? 'admin.settings.index' : 'app.settings.index') }}" class="text-slate-700">Settings</x-dropdown-link>
+                    @endif
                     <form method="POST" action="{{ route('logout') }}" @unless ($isAdmin) data-offline-logout @endunless>
                         @csrf
                         <button type="submit" class="min-h-11 w-full px-4 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50">Logout</button>

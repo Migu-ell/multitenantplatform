@@ -145,7 +145,7 @@ test('tenant acceptance sign-out preserves pending sales and signs out only with
             const posts = [];
             await context.route('**/logout', async route => {
                 posts.push({ headers: route.request().headers(), method: route.request().method() });
-                return route.fulfill({ status: 200, json: { redirect_to: centralPath('/') } });
+                return route.fulfill({ status: 200, json: { redirect_to: tenantPath('/login') } });
             });
             const page = await tenantAcceptancePreview(context);
             const runtime = watchRuntime(page);
@@ -167,7 +167,7 @@ test('tenant acceptance sign-out preserves pending sales and signs out only with
                 await assertAxeSeriousCritical(page);
                 await page.screenshot({ path: testInfo.outputPath(`${size}-tenant-acceptance.png`), fullPage: true });
             } else {
-                await expect(page).toHaveURL(centralPath('/'));
+                await expect(page).toHaveURL(tenantPath('/login'));
                 expect(posts).toHaveLength(1);
                 expect(posts[0].headers['x-magjp-pwa-logout']).toBe('1');
                 expect(posts[0].headers.accept).toBe('application/json');

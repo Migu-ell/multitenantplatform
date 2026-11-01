@@ -40,6 +40,10 @@ class AuthenticatedSessionController extends Controller
         $request->session()->put('tenant_context_id', (string) tenant('id'));
         $request->session()->put(TenantSessionFingerprint::SESSION_KEY, TenantSessionFingerprint::for($user));
 
+        if (in_array($user->role, ['cashier', 'technician'], true) && $user->password_change_required) {
+            return redirect()->route('staff.password.change');
+        }
+
         return redirect()->to('/dashboard');
     }
 
@@ -48,8 +52,8 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): JsonResponse|RedirectResponse
     {
-        $redirectTo = route('landing');
         $guard = $this->guardName($request);
+        $redirectTo = $guard === 'web' ? route('login') : route('landing');
 
         Auth::guard($guard)->logout();
 

@@ -52,38 +52,45 @@ class AnalyticsController extends Controller
         try {
             $store = $cache->store();
             $tenantId = (string) tenant('id');
-            $targetDate = CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString();
-            $revision = $cache->revision($tenantId);
-            $batchId = $cache->batchId($tenantId, $targetDate, $revision);
-            $key = $cache->batchKey($batchId);
-            $state = [
-                'status' => 'pending', 'tenant_id' => $tenantId, 'revision' => $revision,
-                'batch_id' => $batchId, 'status_url' => route('app.analytics.forecast.status', $batchId),
-                'target_date' => $targetDate, 'history_end' => null, 'generated_at' => null,
-                'progress' => ['total' => 0, 'completed' => 0, 'unavailable' => 0], 'products' => [],
-            ];
-            $state = $store->lock('batch-submit:'.$batchId, 10)->block(5, function () use ($store, $key, $state, $tenantId, $batchId, $revision, $targetDate): array {
-                $existing = $store->get($key);
-                if (($existing['status'] ?? null) === 'unavailable') {
-                    $store->forget($key);
-                    $existing = null;
-                }
-                if ($existing !== null) {
-                    return $existing;
-                }
-                if ($store->add($key, $state, 3600)) {
-                    try {
-                        PrepareForecastBatch::dispatch($tenantId, $batchId, $revision, $targetDate);
-                    } catch (\Throwable $exception) {
+            for ($attempt = 0; $attempt < 2; $attempt++) {
+                $targetDate = CarbonImmutable::now('Asia/Manila')->toDateString();
+                $revision = $cache->revision($tenantId);
+                $batchId = $cache->batchId($tenantId, $targetDate, $revision);
+                $key = $cache->batchKey($batchId);
+                $state = [
+                    'status' => 'pending', 'tenant_id' => $tenantId, 'revision' => $revision,
+                    'batch_id' => $batchId, 'status_url' => route('app.analytics.forecast.status', $batchId),
+                    'target_date' => $targetDate, 'history_end' => null, 'generated_at' => null,
+                    'horizon' => ForecastCache::HORIZON,
+                    'forecast_end_date' => CarbonImmutable::parse($targetDate)->addDays(ForecastCache::HORIZON - 1)->toDateString(),
+                    'progress' => ['total' => 0, 'completed' => 0, 'unavailable' => 0], 'products' => [],
+                ];
+                $state = $store->lock('batch-submit:'.$batchId, 10)->block(5, function () use ($cache, $store, $key, $state, $tenantId, $batchId, $revision, $targetDate): array {
+                    $existing = $store->get($key);
+                    if (($existing['status'] ?? null) === 'unavailable') {
                         $store->forget($key);
-                        throw $exception;
+                        $existing = null;
                     }
+                    if ($existing !== null) {
+                        return $existing;
+                    }
+                    if ($store->add($key, $state, $cache->expiresAt($targetDate, 3600))) {
+                        try {
+                            PrepareForecastBatch::dispatch($tenantId, $batchId, $revision, $targetDate);
+                        } catch (\Throwable $exception) {
+                            $store->forget($key);
+                            throw $exception;
+                        }
+                    }
+
+                    return $store->get($key) ?? $state;
+                });
+
+                if ($cache->isCurrentDay($targetDate) && $cache->revision($tenantId) === $revision) {
+                    return $this->batchResponse($state);
                 }
-
-                return $store->get($key) ?? $state;
-            });
-
-            return $this->batchResponse($state);
+            }
+            throw new \RuntimeException('Forecast date or history changed during submission.');
         } catch (\Throwable $exception) {
             Log::warning('Forecast dispatch unavailable.', ['exception' => $exception::class]);
 
@@ -101,7 +108,8 @@ class AnalyticsController extends Controller
             $state = $cache->store()->get($cache->batchKey($batchId));
             abort_unless(is_array($state) && ($state['tenant_id'] ?? null) === (string) tenant('id')
                 && ($state['revision'] ?? null) === $cache->revision((string) tenant('id'))
-                && ($state['target_date'] ?? null) === CarbonImmutable::now('Asia/Manila')->startOfDay()->addDay()->toDateString(), 404);
+                && ($state['target_date'] ?? null) === CarbonImmutable::now('Asia/Manila')->toDateString()
+                && ($state['horizon'] ?? null) === ForecastCache::HORIZON, 404);
 
             return $this->batchResponse($state);
         } catch (HttpException $exception) {

@@ -6,6 +6,11 @@
 
 @php
 $icons = [
+    'ellipsis' => '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    'bell' => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    'chevron-left' => '<path d="m15 18-6-6 6-6"/>',
+    'chevron-right' => '<path d="m9 18 6-6-6-6"/>',
+    'filter' => '<path d="M4 3h16a1 1 0 0 1 .8 1.6L14 13v6l-4 2v-8L3.2 4.6A1 1 0 0 1 4 3Z"/>',
     'arrow-down' => '<path d="m5 12 7 7 7-7"/><path d="M12 5v14"/>',
     'arrow-up' => '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
     'arrow-up-down' => '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',

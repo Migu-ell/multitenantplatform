@@ -1,29 +1,28 @@
-<x-app-layout>
-    <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-            {{ __('Profile') }}
-        </h2>
-    </x-slot>
-
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
-            <div class="p-4 sm:p-8 bg-white dark:bg-gray-800 shadow sm:rounded-lg">
+<x-layouts.app title="My profile">
+    <div class="page-shell max-w-4xl">
+        <header>
+            <h1 class="page-heading">My profile</h1>
+            <p class="page-subheading">Your account details and password.</p>
+        </header>
+        <section class="surface-panel p-5 sm:p-8" aria-labelledby="profile-information-heading">
+            @if ($user->role === 'shop_admin')
                 <div class="max-w-xl">
                     @include('profile.partials.update-profile-information-form')
                 </div>
+            @else
+                <h2 id="profile-information-heading" class="section-heading">Account information</h2>
+                <dl class="mt-5 grid gap-5 sm:grid-cols-2">
+                    <div><dt class="text-sm font-medium text-slate-600">Name</dt><dd class="mt-1 break-words text-sm text-slate-950">{{ $user->name }}</dd></div>
+                    <div><dt class="text-sm font-medium text-slate-600">Staff username</dt><dd class="mt-1 break-all text-sm text-slate-950">{{ $user->username ?: 'Not assigned — use your existing email login until your shop administrator assigns a username.' }}</dd></div>
+                    <div><dt class="text-sm font-medium text-slate-600">Contact email</dt><dd class="mt-1 break-all text-sm text-slate-950">{{ $user->email ?: 'Not provided' }}</dd></div>
+                    <div><dt class="text-sm font-medium text-slate-600">Role</dt><dd class="mt-1 text-sm text-slate-950">{{ ucfirst(str_replace('_', ' ', $user->role)) }}</dd></div>
+                </dl>
+            @endif
+        </section>
+        <section class="surface-panel p-5 sm:p-8">
+            <div class="max-w-xl">
+                @include('profile.partials.update-password-form')
             </div>
-
-            <div class="p-4 sm:p-8 bg-white dark:bg-gray-800 shadow sm:rounded-lg">
-                <div class="max-w-xl">
-                    @include('profile.partials.update-password-form')
-                </div>
-            </div>
-
-            <div class="p-4 sm:p-8 bg-white dark:bg-gray-800 shadow sm:rounded-lg">
-                <div class="max-w-xl">
-                    @include('profile.partials.delete-user-form')
-                </div>
-            </div>
-        </div>
+        </section>
     </div>
-</x-app-layout>
+</x-layouts.app>

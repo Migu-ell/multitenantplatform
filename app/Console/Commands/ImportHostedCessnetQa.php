@@ -13,6 +13,7 @@ use App\Tenancy\TenantDatabaseOwnershipMarker;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 use Throwable;
 
@@ -23,10 +24,9 @@ final class ImportHostedCessnetQa extends Command
 
     private const BUSINESS_TABLES = [
         'categories', 'products', 'sales', 'sale_items', 'stock_logs', 'customers',
-        'quotations', 'quotation_items', 'repair_jobs', 'repair_items', 'packages',
-        'package_items', 'rma_claims', 'inventory_import_batches',
+        'quotations', 'quotation_items', 'repair_jobs', 'rma_claims',
+        'inventory_import_batches',
         'historical_import_batches', 'historical_import_records',
-        'legacy_product_mappings', 'historical_sales', 'historical_sale_items',
     ];
 
     protected $signature = 'hosted-qa:import-cessnet
@@ -130,13 +130,22 @@ final class ImportHostedCessnetQa extends Command
                 $snapshot['products'],
             ), static fn (string $category): bool => $category !== ''));
             $unimportedTablesEmpty = true;
-            foreach (['customers', 'quotations', 'quotation_items', 'repair_jobs', 'repair_items',
-                'packages', 'package_items', 'rma_claims', 'inventory_import_batches',
-                'legacy_product_mappings', 'historical_sales', 'historical_sale_items'] as $table) {
+            foreach (['customers', 'quotations', 'quotation_items', 'repair_jobs',
+                'rma_claims', 'inventory_import_batches'] as $table) {
                 if ($afterCounts[$table] !== 0) {
                     $unimportedTablesEmpty = false;
                     break;
                 }
+            }
+            if (($afterCounts['repair_items'] ?? 0) !== 0) {
+                $unimportedTablesEmpty = false;
+            }
+            if (($afterCounts['legacy_product_mappings'] ?? 0) !== 0) {
+                $unimportedTablesEmpty = false;
+            }
+            if (($afterCounts['historical_sales'] ?? 0) !== 0
+                || ($afterCounts['historical_sale_items'] ?? 0) !== 0) {
+                $unimportedTablesEmpty = false;
             }
             $verified = $result['replay'] === false
                 && $afterCounts['products'] === count($snapshot['products'])
@@ -227,8 +236,25 @@ final class ImportHostedCessnetQa extends Command
     private function businessCounts(): array
     {
         $counts = [];
+        $archiveHeaders = Schema::connection('tenant')->hasTable('historical_sales');
+        $archiveLines = Schema::connection('tenant')->hasTable('historical_sale_items');
+        if ($archiveHeaders !== $archiveLines) {
+            throw new RuntimeException('qa_partial_archive_schema');
+        }
         foreach (self::BUSINESS_TABLES as $table) {
             $counts[$table] = DB::connection('tenant')->table($table)->count();
+        }
+
+        if (Schema::connection('tenant')->hasTable('repair_items')) {
+            $counts['repair_items'] = DB::connection('tenant')->table('repair_items')->count();
+        }
+        if (Schema::connection('tenant')->hasTable('legacy_product_mappings')) {
+            $counts['legacy_product_mappings'] = DB::connection('tenant')->table('legacy_product_mappings')->count();
+        }
+        if ($archiveHeaders) {
+            foreach (['historical_sales', 'historical_sale_items'] as $table) {
+                $counts[$table] = DB::connection('tenant')->table($table)->count();
+            }
         }
 
         return $counts;

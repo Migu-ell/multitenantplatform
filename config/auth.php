@@ -20,7 +20,8 @@ return [
 
     'defaults' => [
         'guard' => env('AUTH_GUARD', 'web'),
-        'passwords' => env('AUTH_PASSWORD_BROKER', 'users'),
+        // Native tenant reset links are retired; central callers must name their broker.
+        'passwords' => 'users',
     ],
 
     /*
@@ -113,13 +114,8 @@ return [
             'throttle' => 60,
             'connection' => 'central',
         ],
-        'users' => [
-            'provider' => 'users',
-            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
-            'throttle' => 60,
-            'connection' => 'tenant',
-        ],
+        // Explicit null prevents Laravel's merged defaults restoring the old broker.
+        'users' => null,
     ],
 
     /*

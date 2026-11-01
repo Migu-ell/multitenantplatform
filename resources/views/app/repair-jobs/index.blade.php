@@ -39,6 +39,7 @@
             <button type="submit" class="btn-secondary min-h-11">Apply filters</button>
         </form>
 
+        <x-active-filters :clear-url="route('app.repair-jobs.index')" />
         <!-- Status Filter -->
         <div class="mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-700 bg-white p-2 shadow-sm">
             <a href="{{ route('app.repair-jobs.index', request()->except('status', 'page')) }}"

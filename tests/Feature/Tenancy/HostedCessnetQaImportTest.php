@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\ImportHostedCessnetQa;
 use App\Models\HistoricalImportBatch;
 use App\Models\Product;
 use App\Models\Sale;
@@ -9,6 +10,9 @@ use App\Models\User;
 use App\Support\Tenancy\MySqlTenantIdentifier;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Tests\Support\ArchiveRetirementFixture;
 
 beforeEach(function (): void {
     $this->previousConfig = [];
@@ -16,20 +20,41 @@ beforeEach(function (): void {
         'hosted_qa.domain', 'hosted_qa.snapshot_sha256'] as $key) {
         $this->previousConfig[$key] = config($key);
     }
+    $this->originalPaths = [
+        'base' => app()->basePath(),
+        'app' => app()->path(),
+        'bootstrap' => app()->bootstrapPath(),
+        'config' => app()->configPath(),
+        'database' => app()->databasePath(),
+        'public' => app()->publicPath(),
+        'resources' => app()->resourcePath(),
+        'storage' => app()->storagePath(),
+        'lang' => app()->langPath(),
+    ];
+    $this->temporaryBase = sys_get_temp_dir().'/hosted-qa-import-test-'.bin2hex(random_bytes(8));
+    if (! mkdir($this->temporaryBase, 0700)) {
+        throw new RuntimeException('Could not create the hosted QA test directory.');
+    }
+    // resourcePath() follows basePath(), so keep the existing resources available there.
+    if (! symlink($this->originalPaths['resources'], $this->temporaryBase.'/resources')) {
+        throw new RuntimeException('Could not link the hosted QA test resources.');
+    }
+    app()->setBasePath($this->temporaryBase);
+    app()->useAppPath($this->originalPaths['app']);
+    app()->useBootstrapPath($this->originalPaths['bootstrap']);
+    app()->useConfigPath($this->originalPaths['config']);
+    app()->useDatabasePath($this->originalPaths['database']);
+    app()->usePublicPath($this->originalPaths['public']);
+    app()->useStoragePath($this->originalPaths['storage']);
+    app()->useLangPath($this->originalPaths['lang']);
+    app()->instance('path.resources', $this->originalPaths['resources']);
     $this->sourceDirectory = base_path('storage/app/private/hosted-qa-source');
     $this->backupDirectory = base_path('storage/app/private/hosted-qa-backups');
     $this->sourcePath = $this->sourceDirectory.'/cessnet-business-snapshot.json';
     $this->ownsSource = false;
     $this->backupFiles = [];
-    $this->createdDirectories = [];
-    expect(file_exists($this->sourcePath))->toBeFalse();
     foreach ([$this->sourceDirectory, $this->backupDirectory] as $directory) {
-        if (! is_dir($directory)) {
-            mkdir($directory, 0700, true);
-            $this->createdDirectories[] = $directory;
-        } else {
-            expect(fileperms($directory) & 0777)->toBe(0700);
-        }
+        mkdir($directory, 0700, true);
     }
     $this->snapshot = hostedQaSyntheticSnapshot();
     $bytes = json_encode($this->snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
@@ -52,6 +77,17 @@ afterEach(function (): void {
     foreach ($this->previousConfig ?? [] as $key => $value) {
         config()->set($key, $value);
     }
+    if (isset($this->originalPaths)) {
+        app()->setBasePath($this->originalPaths['base']);
+        app()->useAppPath($this->originalPaths['app']);
+        app()->useBootstrapPath($this->originalPaths['bootstrap']);
+        app()->useConfigPath($this->originalPaths['config']);
+        app()->useDatabasePath($this->originalPaths['database']);
+        app()->usePublicPath($this->originalPaths['public']);
+        app()->useStoragePath($this->originalPaths['storage']);
+        app()->useLangPath($this->originalPaths['lang']);
+        app()->instance('path.resources', $this->originalPaths['resources']);
+    }
     foreach ($this->backupFiles ?? [] as $path) {
         if (is_file($path)) {
             unlink($path);
@@ -60,15 +96,34 @@ afterEach(function (): void {
     if (($this->ownsSource ?? false) && is_file($this->sourcePath)) {
         unlink($this->sourcePath);
     }
-    foreach ($this->createdDirectories ?? [] as $directory) {
-        if (is_dir($directory) && count(scandir($directory)) === 2) {
+    foreach ([$this->sourceDirectory ?? null, $this->backupDirectory ?? null] as $directory) {
+        if ($directory !== null && is_dir($directory) && count(scandir($directory)) === 2) {
             rmdir($directory);
+        }
+    }
+    foreach (['storage/app/private', 'storage/app', 'storage'] as $relativePath) {
+        $directory = ($this->temporaryBase ?? '').'/'.$relativePath;
+        if (isset($this->temporaryBase) && is_dir($directory) && count(scandir($directory)) === 2) {
+            rmdir($directory);
+        }
+    }
+    if (isset($this->temporaryBase)) {
+        $resources = $this->temporaryBase.'/resources';
+        if (is_link($resources)) {
+            unlink($resources);
+        }
+        if (is_dir($this->temporaryBase) && count(scandir($this->temporaryBase)) === 2) {
+            rmdir($this->temporaryBase);
         }
     }
 });
 
 test('preview reports the exact synthetic target and writes no business data', function (): void {
     $beforeUser = hostedQaUserFingerprint($this->tenant);
+    initializeTestTenant($this->tenant);
+    expect(Schema::connection('tenant')->hasTable('historical_sales'))->toBeFalse()
+        ->and(Schema::connection('tenant')->hasTable('historical_sale_items'))->toBeFalse();
+    tenancy()->end();
     $result = Artisan::call('hosted-qa:import-cessnet', ['tenant' => $this->tenant->id]);
     $output = Artisan::output();
 
@@ -133,6 +188,66 @@ test('nonempty business target and disabled or wrong hosted scope fail before in
     tenancy()->end();
     expect(Artisan::call('hosted-qa:import-cessnet', ['tenant' => $tenantId, '--commit' => true, '--backup-receipt' => $receipt]))->toBe(1)
         ->and(hostedQaBusinessCounts($this->tenant))->toBe([1, 0, 0]);
+});
+
+test('hosted preview counts an old mapping table and commit refuses its rows', function (): void {
+    $name = 'tenant_migration';
+    $original = config("database.connections.{$name}");
+    $connection = $original;
+    unset($connection['url']);
+    $connection['database'] = MySqlTenantIdentifier::databaseNameFor($this->tenant);
+    try {
+        DB::purge($name);
+        config()->set("database.connections.{$name}", $connection);
+        Schema::connection($name)->create('legacy_product_mappings', function ($table): void {
+            $table->id();
+        });
+    } finally {
+        DB::purge($name);
+        config()->set("database.connections.{$name}", $original);
+    }
+    initializeTestTenant($this->tenant);
+    DB::connection('tenant')->table('legacy_product_mappings')->insert(['id' => 1]);
+    tenancy()->end();
+
+    $tenantId = (string) $this->tenant->id;
+    expect(Artisan::call('hosted-qa:import-cessnet', ['tenant' => $tenantId]))->toBe(0)
+        ->and(Artisan::output())->toContain('"legacy_product_mappings": 1');
+    $receipt = hostedQaBackupReceipt($this, $this->tenant, $this->snapshotSha);
+    expect(Artisan::call('hosted-qa:import-cessnet', ['tenant' => $tenantId, '--commit' => true, '--backup-receipt' => $receipt]))->toBe(1)
+        ->and(hostedQaBusinessCounts($this->tenant))->toBe([0, 0, 0]);
+    initializeTestTenant($this->tenant);
+    expect(DB::connection('tenant')->table('legacy_product_mappings')->count())->toBe(1);
+    tenancy()->end();
+});
+
+test('hosted QA optional archive count distinguishes an empty old pair from retained rows', function (): void {
+    ArchiveRetirementFixture::withConnection($this->tenant, fn () => ArchiveRetirementFixture::migration()->down());
+    initializeTestTenant($this->tenant);
+    $command = app(ImportHostedCessnetQa::class);
+    $counts = Closure::bind(fn (): array => $this->businessCounts(), $command, ImportHostedCessnetQa::class);
+    $assertEmpty = Closure::bind(function (array $values): void {
+        $this->assertEmpty($values);
+    }, $command, ImportHostedCessnetQa::class);
+    expect($counts()['historical_sales'])->toBe(0)
+        ->and($counts()['historical_sale_items'])->toBe(0);
+
+    $db = DB::connection('tenant');
+    $batch = (string) Str::uuid();
+    $db->table('historical_import_batches')->insert([
+        'id' => $batch, 'kind' => 'sales', 'format' => 'synthetic', 'source_system' => 'synthetic_archive',
+        'timezone' => 'Asia/Manila', 'source_sha256' => hash('sha256', 'synthetic-archive'),
+    ]);
+    $db->table('historical_sales')->insert([
+        'batch_id' => $batch, 'source_system' => 'synthetic_archive', 'source_sale_id' => 'synthetic-1',
+        'payload_sha256' => hash('sha256', 'synthetic-row'), 'sold_at' => '2026-10-01 00:00:00',
+        'source_timestamp' => '2026-10-01T08:00:00+08:00', 'currency' => 'PHP',
+    ]);
+    $after = $counts();
+    expect($after['historical_sales'])->toBe(1)
+        ->and($after['historical_sale_items'])->toBe(0);
+    expect(fn () => $assertEmpty($after))->toThrow(RuntimeException::class, 'qa_target_not_empty');
+    tenancy()->end();
 });
 
 function hostedQaSyntheticSnapshot(): array

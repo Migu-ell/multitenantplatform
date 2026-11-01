@@ -191,7 +191,13 @@ export default function shopDashboardPoller({
                 return `${state} · ${this.freshnessText} · retrying in ${this.retryInSeconds}s`;
             }
 
-            return `Auto-refresh on · ${this.freshnessText}`;
+            return this.freshnessText;
+        },
+
+        get mobileStatusText() {
+            return this.visualState === 'healthy' && this.failureCount === 0
+                ? this.freshnessText
+                : this.statusText;
         },
 
         async manualRefresh() {
@@ -360,6 +366,15 @@ export default function shopDashboardPoller({
                 : '₱0.00';
         },
 
+        summaryLabel(label) {
+            return {
+                'Sales This Month': 'Transactions this month',
+                'Sales Today': 'Transactions today',
+                'Sales Value Today': 'Revenue today',
+                'Revenue Today': 'Revenue today',
+            }[label] ?? label;
+        },
+
         formatRecordedAt(value) {
             const date = new Date(value);
 
@@ -369,7 +384,7 @@ export default function shopDashboardPoller({
         },
 
         paymentLabel(value) {
-            return String(value || 'cash')
+            return String(value || 'Not recorded')
                 .replaceAll('_', ' ')
                 .replace(/\b\w/g, (character) => character.toUpperCase());
         },

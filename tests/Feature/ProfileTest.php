@@ -24,6 +24,9 @@ test('profile information can be updated', function () {
         ->patch('http://profile-update.test/profile', [
             'name' => 'Test User',
             'email' => $user->email,
+            'username' => 'forged-owner-login',
+            'role' => 'super_admin',
+            'is_active' => false,
         ]);
 
     $response
@@ -35,6 +38,9 @@ test('profile information can be updated', function () {
 
     $this->assertSame('Test User', $user->name);
     $this->assertSame($tenant->email, $user->email);
+    $this->assertNull($user->username);
+    $this->assertSame('shop_admin', $user->role);
+    $this->assertTrue($user->is_active);
     $this->assertNull($user->email_verified_at);
 });
 
@@ -60,7 +66,7 @@ test('email verification status is unchanged when the email address is unchanged
     $this->assertNotNull($user->refresh()->email_verified_at);
 });
 
-test('user can delete their account', function () {
+test('owner cannot delete their account even with the correct password', function () {
     [$tenant, $user, $password] = provisionTestTenant('profile_delete', 'profile-delete.test');
 
     $response = $this
@@ -70,16 +76,14 @@ test('user can delete their account', function () {
             'password' => $password,
         ]);
 
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/');
+    $response->assertForbidden();
 
-    $this->assertGuest('web');
+    $this->assertAuthenticatedAs($user, 'web');
     initializeTestTenant($tenant);
-    $this->assertNull($user->fresh());
+    $this->assertNotNull($user->fresh());
 });
 
-test('correct password must be provided to delete account', function () {
+test('owner deletion is denied before password validation', function () {
     [$tenant, $user] = provisionTestTenant('profile_delete_invalid', 'profile-delete-invalid.test');
 
     $response = $this
@@ -90,10 +94,25 @@ test('correct password must be provided to delete account', function () {
             'password' => 'wrong-password',
         ]);
 
-    $response
-        ->assertSessionHasErrorsIn('userDeletion', 'password')
-        ->assertRedirect('/profile');
+    $response->assertForbidden()->assertSessionHasNoErrors();
 
+    $this->assertAuthenticatedAs($user, 'web');
     initializeTestTenant($tenant);
     $this->assertNotNull($user->fresh());
+});
+
+test('owner email change still requires a current email code', function () {
+    [$tenant, $user] = provisionTestTenant('profile_email_code', 'profile-email-code.test');
+
+    $this->actingAs($user, 'web')
+        ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
+        ->patch('http://profile-email-code.test/profile', [
+            'name' => 'Renamed owner',
+            'email' => 'new-owner@profile-email-code.test',
+        ])
+        ->assertSessionHasErrors('code');
+
+    initializeTestTenant($tenant);
+    expect($user->fresh()->name)->toBe('Test Owner')
+        ->and($user->fresh()->email)->toBe($tenant->email);
 });

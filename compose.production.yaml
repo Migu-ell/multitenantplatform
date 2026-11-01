@@ -108,7 +108,7 @@ services:
       - ./docker/production/mysql/init/10-bootstrap-accounts.sh:/docker-entrypoint-initdb.d/10-bootstrap-accounts.sh:ro
       - ./docker/production/mysql/reconcile-grants.sh:/opt/saas/reconcile-grants.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=tcp --host=127.0.0.1 --port=3306 --silent"]
       interval: 10s
       timeout: 5s
       start_period: 45s
@@ -366,51 +366,6 @@ services:
       - tenant_migrator_password
       - tenant_lifecycle_lock_password
     command: ["php", "artisan", "tenancy:deploy-schema", "--help"]
-    restart: "no"
-    volumes:
-      - type: bind
-        source: ${SAAS_STORAGE_PATH:-/srv/saas/storage}
-        target: /var/www/html/storage
-      - type: tmpfs
-        target: /var/www/html/bootstrap/cache
-        tmpfs:
-          size: 16777216
-          mode: 511
-    healthcheck:
-      disable: true
-
-  legacy-cutover:
-    <<: *app
-    profiles: ["legacy-cutover"]
-    env_file:
-      - path: ${RUNTIME_ENV_FILE:-./docker/production/runtime.env}
-        required: true
-      - path: ${PROVISIONING_ENV_FILE:-./docker/production/provisioning.env}
-        required: true
-      - path: ${LEGACY_COPY_ENV_FILE:-./docker/production/legacy-copy.env}
-        required: true
-      - path: ${TENANT_LIFECYCLE_LOCK_ENV_FILE:-./docker/production/tenant-lifecycle-lock.env}
-        required: true
-    environment:
-      APP_KEY_FILE: /run/secrets/app_key
-      CENTRAL_DB_PASSWORD_FILE: /run/secrets/central_cutover_password
-      LEGACY_COPY_SOURCE_DB_PASSWORD_FILE: /run/secrets/legacy_copy_reader_password
-      TENANT_PROVISIONER_DB_PASSWORD_FILE: /run/secrets/tenant_provisioner_password
-      TENANT_SESSION_REAPER_DB_PASSWORD_FILE: /run/secrets/tenant_session_reaper_password
-      TENANT_MIGRATION_DB_PASSWORD_FILE: /run/secrets/tenant_migrator_password
-      TENANT_LIFECYCLE_LOCK_DB_PASSWORD_FILE: /run/secrets/tenant_lifecycle_lock_password
-      SAAS_REQUIRED_FILE_SECRETS: APP_KEY CENTRAL_DB_PASSWORD LEGACY_COPY_SOURCE_DB_PASSWORD TENANT_PROVISIONER_DB_PASSWORD TENANT_SESSION_REAPER_DB_PASSWORD TENANT_MIGRATION_DB_PASSWORD TENANT_LIFECYCLE_LOCK_DB_PASSWORD
-      SAAS_VERIFY_GRANTS: "true"
-      SAAS_GRANT_PROFILE: cutover
-    secrets:
-      - app_key
-      - central_cutover_password
-      - legacy_copy_reader_password
-      - tenant_provisioner_password
-      - tenant_session_reaper_password
-      - tenant_migrator_password
-      - tenant_lifecycle_lock_password
-    command: ["php", "artisan", "tenancy:copy-central-data", "--help"]
     restart: "no"
     volumes:
       - type: bind

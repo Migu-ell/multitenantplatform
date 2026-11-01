@@ -90,6 +90,8 @@ TENANT_CUTOVER_EVIDENCE_CURRENT_KEY_ID=test-v1
 TENANT_CUTOVER_EVIDENCE_CURRENT_KEY=dGVzdC1vbmx5LWN1dG92ZXItZXZpZGVuY2Uta2V5LTMyLWJ5dGVzLW1pbmltdW0=
 QUEUE_CONNECTION=sync
 CACHE_STORE=array
+REDIS_HOST=redis
+REDIS_PORT=6379
 SESSION_DRIVER=array
 MAIL_MAILER=array
 EOF
@@ -119,10 +121,52 @@ for ((attempt = 0; attempt < 90; attempt++)); do
 done
 [[ "$mysql_ready" == true ]] || { echo 'Synthetic MySQL did not become healthy.' >&2; exit 1; }
 
+./vendor/bin/sail npm ci --no-audit --no-fund
+./vendor/bin/sail npm run build
+./vendor/bin/sail node --test tests/Browser/support/verify-workspace-ux.mjs
+./vendor/bin/sail node --test tests/Browser/support/verify-tenant-logout.mjs
+./vendor/bin/sail node tests/Browser/support/verify-summary-poller.mjs
+
 for test_file in \
+    tests/Feature/Auth/AuthenticationTest.php \
     tests/Feature/Tenancy/TenantPageSummaryTest.php \
     tests/Feature/Tenancy/OfflineSaleTimestampTest.php \
     tests/Feature/Tenancy/OfflineSaleSyncTest.php \
-    tests/Feature/Tenancy/PilotRoleWorkflowTest.php; do
+    tests/Feature/Tenancy/PilotRoleWorkflowTest.php \
+    tests/Feature/HciPresentationTest.php \
+    tests/Feature/MobileTextCleanupTest.php \
+    tests/Feature/SalesReceiptPresentationTest.php \
+    tests/Feature/SalesTransactionDetailsPresentationTest.php \
+    tests/Feature/SuperAdmin/DashboardPresentationTest.php \
+    tests/Feature/SuperAdmin/TenantManagementTest.php \
+    tests/Feature/SuperAdmin/TenantContactNumberTest.php \
+    tests/Feature/AccountChromeTest.php \
+    tests/Feature/ProfileTest.php \
+    tests/Feature/Tenancy/StaffProfilePermissionsTest.php \
+    tests/Feature/Tenancy/StaffPasswordPolicyTest.php \
+    tests/Feature/Tenancy/StaffIdentityRepairIntakeTest.php \
+    tests/Feature/SuperAdmin/TenantLifecycleTest.php \
+    tests/Feature/SuperAdmin/TenantAccessPresentationTest.php \
+    tests/Feature/SuperAdmin/TenantReportTest.php \
+    tests/Feature/Tenancy/HciDashboardLinksTest.php \
+    tests/Feature/Tenancy/MobileWorkspaceTest.php \
+    tests/Feature/Tenancy/PosAmountPaidInputTest.php \
+    tests/Feature/Tenancy/RuntimeDatabaseBootstrapperTest.php \
+    tests/Feature/Tenancy/SalesSearchTest.php \
+    tests/Feature/Tenancy/SalesTransactionDetailsTest.php \
+    tests/Feature/Tenancy/SaleReceiptTest.php \
+    tests/Feature/Tenancy/SaleReceiptPdfTest.php \
+    tests/Feature/Tenancy/QuotationPdfTest.php \
+    tests/Feature/Tenancy/ForecastWorkflowTest.php \
+    tests/Feature/Tenancy/ForecastAvailabilityTest.php \
+    tests/Feature/JobBatchRetirementTest.php \
+    tests/Feature/SqlCacheRetirementTest.php \
+    tests/Feature/Tenancy/PackageRetirementMigrationTest.php \
+    tests/Feature/Tenancy/RepairItemRetirementMigrationTest.php \
+    tests/Feature/Tenancy/LegacyProductMappingRetirementMigrationTest.php \
+    tests/Feature/Tenancy/TenantPasswordTokenRetirementMigrationTest.php \
+    tests/Feature/Tenancy/ArchiveRetirementMigrationTest.php \
+    tests/Feature/Tenancy/DeployTenantSchemaCommandTest.php \
+    tests/Feature/Tenancy/TenantSchemaAttestationPrivilegeTest.php; do
     ./vendor/bin/sail test "$test_file" --compact
 done

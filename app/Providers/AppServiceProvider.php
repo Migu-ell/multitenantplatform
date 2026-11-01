@@ -27,10 +27,14 @@ use App\Policies\SalePolicy;
 use App\Policies\StockLogPolicy;
 use App\Policies\UserPolicy;
 use App\Services\Tenancy\CutoverEvidenceAuthenticator;
+use App\Support\Auth\PasswordBrokerConfiguration;
+use App\Support\CacheStorageConfiguration;
 use App\Support\Tenancy\HostOnlySessionConfiguration;
 use App\Support\Tenancy\ProvisioningQueueConfiguration;
-use App\Tenancy\LegacyCopySourceBarrier;
 use App\Tenancy\MySqlTenantProvisioningLock;
+use Illuminate\Bus\BatchRepository;
+use Illuminate\Bus\BusServiceProvider;
+use Illuminate\Bus\DatabaseBatchRepository;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -39,6 +43,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use LogicException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -47,8 +52,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        CacheStorageConfiguration::assertValid();
+        PasswordBrokerConfiguration::assertValid();
+
+        // Load the deferred provider first so it cannot restore the SQL batch fallback.
+        $this->app->register(BusServiceProvider::class);
+        foreach ([BatchRepository::class, DatabaseBatchRepository::class] as $repository) {
+            $this->app->singleton($repository, static function (): never {
+                throw new LogicException('Laravel job batching is retired; use individual queued jobs.');
+            });
+        }
+
         $this->app->singleton('password-code.cache', fn ($app) => (new CacheManager($app))->store(config('password_codes.store')));
-        $this->app->singleton(LegacyCopySourceBarrier::class);
         $this->app->singleton(MySqlTenantProvisioningLock::class);
     }
 

@@ -85,7 +85,7 @@ class StaffController extends Controller
     {
         $validated = $request->validated();
 
-        User::create([
+        $member = new User([
             'name' => $validated['name'],
             'username' => $validated['username'],
             'email' => $validated['email'] ?? null,
@@ -93,6 +93,7 @@ class StaffController extends Controller
             'role' => $validated['role'],
             'is_active' => true,
         ]);
+        $member->forceFill(['password_change_required' => true])->save();
 
         return redirect()->route('app.staff.index')
             ->with('success', 'Staff member created successfully.');
@@ -181,7 +182,11 @@ class StaffController extends Controller
         }
         $updated = $codes->complete($data['challenge_id'], $data['code'], $member, 'staff_reset', $request->user(),
             function (User $target) use ($data): User {
-                $target->forceFill(['password' => $data['password'], 'remember_token' => Str::random(60)])->save();
+                $target->forceFill([
+                    'password' => $data['password'],
+                    'password_change_required' => true,
+                    'remember_token' => Str::random(60),
+                ])->save();
 
                 return $target;
             });

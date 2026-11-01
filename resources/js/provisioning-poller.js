@@ -355,7 +355,7 @@ export default function provisioningPoller(options = {}) {
             }
 
             if (this.hasTransitionalTenant()) {
-                return `Auto-refresh on. ${lastUpdated}`;
+                return lastUpdated;
             }
 
             return `Automatic updates stopped. ${lastUpdated}`;

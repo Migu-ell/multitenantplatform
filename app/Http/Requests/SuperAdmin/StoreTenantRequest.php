@@ -23,8 +23,7 @@ class StoreTenantRequest extends FormRequest
             'business_address' => ['nullable', 'string', 'max:255'],
             'owner_name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email:rfc', 'max:255', 'unique:central.tenants,email'],
-            'phone_number' => ['nullable', 'string', 'regex:/\A09[0-9]{9}\z/D'],
-            'username' => ['nullable', 'string', 'max:50'],
+            'phone_number' => ['required', 'string', 'regex:/\A09[0-9]{9}\z/D'],
             'password' => ['required', 'string', 'min:8', 'max:255'],
             'status' => ['required', 'in:active,inactive'],
         ];
@@ -49,6 +48,7 @@ class StoreTenantRequest extends FormRequest
     {
         return [
             'email.email' => 'Enter a valid email address.',
+            'phone_number.required' => 'Enter a contact number.',
             'phone_number.regex' => 'Enter a Philippine mobile number such as 09171234567 or +63 917 123 4567.',
         ];
     }

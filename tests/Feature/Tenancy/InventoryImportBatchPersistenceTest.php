@@ -5,7 +5,6 @@ use App\Enums\InventoryImportDuplicateStrategy;
 use App\Models\InventoryImportBatch;
 use App\Models\User;
 use App\Policies\InventoryImportBatchPolicy;
-use App\Services\Tenancy\TenantCopyManifest;
 use App\Tenancy\TenantMigrationRunner;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Gate;
@@ -38,8 +37,6 @@ test('tenant deployment creates the import batch persistence contract', function
         ->and($dispatchIndex['unique'] ?? false)->toBeTrue()
         ->and(array_keys(app(TenantMigrationRunner::class)->expectedEvidence()['files']))
         ->toContain('2026_08_12_164336_create_inventory_import_batches_table')
-        ->and(app(TenantCopyManifest::class)->targetOnlyTables())
-        ->toContain('inventory_import_batches')
         ->and($batch->getConnectionName())->toBe('tenant')
         ->and(Str::isUuid((string) $batch->getKey()))->toBeTrue()
         ->and($batch->status)->toBe(InventoryImportBatchStatus::Uploaded)

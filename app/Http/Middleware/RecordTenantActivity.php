@@ -44,13 +44,11 @@ final class RecordTenantActivity
         'app.products.import' => ['imports', 'Uploaded inventory import'],
         'app.products.import.prepare' => ['imports', 'Prepared inventory import'],
         'app.products.import.confirm' => ['imports', 'Confirmed inventory import'],
-        'app.history-imports.upload' => ['imports', 'Uploaded historical import'],
-        'app.history-imports.prepare' => ['imports', 'Prepared historical import'],
-        'app.history-imports.confirm' => ['imports', 'Confirmed historical import'],
         'app.analytics.forecast.request' => ['forecasting', 'Requested demand forecast'],
         'app.settings.appearance.update' => ['settings', 'Updated shop settings'],
         'profile.update' => ['settings', 'Updated own profile'],
         'password.update' => ['authentication', 'Changed own password'],
+        'staff.password.update' => ['authentication', 'Changed own password'],
     ];
 
     private const PAGES = [
@@ -130,7 +128,7 @@ final class RecordTenantActivity
             $destination = parse_url((string) $response->headers->get('Location'), PHP_URL_PATH);
             if ($destination === route('tenant.legal.accept', [], false)
                 || ($destination === route('login', [], false)
-                    && ! ($name === 'password.update' && $reportedOutcome === 'completed'))) {
+                    && ! (in_array($name, ['password.update', 'staff.password.update'], true) && $reportedOutcome === 'completed'))) {
                 return 'failed';
             }
         }

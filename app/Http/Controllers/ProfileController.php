@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Support\Auth\TenantPasswordChallenge;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -30,9 +29,11 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request, TenantPasswordChallenge $codes): RedirectResponse
     {
+        abort_unless($request->user()->role === 'shop_admin' && $request->user()->is_active && $request->user()->belongsToCurrentTenant(), 403);
+
         $data = $request->validated();
         $user = $request->user();
-        if ($user->role === 'shop_admin' && $data['email'] !== $user->email) {
+        if ($data['email'] !== $user->email) {
             if (! isset($data['challenge_id'], $data['code']) || $request->session()->get('profile_email_challenge') !== $data['challenge_id']) {
                 throw ValidationException::withMessages(['code' => 'Verify a code sent to your current email before changing the delivery address.']);
             }
@@ -66,24 +67,8 @@ class ProfileController extends Controller
         return Redirect::route('profile.edit')->with('status', 'email-code-sent');
     }
 
-    /**
-     * Delete the user's account.
-     */
     public function destroy(Request $request): RedirectResponse
     {
-        $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
-        ]);
-
-        $user = $request->user();
-
-        Auth::logout();
-
-        $user->delete();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return Redirect::to('/');
+        abort(403);
     }
 }

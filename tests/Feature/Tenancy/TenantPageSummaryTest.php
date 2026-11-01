@@ -121,7 +121,7 @@ test('warranty counts distinguish new intake pending claims and resolved outcome
         ->toBe(['Claims Today' => '1', 'Pending Claims' => '1', 'Resolved Today' => '1']);
 });
 
-test('inventory customer and staff activity counts exclude records outside today', function (): void {
+test('inventory and customer activity use today while staff additions use the current month', function (): void {
     Carbon::setTestNow('2026-10-14 08:00:00 UTC');
     [$tenant] = pageSummaryTenant('activity');
     initializeTestTenant($tenant);
@@ -151,7 +151,41 @@ test('inventory customer and staff activity counts exclude records outside today
         ->and(pageSummaryValues($summary->forPage('customers')))
         ->toBe(['Total Customers' => '2', 'New Today' => '1'])
         ->and(pageSummaryValues($summary->forPage('staff')))
-        ->toBe(['Active Staff' => '1', 'New Today' => '1', 'Inactive Staff' => '1']);
+        ->toBe(['Active Staff' => '1', 'New This Month' => '2', 'Inactive Staff' => '1']);
+});
+
+test('staff monthly additions use Manila month boundaries and include both staff roles only', function (): void {
+    Carbon::setTestNow('2026-01-14 08:00:00 UTC');
+    [$tenant, $admin] = pageSummaryTenant('staff-month');
+    initializeTestTenant($tenant);
+
+    foreach ([
+        ['Before month', 'cashier', true, '2025-12-31 15:59:59'],
+        ['Month start', 'cashier', true, '2025-12-31 16:00:00'],
+        ['Earlier this month', 'technician', false, '2026-01-09 04:00:00'],
+        ['Today', 'technician', true, '2026-01-14 08:00:00'],
+        ['Month end', 'cashier', true, '2026-01-31 15:59:59'],
+        ['Next month', 'technician', true, '2026-01-31 16:00:00'],
+    ] as [$name, $role, $active, $createdAt]) {
+        $member = pageSummaryUser($name, $role);
+        DB::connection('tenant')->table('users')->where('id', $member->id)
+            ->update(['created_at' => $createdAt, 'is_active' => $active]);
+    }
+    DB::connection('tenant')->table('users')->where('id', $admin->id)
+        ->update(['created_at' => '2026-01-14 08:00:00']);
+
+    $summary = app(BuildTenantPageSummary::class)->forPage('staff');
+    expect(pageSummaryValues($summary))
+        ->toBe(['Active Staff' => '5', 'New This Month' => '4', 'Inactive Staff' => '1'])
+        ->and($summary[1]['description'])->toBe('Added this month');
+
+    tenancy()->end();
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
+        ->getJson(pageSummaryUrl($tenant, 'staff'))
+        ->assertOk()
+        ->assertJsonPath('data.1.label', 'New This Month')
+        ->assertJsonPath('data.1.value', '4')
+        ->assertJsonPath('data.1.description', 'Added this month');
 });
 
 test('cashier dashboard uses the selected month and excludes other cashier sales', function (): void {

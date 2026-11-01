@@ -1,17 +1,17 @@
 <x-layouts.super-admin :fixed-viewport="true">
     <div class="mx-auto flex h-full min-h-0 max-w-5xl flex-col gap-4">
-        <section class="shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
-            <div class="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
-                <div>
+        <section class="workspace-hero shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
+            <div class="workspace-hero-grid grid gap-5 lg:grid-cols-[1fr_auto] lg:items-center">
+                <div class="workspace-hero-copy">
                     <a href="{{ route('admin.tenants.show', $tenant->id) }}" class="inline-flex items-center gap-2 text-sm font-semibold text-cyan-200 transition hover:text-white">
                         <i class="fas fa-arrow-left text-xs"></i>
                         Back to Tenant Profile
                     </a>
-                    <p class="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
+                    <p class="workspace-mobile-redundant mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Tenant Account</p>
                     <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Edit {{ $tenant->shop_name }}</h1>
-                    <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update shop, owner, and account details.</p>
+                    <p class="workspace-mobile-redundant mt-2 max-w-2xl text-sm leading-6 text-slate-300">Update shop, owner, and account details.</p>
                 </div>
-                <div class="rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
+                <div class="workspace-hero-stat rounded-2xl bg-white/[0.06] px-5 py-4 shadow-sm ring-1 ring-white/10 backdrop-blur">
                     <p class="text-xs font-semibold uppercase tracking-[0.14em] text-cyan-300">Current Status</p>
                     <div class="mt-3"><x-badge status="{{ $tenant->status }}">{{ ucfirst($tenant->status) }}</x-badge></div>
                 </div>
@@ -69,7 +69,7 @@
                             </div>
                             <div>
                                 <x-input-label for="phone_number" value="Contact number" />
-                                <x-text-input id="phone_number" name="phone_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number value="{{ old('phone_number', $tenant->phone_number) }}" class="mt-2 block w-full" />
+                                <x-text-input id="phone_number" name="phone_number" type="tel" inputmode="numeric" maxlength="11" pattern="09[0-9]{9}" data-mobile-number value="{{ old('phone_number', $tenant->phone_number) }}" class="mt-2 block w-full" required />
                                 <x-input-error :messages="$errors->get('phone_number')" class="mt-2" />
                             </div>
                         </div>
@@ -80,23 +80,16 @@
                             <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-100"><i class="fas fa-shield-alt"></i></span>
                             <div>
                                 <h3 class="text-sm font-semibold text-slate-950">Account Access</h3>
-                                <p class="text-sm text-slate-500">Username and account status.</p>
+                                <p class="text-sm text-slate-500">Control whether this tenant can access the platform.</p>
                             </div>
                         </div>
-                        <div class="grid gap-4 md:grid-cols-2">
-                            <div>
-                                <x-input-label for="username" value="Username" />
-                                <x-text-input id="username" name="username" value="{{ old('username', $tenant->username ?? '') }}" class="mt-2 block w-full" />
-                                <x-input-error :messages="$errors->get('username')" class="mt-2" />
-                            </div>
-                            <div>
-                                <x-input-label for="status" value="Status" />
-                                <select id="status" name="status" required class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
-                                    <option value="active" {{ old('status', $tenant->status) === 'active' ? 'selected' : '' }}>Active</option>
-                                    <option value="inactive" {{ old('status', $tenant->status) === 'inactive' ? 'selected' : '' }}>Inactive</option>
-                                </select>
-                                <x-input-error :messages="$errors->get('status')" class="mt-2" />
-                            </div>
+                        <div>
+                            <x-input-label for="status" value="Status" />
+                            <select id="status" name="status" required class="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-950 shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-500/10">
+                                <option value="active" {{ old('status', $tenant->status) === 'active' ? 'selected' : '' }}>Active</option>
+                                <option value="inactive" {{ old('status', $tenant->status) === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                            </select>
+                            <x-input-error :messages="$errors->get('status')" class="mt-2" />
                         </div>
                     </div>
 

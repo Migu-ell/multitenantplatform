@@ -125,9 +125,9 @@ export default () => ({
             return 'Update delayed. The last confirmed status remains visible.';
         }
         if (!this.updatedAt) {
-            return 'Auto-refresh on.';
+            return 'Checking for updates…';
         }
 
-        return `Auto-refresh on. Updated ${new Date(this.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+        return `Updated ${new Date(this.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
     },
 });
