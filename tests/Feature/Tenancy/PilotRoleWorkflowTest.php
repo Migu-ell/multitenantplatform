@@ -1,9 +1,14 @@
 <?php
 
+use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Actions\Sales\CreateQuotationAction;
+use App\Http\Controllers\Tenant\RepairJobController;
+use App\Http\Requests\Tenant\UpdateRepairJobRequest;
 use App\Models\Product;
 use App\Models\RepairJob;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Routing\Route;
 
 function pilotRoleStaff(string $role, string $suffix): User
 {
@@ -36,21 +41,23 @@ test('manager sees both technician jobs while each technician sees only the assi
 test('technician updates assigned progress only and cannot reassign or change financial details', function (): void {
     $base = 'http://'.$this->roleTenant->domains->first()->domain;
     $this->actingAs($this->roleTechA, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->put($base.'/repair-jobs/'.$this->roleJobA->id, [
-        'status' => 'completed', 'technician_notes' => 'Synthetic repair completed', 'technician_id' => $this->roleTechB->id, 'estimated_cost' => '999.00', 'final_cost' => '999.00', 'device' => 'Unauthorized replacement',
+        'status' => 'in_progress', 'technician_notes' => 'Synthetic repair started', 'technician_id' => $this->roleTechB->id, 'estimated_cost' => '999.00', 'final_cost' => '999.00', 'device' => 'Unauthorized replacement',
     ])->assertRedirect()->assertSessionHasNoErrors();
     $this->actingAs($this->roleTechA, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->put($base.'/repair-jobs/'.$this->roleJobB->id, ['status' => 'completed', 'technician_notes' => 'Unauthorized'])->assertForbidden();
     $this->actingAs($this->roleTechA, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->delete($base.'/repair-jobs/'.$this->roleJobA->id)->assertForbidden();
     initializeTestTenant($this->roleTenant);
     $own = $this->roleJobA->fresh();
-    expect($own->status)->toBe('completed')->and($own->technician_notes)->toBe('Synthetic repair completed')->and($own->completed_at)->not->toBeNull()
+    expect($own->status)->toBe('in_progress')->and($own->technician_notes)->toBe('Synthetic repair started')->and($own->completed_at)->toBeNull()
         ->and((int) $own->technician_id)->toBe($this->roleTechA->id)->and($own->device)->toBe('Synthetic device Alpha')->and($own->estimated_cost)->toBe('50.00')->and($own->final_cost)->toBeNull()
         ->and($this->roleJobB->fresh()->status)->toBe('pending');
 });
 
-test('two technicians cannot access checkout stock quotations forecasts or manager settings', function (): void {
+test('two technicians cannot access checkout stock quotations forecasts or manager operations', function (): void {
     $base = 'http://'.$this->roleTenant->domains->first()->domain;
     foreach ([$this->roleTechA, $this->roleTechB] as $tech) {
-        foreach (['/sales/create', '/sales/offline-catalog', '/products', '/quotations', '/quotations/create', '/analytics/forecast', '/staff', '/settings', '/repair-jobs/create'] as $path) {
+        $this->actingAs($tech, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->get($base.'/settings')->assertOk();
+        $this->actingAs($tech, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->put($base.'/settings/appearance', ['theme' => 'graphite'])->assertForbidden();
+        foreach (['/sales/create', '/sales/offline-catalog', '/products', '/quotations', '/quotations/create', '/analytics/forecast', '/staff', '/repair-jobs/create'] as $path) {
             $this->actingAs($tech, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->get($base.$path)->assertForbidden();
         }
         foreach (['/sales', '/sales/offline-sync', '/products/1/stock', '/quotations', '/quotations/1/convert', '/repair-jobs'] as $path) {
@@ -61,10 +68,10 @@ test('two technicians cannot access checkout stock quotations forecasts or manag
 
 test('cashier can open checkout and quotes but cannot access repair management or restock', function (): void {
     $base = 'http://'.$this->roleTenant->domains->first()->domain;
-    foreach (['/sales/create', '/quotations'] as $path) {
+    foreach (['/sales/create', '/quotations', '/quotations/create', '/settings'] as $path) {
         $this->actingAs($this->roleCashier, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->get($base.$path)->assertOk();
     }
-    foreach (['/products', '/repair-jobs', '/quotations/create', '/staff', '/analytics/forecast'] as $path) {
+    foreach (['/products', '/repair-jobs', '/staff', '/analytics/forecast'] as $path) {
         $this->actingAs($this->roleCashier, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->get($base.$path)->assertForbidden();
     }
     $this->actingAs($this->roleCashier, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->postJson($base.'/products/1/stock', [])->assertForbidden();
@@ -83,4 +90,86 @@ test('technician session cannot read or modify jobs on a different shop host', f
     }
     initializeTestTenant($otherTenant);
     expect($otherJob->fresh()->status)->toBe('pending');
+});
+
+test('repair workflow requires ordered progress and shop administrator handover then becomes read only', function (): void {
+    $url = 'http://'.$this->roleTenant->domains->first()->domain.'/repair-jobs/'.$this->roleJobA->id;
+    $tech = fn () => $this->actingAs($this->roleTechA, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id]);
+    $admin = fn () => $this->actingAs($this->roleManager, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id]);
+
+    foreach (['released', 'completed'] as $status) {
+        $tech()->putJson($url, ['status' => $status])->assertUnprocessable()->assertJsonValidationErrors('status');
+    }
+    $tech()->put($url, ['status' => 'in_progress'])->assertRedirect()->assertSessionHasNoErrors();
+    $tech()->putJson($url, ['status' => 'pending'])->assertUnprocessable();
+    $tech()->put($url, ['status' => 'released', 'technician_notes' => 'Ready for collection'])->assertRedirect()->assertSessionHasNoErrors();
+    initializeTestTenant($this->roleTenant);
+    expect($this->roleJobA->fresh()->completed_at)->toBeNull();
+    tenancy()->end();
+    $tech()->putJson($url, ['status' => 'completed'])->assertUnprocessable();
+    $tech()->put($url, ['status' => 'released', 'technician_notes' => 'Waiting for customer'])->assertRedirect()->assertSessionHasNoErrors();
+    $admin()->put($url, ['status' => 'completed', 'device' => $this->roleJobA->device])->assertRedirect()->assertSessionHasNoErrors();
+
+    foreach ([$this->roleTechA, $this->roleManager] as $user) {
+        $this->actingAs($user, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->get($url)->assertOk();
+        $this->get($url.'/edit')->assertForbidden();
+        $this->putJson($url, ['status' => 'released', 'device' => 'Changed', 'technician_notes' => 'Changed'])->assertForbidden();
+        $this->deleteJson($url)->assertForbidden();
+    }
+    $this->actingAs($this->roleTechB, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->getJson($url)->assertForbidden();
+    $this->actingAs($this->roleCashier, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])->getJson($url)->assertForbidden();
+    initializeTestTenant($this->roleTenant);
+    $job = $this->roleJobA->fresh();
+    expect($job->status)->toBe('completed')->and($job->completed_at)->not->toBeNull()->and($job->technician_notes)->toBe('Waiting for customer')->and($job->device)->toBe($this->roleJobA->device);
+});
+
+test('administrator cannot skip repair progress or create an already completed repair', function (): void {
+    $base = 'http://'.$this->roleTenant->domains->first()->domain.'/repair-jobs';
+    $this->actingAs($this->roleManager, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id]);
+    foreach (['released', 'completed'] as $status) {
+        $this->putJson($base.'/'.$this->roleJobA->id, ['status' => $status, 'device' => $this->roleJobA->device])->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->postJson($base, ['status' => $status, 'device' => 'Synthetic intake', 'new_customer_name' => 'Synthetic customer', 'new_customer_email' => 'synthetic@example.test'])->assertUnprocessable()->assertJsonValidationErrors('status');
+    }
+});
+
+test('handover timestamp replaces a legacy ready timestamp only on explicit administrator completion', function (): void {
+    initializeTestTenant($this->roleTenant);
+    $this->roleJobA->update(['status' => 'released', 'completed_at' => '2020-01-01 00:00:00']);
+    tenancy()->end();
+    $this->actingAs($this->roleManager, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id])
+        ->put('http://'.$this->roleTenant->domains->first()->domain.'/repair-jobs/'.$this->roleJobA->id, ['status' => 'completed', 'device' => $this->roleJobA->device])->assertRedirect()->assertSessionHasNoErrors();
+    initializeTestTenant($this->roleTenant);
+    expect($this->roleJobA->fresh()->completed_at->year)->not->toBe(2020);
+});
+
+test('repair update reauthorizes after completion even when request authorization already passed', function (): void {
+    initializeTestTenant($this->roleTenant);
+    $this->actingAs($this->roleTechA, 'web');
+    $request = UpdateRepairJobRequest::create('/repair-jobs/'.$this->roleJobA->id, 'PUT', ['status' => 'released']);
+    $request->setUserResolver(fn () => $this->roleTechA);
+    $request->setRouteResolver(fn () => (new Route('PUT', '/repair-jobs/{repair_job}', []))->bind($request));
+    expect($request->authorize())->toBeTrue();
+    $this->roleJobA->update(['status' => 'completed']);
+
+    expect(fn () => app(RepairJobController::class)->update($request, (string) $this->roleJobA->id))
+        ->toThrow(AuthorizationException::class);
+    expect($this->roleJobA->fresh()->status)->toBe('completed');
+});
+
+test('status updates preserve current notes and pickup count ends only after customer collection', function (): void {
+    $url = 'http://'.$this->roleTenant->domains->first()->domain.'/repair-jobs/'.$this->roleJobA->id;
+    $this->actingAs($this->roleTechA, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id]);
+    $this->put($url, ['status' => 'in_progress', 'technician_notes' => 'Started working on the device.'])->assertSessionHasNoErrors();
+    $this->put($url, ['status' => 'released'])->assertSessionHasNoErrors();
+    initializeTestTenant($this->roleTenant);
+    $summary = app(BuildTenantPageSummary::class)->forPage('repairs', $this->roleTechA);
+    expect($summary[2]['value'])->toBe('1')
+        ->and($this->roleJobA->fresh()->technician_notes)->toBe('Started working on the device.');
+    tenancy()->end();
+    $this->actingAs($this->roleManager, 'web')->withSession(['tenant_context_id' => $this->roleTenant->id]);
+    $this->put($url, ['status' => 'completed', 'device' => $this->roleJobA->device])->assertSessionHasNoErrors();
+    initializeTestTenant($this->roleTenant);
+    $summary = app(BuildTenantPageSummary::class)->forPage('repairs', $this->roleTechA);
+    expect($summary[2]['value'])->toBe('0')
+        ->and($this->roleJobA->fresh()->technician_notes)->toBe('Started working on the device.');
 });

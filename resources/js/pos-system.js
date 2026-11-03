@@ -9,6 +9,7 @@ import {
 } from './offline-pos-db';
 import { refreshOfflineSession, syncOfflineSales, withOfflinePosSyncLock } from './offline-pos-sync';
 import { confirmDecision } from './decision-confirmation';
+import { buildOfflineSalesCsv } from './offline-sales-export';
 
 const MAX_MONEY_CENTS = 9_999_999_999;
 const SUPPORTED_PAYMENT_METHODS = new Set(['cash']);
@@ -764,7 +765,7 @@ export default function posSystem(config = {}) {
             });
         },
 
-        savedSaleTotals(operation) {
+        savedSaleTotals(operation, raw = false) {
             const items = Array.isArray(operation.cart_items) ? operation.cart_items : [];
             const prices = items.map((item) => moneyToCents(item?.expected_unit_price));
             const discount = moneyToCents(operation.discount, true);
@@ -775,18 +776,32 @@ export default function posSystem(config = {}) {
                 && items.every((item) => Number.isInteger(item?.quantity) && item.quantity > 0)
                 && discount !== null && cash !== null && Number.isInteger(rate) && rate >= 0 && rate <= 10_000
                 && ['amount', 'percent'].includes(discountType);
-            const unavailable = 'Unavailable — export the saved data';
+            const unavailable = raw ? null : 'Unavailable — export the saved data';
             if (!available) {
-                return { subtotal: unavailable, discount: unavailable, tax: unavailable, total: unavailable, change: unavailable };
+                const totals = { subtotal: unavailable, discount: unavailable, tax: unavailable, total: unavailable, change: unavailable };
+                return raw ? { ...totals, amountPaid: cash } : totals;
             }
             const subtotal = items.reduce((sum, item, index) => sum + prices[index] * item.quantity, 0);
             if (!Number.isSafeInteger(subtotal) || discount > (discountType === 'percent' ? 10_000 : subtotal)) {
-                return { subtotal: this.formatMoney(subtotal), discount: unavailable, tax: unavailable, total: unavailable, change: unavailable };
+                const totals = {
+                    subtotal: raw ? (Number.isSafeInteger(subtotal) ? subtotal : null) : this.formatMoney(subtotal),
+                    discount: unavailable, tax: unavailable, total: unavailable, change: unavailable,
+                };
+                return raw ? { ...totals, amountPaid: cash } : totals;
+            }
+            if (raw && discountType === 'percent' && !Number.isSafeInteger((subtotal * discount) + 5000)) {
+                return { subtotal, discount: null, tax: null, total: null, amountPaid: cash, change: null };
             }
             const discountCents = discountType === 'percent'
                 ? Math.floor(((subtotal * discount) + 5000) / 10_000) : discount;
+            if (raw && !Number.isSafeInteger(((subtotal - discountCents) * rate) + 5000)) {
+                return { subtotal, discount: discountCents, tax: null, total: null, amountPaid: cash, change: null };
+            }
             const tax = Math.floor((((subtotal - discountCents) * rate) + 5000) / 10_000);
             const total = subtotal - discountCents + tax;
+            if (raw) {
+                return { subtotal, discount: discountCents, tax, total, amountPaid: cash, change: Math.max(0, cash - total) };
+            }
             return {
                 subtotal: this.formatMoney(subtotal),
                 discount: discountType === 'percent'
@@ -833,12 +848,14 @@ export default function posSystem(config = {}) {
             return this.confirmedReceiptUrl ? this.confirmedReceipt.order_reference : '';
         },
 
-        async exportQueuedSales() {
+        async exportQueuedSales(format = 'json') {
             if (!this.storageReady || this.exporting || this.queueCount === 0) return;
+            if (!['csv', 'json'].includes(format)) return;
             this.exporting = true;
             try {
-                const operations = await listOfflineSales(this.ownerKey);
-                if (!this.storageReady) return;
+                const ownerKey = this.ownerKey;
+                const operations = await listOfflineSales(ownerKey);
+                if (!this.storageReady || this.ownerKey !== ownerKey) return;
                 if (operations.length === 0) {
                     await this.refreshOutbox();
                     return;
@@ -847,13 +864,26 @@ export default function posSystem(config = {}) {
                 const exportData = {
                     export_version: 2,
                     exported_at: exportedAt,
-                    owner_key: this.ownerKey,
+                    owner_key: ownerKey,
                     saved_operations: operations,
                 };
-                const url = URL.createObjectURL(new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' }));
+                const csv = format === 'csv';
+                const content = csv ? buildOfflineSalesCsv(operations, {
+                    linesFor: (operation) => this.savedSaleLines(operation),
+                    totalsFor: (operation) => this.savedSaleTotals(operation, true),
+                }) : JSON.stringify(exportData, null, 2);
+                const url = URL.createObjectURL(new Blob([content], { type: csv ? 'text/csv;charset=utf-8' : 'application/json' }));
                 const link = document.createElement('a');
                 link.href = url;
-                link.download = `saved-sales-${exportedAt.slice(0, 10)}.json`;
+                if (csv) {
+                    const parts = new Intl.DateTimeFormat('en-GB', {
+                        timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+                    }).formatToParts(new Date(exportedAt));
+                    const date = ['year', 'month', 'day'].map((key) => parts.find(({ type }) => type === key).value).join('-');
+                    link.download = `saved-sales-export-${date}.csv`;
+                } else {
+                    link.download = `saved-sales-${exportedAt.slice(0, 10)}.json`;
+                }
                 link.click();
                 window.setTimeout(() => URL.revokeObjectURL(url), 0);
             } catch {

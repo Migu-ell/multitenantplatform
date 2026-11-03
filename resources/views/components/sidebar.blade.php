@@ -115,7 +115,7 @@
                         </a>
                         <a href="{{ route('app.analytics.index') }}" @if (request()->routeIs('app.analytics.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.analytics.*') ? $iconActive : $iconInactive }}"><i class="fas fa-lightbulb"></i></span>
-                            Forecast
+                            Analytics
                         </a>
                     @endif
 
@@ -126,7 +126,7 @@
                         </a>
                     @endif
 
-                    @if ($role === 'shop_admin')
+                    @if (in_array($role, ['shop_admin', 'cashier', 'technician'], true))
                         <a href="{{ route('app.settings.index') }}" @if (request()->routeIs('app.settings.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.settings.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-sliders-h"></i></span>
                             Settings
@@ -140,7 +140,7 @@
             @unless ($isAdmin)
                 <x-policy-links class="mb-4 px-1 text-xs text-slate-300" link-class="hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300" />
             @endunless
-            @if ($showFooterProfile && ($isAdmin || $user?->role === 'shop_admin') && $user)
+            @if (($showFooterProfile || ! $isAdmin) && $user)
                 <div class="mb-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 shadow-sm">
                     <div class="flex items-center gap-3">
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-300 to-emerald-300 text-slate-950 shadow-sm">

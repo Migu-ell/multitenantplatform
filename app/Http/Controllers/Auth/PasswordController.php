@@ -12,18 +12,14 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
 
 class PasswordController extends Controller
 {
-    public function edit(Request $request): View
+    public function edit(Request $request): RedirectResponse
     {
         abort_unless($request->user()->role === 'shop_admin', 403);
 
-        return view('auth.change-password', [
-            'challengeId' => $request->session()->get('password_change_challenge'),
-            'recipientEmail' => $request->user()->email,
-        ]);
+        return redirect()->to(route('app.settings.index').'#account-password');
     }
 
     public function sendCode(RequestOwnPasswordCodeRequest $request, TenantPasswordChallenge $codes): RedirectResponse
@@ -32,7 +28,7 @@ class PasswordController extends Controller
         $challenge = $codes->issue($actor, 'self_change', $actor);
         $request->session()->put('password_change_challenge', $challenge);
 
-        return redirect()->route('password.change')->with('status', 'A six-digit code was sent to your registered email.');
+        return redirect()->to(route('app.settings.index').'#account-password')->with('status', 'A six-digit code was sent to your registered email.');
     }
 
     public function update(ConfirmPasswordCodeRequest $request, TenantPasswordChallenge $codes): RedirectResponse

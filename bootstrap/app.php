@@ -52,15 +52,17 @@ return Application::configure(basePath: dirname(__DIR__))
                 : route('login')
         );
         $middleware->redirectUsersTo(function (Request $request): string {
-            if ($request->user()?->role === 'super_admin') {
-                return route('admin.dashboard');
+            if (in_array($request->getHost(), config('tenancy.central_domains', []), true)) {
+                $admin = $request->user('central');
+
+                return $admin?->role === 'super_admin' && $admin->is_active
+                    ? route('admin.dashboard')
+                    : route('landing');
             }
 
-            return in_array($request->getHost(), config('tenancy.central_domains', []), true)
-                ? route('landing')
-                : url('/dashboard');
+            return url('/dashboard');
         });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['admin_password', 'code']);
+        $exceptions->dontFlash(['admin_password', 'code', 'token']);
     })->create();

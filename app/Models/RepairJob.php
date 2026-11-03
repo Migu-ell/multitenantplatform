@@ -15,6 +15,22 @@ class RepairJob extends TenantModel
         'completed_at' => 'datetime',
     ];
 
+    public function allowsStatus(string $status, User $user): bool
+    {
+        if ($this->status === 'completed') {
+            return false;
+        }
+
+        if ($status === $this->status) {
+            return true;
+        }
+
+        $next = ['pending' => 'in_progress', 'in_progress' => 'released', 'released' => 'completed'];
+
+        return ($next[$this->status] ?? null) === $status
+            && ($status !== 'completed' || $user->role === 'shop_admin');
+    }
+
     public function technician()
     {
         return $this->belongsTo(User::class, 'technician_id');

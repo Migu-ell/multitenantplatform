@@ -23,6 +23,8 @@ class AnalyticsController extends Controller
             'product_q' => ['nullable', 'string', 'max:100'],
             'movement_q' => ['nullable', 'string', 'max:100'],
             'movement' => ['nullable', 'string', Rule::in(['all', 'fast', 'slow', 'dead'])],
+            'reorder_q' => ['nullable', 'string', 'max:100'],
+            'reorder' => ['nullable', 'string', Rule::in(['all', 'out', 'reorder', 'above'])],
         ]);
 
         $tenantId = tenant('id');
@@ -35,10 +37,16 @@ class AnalyticsController extends Controller
         $requestedPerPage = (string) $request->query('movement_per_page', '15');
         $movementPerPage = in_array($requestedPerPage, ['10', '15', '25', '50'], true) ? (int) $requestedPerPage : 15;
         [$stockMovement, $stockCounts] = $this->stockMovement($movementClass, $movementSearch, $movementPerPage);
+        $reorderClass = (string) $request->query('reorder', 'all');
+        $reorderSearch = trim((string) $request->query('reorder_q', ''));
+        $requestedReorderPerPage = (string) $request->query('reorder_per_page', '15');
+        $reorderPerPage = in_array($requestedReorderPerPage, ['10', '15', '25', '50'], true) ? (int) $requestedReorderPerPage : 15;
+        [$reorderProducts, $reorderCounts] = $this->reorderProducts($reorderClass, $reorderSearch, $reorderPerPage);
 
         return view('tenant.analytics.index', compact(
             'forecastableProducts', 'hardwareForecastableProducts', 'forecastEnabled', 'tenantId',
             'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage',
+            'reorderProducts', 'reorderCounts', 'reorderClass', 'reorderSearch', 'reorderPerPage',
         ));
     }
 
@@ -190,5 +198,39 @@ class AnalyticsController extends Controller
             });
 
         return [$stockMovement, $stockCounts];
+    }
+
+    private function reorderProducts(string $class, string $search, int $perPage): array
+    {
+        $base = Product::query()->where('is_active', true)->where('tracks_stock', true);
+        $totals = (clone $base)
+            ->selectRaw('COUNT(*) AS total_count')
+            ->selectRaw('SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END) AS out_count')
+            ->selectRaw('SUM(CASE WHEN stock > 0 AND stock <= low_stock_threshold THEN 1 ELSE 0 END) AS reorder_count')
+            ->selectRaw('SUM(CASE WHEN stock > low_stock_threshold AND stock > 0 THEN 1 ELSE 0 END) AS above_count')
+            ->first();
+        $counts = [
+            'all' => (int) $totals->total_count,
+            'out' => (int) $totals->out_count,
+            'reorder' => (int) $totals->reorder_count,
+            'above' => (int) $totals->above_count,
+        ];
+
+        $products = $base
+            ->select(['id', 'name', 'sku', 'stock', 'low_stock_threshold'])
+            ->when($search !== '', function ($query) use ($search): void {
+                $term = '%'.$search.'%';
+                $query->where(fn ($matches) => $matches->where('name', 'like', $term)
+                    ->orWhere('sku', 'like', $term));
+            })
+            ->when($class === 'out', fn ($query) => $query->where('stock', '<=', 0))
+            ->when($class === 'reorder', fn ($query) => $query->where('stock', '>', 0)->whereColumn('stock', '<=', 'low_stock_threshold'))
+            ->when($class === 'above', fn ($query) => $query->where('stock', '>', 0)->whereColumn('stock', '>', 'low_stock_threshold'))
+            ->orderByRaw('CASE WHEN stock <= 0 THEN 0 WHEN stock <= low_stock_threshold THEN 1 ELSE 2 END')
+            ->orderBy('name')->orderBy('id')
+            ->paginate($perPage, ['*'], 'reorder_page')
+            ->withQueryString()->fragment('reorder-alerts');
+
+        return [$products, $counts];
     }
 }

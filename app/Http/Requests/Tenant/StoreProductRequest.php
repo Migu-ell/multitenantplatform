@@ -11,6 +11,9 @@ class StoreProductRequest extends FormRequest
 {
     protected function prepareForValidation(): void
     {
+        if (is_string($this->input('category_name'))) {
+            $this->merge(['category_name' => trim($this->input('category_name'))]);
+        }
         $sku = $this->input('sku');
         if (is_string($sku)) {
             $this->merge(['sku' => trim($sku) === '' ? null : trim($sku)]);
@@ -28,6 +31,7 @@ class StoreProductRequest extends FormRequest
             'tracks_stock' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists(Category::class, 'id')],
+            'category_name' => ['nullable', 'string', 'max:255'],
             'sku' => [
                 'nullable',
                 'string',

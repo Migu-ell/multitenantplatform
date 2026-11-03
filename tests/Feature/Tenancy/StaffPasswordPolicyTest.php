@@ -35,6 +35,7 @@ test('new staff must choose a password before using workspace routes', function 
         'email' => null,
         'role' => 'cashier',
         'password' => 'Assigned synthetic password 123!',
+        'password_confirmation' => 'Assigned synthetic password 123!',
     ])->assertRedirect($base.'/staff');
 
     initializeTestTenant($tenant);
@@ -45,9 +46,36 @@ test('new staff must choose a password before using workspace routes', function 
     $this->post($base.'/logout')->assertRedirect();
     $this->post($base.'/login', ['email' => 'new_cashier_create', 'password' => 'Assigned synthetic password 123!'])->assertRedirect();
     $this->get($base.'/dashboard')->assertRedirect($base.'/staff-password/change');
+    $this->get($base.'/settings')->assertRedirect($base.'/staff-password/change');
+    $this->get($base.'/profile')->assertRedirect($base.'/staff-password/change');
     $this->getJson($base.'/dashboard')->assertStatus(423)->assertJsonPath('change_url', $base.'/staff-password/change');
     $this->get($base.'/staff-password/change')->assertOk()
         ->assertSee('data-offline-logout', false)->assertSee('magjp-offline-owner-key', false);
+});
+
+test('staff creation requires a matching password of at least twelve characters', function (): void {
+    [$tenant, $admin, , $base] = staffPasswordFixture('validation');
+    $this->post($base.'/login', ['email' => $admin->email, 'password' => 'password'])->assertRedirect();
+    $payload = ['name' => 'Synthetic Staff', 'username' => 'validation_staff', 'role' => 'cashier'];
+
+    $this->post($base.'/staff', $payload + ['password' => 'short', 'password_confirmation' => 'short'])
+        ->assertSessionHasErrors('password');
+    $this->post($base.'/staff', $payload + ['password' => 'long enough password'])
+        ->assertSessionHasErrors('password_confirmation');
+    $this->post($base.'/staff', $payload + ['password' => 'long enough password', 'password_confirmation' => 'different password'])
+        ->assertSessionHasErrors('password');
+
+    initializeTestTenant($tenant);
+    expect(User::query()->where('username', 'validation_staff')->exists())->toBeFalse();
+    tenancy()->end();
+
+    $this->post($base.'/staff', $payload + ['password' => 'abcdefghijkl', 'password_confirmation' => 'abcdefghijkl'])
+        ->assertRedirect($base.'/staff')->assertSessionHasNoErrors();
+    initializeTestTenant($tenant);
+    $created = User::query()->where('username', 'validation_staff')->firstOrFail();
+    expect(Hash::check('abcdefghijkl', $created->password))->toBeTrue()
+        ->and($created->password_change_required)->toBeTrue();
+    tenancy()->end();
 });
 
 test('staff password change checks current password, sends no code, clears the flag and requires sign in', function (string $role): void {

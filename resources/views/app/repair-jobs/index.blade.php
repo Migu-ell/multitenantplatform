@@ -54,13 +54,13 @@
                class="px-3 py-2 rounded-xl text-sm font-semibold {{ request('status') === 'in_progress' ? 'bg-green-700 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                 In Progress
             </a>
+            <a href="{{ route('app.repair-jobs.index', array_merge(request()->except('status', 'page'), ['status' => 'released'])) }}"
+               class="px-3 py-2 rounded-xl text-sm font-semibold {{ request('status') === 'released' ? 'bg-violet-700 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                For release
+            </a>
             <a href="{{ route('app.repair-jobs.index', array_merge(request()->except('status', 'page'), ['status' => 'completed'])) }}"
                class="px-3 py-2 rounded-xl text-sm font-semibold {{ request('status') === 'completed' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                 Completed
-            </a>
-            <a href="{{ route('app.repair-jobs.index', array_merge(request()->except('status', 'page'), ['status' => 'released'])) }}"
-               class="px-3 py-2 rounded-xl text-sm font-semibold {{ request('status') === 'released' ? 'bg-violet-700 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                Released
             </a>
         </div>
 
@@ -92,17 +92,17 @@
                                 <td class="text-xs text-slate-600">{{ Str::limit($job->issue_description ?? '', 40) }}</td>
                                 <td>
                                     <x-badge status="{{ $job->status }}">
-                                        {{ ucfirst(str_replace('_', ' ', $job->status)) }}
+                                        {{ $job->status === 'released' ? 'For release' : ucfirst(str_replace('_', ' ', $job->status)) }}
                                     </x-badge>
                                 </td>
                                 <td class="text-slate-600">{{ $job->created_at->format('M d, Y') }}</td>
                                 <td>
                                     <div class="flex items-center gap-2">
-                                        <a href="{{ route('app.repair-jobs.edit', $job->id) }}"
+                                        <a href="{{ route($job->status === 'completed' ? 'app.repair-jobs.show' : 'app.repair-jobs.edit', $job->id) }}"
                                            class="text-teal-700 hover:text-teal-900 text-sm font-medium">
-                                            Edit
+                                            {{ $job->status === 'completed' ? 'View details' : 'Update' }}
                                         </a>
-                                        @if (! $isTechnician)
+                                        @if (! $isTechnician && $job->status !== 'completed')
                                             <form action="{{ route('app.repair-jobs.destroy', $job->id) }}"
                                                   method="POST" class="inline"
                                                   data-confirm-title="Delete repair job?"

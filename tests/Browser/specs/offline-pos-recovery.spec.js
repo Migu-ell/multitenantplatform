@@ -134,6 +134,16 @@ async function exportedSale(page, button) {
     return { filename: download.suggestedFilename(), data: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
 }
 
+async function exportedCsv(page, button) {
+    const downloading = page.waitForEvent('download');
+    await button.click();
+    const download = await downloading;
+    const stream = await download.createReadStream();
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return { filename: download.suggestedFilename(), text: Buffer.concat(chunks).toString('utf8') };
+}
+
 async function directCheckout(page, overrides = {}) {
     return page.locator(root).evaluate(async (element, overrides) => {
         const state = window.Alpine.$data(element);
@@ -319,12 +329,25 @@ for (const failure of ['review', 'blocked']) {
         await expect(details).toContainText('Cash received₱20.00');
         await expect(details).toContainText('Change₱10.00');
         const savedOperations = (await snapshot(page)).outbox;
-        const exported = await exportedSale(page, queue.getByRole('button', { name: 'Export all saved sales', exact: true }));
+        const exported = await exportedSale(page, queue.getByRole('button', { name: 'Backup saved data (JSON)', exact: true }));
         expect(exported.filename).toBe(`saved-sales-${exported.data.exported_at.slice(0, 10)}.json`);
         expect(exported.data.export_version).toBe(2);
         expect(exported.data.exported_at).toEqual(expect.any(String));
         expect(exported.data.owner_key).toBe(original[0].owner_key);
         expect(exported.data.saved_operations).toEqual(savedOperations);
+        const csv = await exportedCsv(page, queue.getByRole('button', { name: 'Export saved sales (CSV)', exact: true }));
+        expect(csv.filename).toMatch(/^saved-sales-export-\d{4}-\d{2}-\d{2}\.csv$/);
+        expect(csv.text.startsWith('\uFEFF')).toBe(true);
+        expect(csv.text).toContain('"Saved sale ID","Checkout time (Asia/Manila)","Sync status","Customer","Items","Units","Estimated subtotal (PHP)"');
+        expect(csv.text).toContain('"Cash received (PHP)","Estimated change (PHP)","Server order reference","Last issue"\r\n');
+        expect(csv.text).toContain(`${failure} — `);
+        expect(csv.text).toContain('pending — saved on this device');
+        expect(csv.text).toContain(name);
+        expect(csv.text).toContain('10.00');
+        for (const operation of savedOperations) {
+            expect(csv.text.split(operation.client_operation_id)).toHaveLength(2);
+        }
+        expect((await snapshot(page)).outbox).toEqual(savedOperations);
         expect(server.requests).toHaveLength(1);
         expect((await stored(page))[1].state).toBe('pending');
         const firstPayload = server.requests[0];
@@ -419,11 +442,19 @@ test('F3 built offline shell shows and exports retained review details', async (
     await expect(section).toContainText(original.client_operation_id);
     await expect(section).toContainText('Quantity 1 × ₱10.00 = ₱10.00');
     await expect(section.getByRole('button', { name: /Remove|retry/i })).toHaveCount(0);
-    const exported = await exportedSale(page, section.getByRole('button', { name: 'Export all saved sales', exact: true }));
+    const exported = await exportedSale(page, section.getByRole('button', { name: 'Backup saved data (JSON)', exact: true }));
     expect(exported.filename).toBe(`saved-sales-${exported.data.exported_at.slice(0, 10)}.json`);
     expect(exported.data.export_version).toBe(2);
     expect(exported.data.owner_key).toBe(ownerKey);
     expect(exported.data.saved_operations).toEqual([original]);
+    const csv = await exportedCsv(page, section.getByRole('button', { name: 'Export saved sales (CSV)', exact: true }));
+    expect(csv.filename).toMatch(/^saved-sales-export-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(csv.text.startsWith('\uFEFF')).toBe(true);
+    expect(csv.text).toContain('"Saved sale ID","Checkout time (Asia/Manila)","Sync status"');
+    expect(csv.text).toContain(original.client_operation_id);
+    expect(csv.text).toContain('review — requires review');
+    expect(csv.text).toContain(name);
+    expect((await snapshot(page)).outbox).toEqual([original]);
     expect(await stored(page)).toHaveLength(1);
     expect((await snapshot(page)).available).toBe(0);
     expect(server.requests).toHaveLength(1);

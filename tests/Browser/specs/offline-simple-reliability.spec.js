@@ -97,17 +97,34 @@ async function offlineSale(page, expectedCount = 1) {
 
 async function assertCombinedExport(page, scope) {
     const expected = (await state(page)).outbox;
-    const button = scope.getByRole('button', { name: 'Export all saved sales', exact: true });
-    await expect(button).toHaveCount(1);
+    const jsonButton = scope.getByRole('button', { name: 'Backup saved data (JSON)', exact: true });
+    const csvButton = scope.getByRole('button', { name: 'Export saved sales (CSV)', exact: true });
+    await expect(jsonButton).toHaveCount(1);
+    await expect(csvButton).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Export saved sale', exact: true })).toHaveCount(0);
     const downloaded = page.waitForEvent('download');
-    await button.click();
+    await jsonButton.click();
     const download = await downloaded;
     expect(download.suggestedFilename()).toMatch(/^saved-sales-\d{4}-\d{2}-\d{2}\.json$/);
     const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
     expect(exported.export_version).toBe(2);
     expect(exported.owner_key).toBe(await page.locator(root).evaluate(el => window.Alpine.$data(el).ownerKey));
     expect(exported.saved_operations).toEqual(expected);
+    expect((await state(page)).outbox).toEqual(expected);
+
+    const csvDownloaded = page.waitForEvent('download');
+    await csvButton.click();
+    const csvDownload = await csvDownloaded;
+    expect(csvDownload.suggestedFilename()).toMatch(/^saved-sales-export-\d{4}-\d{2}-\d{2}\.csv$/);
+    const csv = await readFile(await csvDownload.path(), 'utf8');
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain('"Saved sale ID","Checkout time (Asia/Manila)","Sync status","Customer","Items","Units","Estimated subtotal (PHP)"');
+    expect(csv).toContain('"Cash received (PHP)","Estimated change (PHP)","Server order reference","Last issue"\r\n');
+    expect(csv).toContain('pending — saved on this device');
+    expect(csv).toContain('10.00');
+    for (const operation of expected) {
+        expect(csv.split(operation.client_operation_id)).toHaveLength(2);
+    }
     expect((await state(page)).outbox).toEqual(expected);
 }
 
@@ -297,7 +314,8 @@ test(`cached POS survives restart and continues checkout offline at ${viewport.w
         expect(server.requests[1].occurred_at).toBe(secondSale.created_at_local);
         expect(server.accepted.size).toBe(2);
         expect(server.stock).toBe(8);
-        await expect(page.getByRole('button', { name: 'Export all saved sales', exact: true })).toBeHidden();
+        await expect(page.getByRole('button', { name: 'Export saved sales (CSV)', exact: true })).toBeHidden();
+        await expect(page.getByRole('button', { name: 'Backup saved data (JSON)', exact: true })).toBeHidden();
         expect(server.unexpected).toEqual([]);
     } finally {
         await context?.close();

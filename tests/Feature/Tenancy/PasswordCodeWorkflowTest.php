@@ -2,6 +2,7 @@
 
 use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Models\User;
+use App\Notifications\AdministratorEmailConfirmationNotification;
 use App\Notifications\TenantPasswordCodeNotification;
 use App\Support\Auth\TenantPasswordChallenge;
 use Carbon\CarbonImmutable;
@@ -103,7 +104,13 @@ test('admin email change requires code sent to the persisted old address', funct
             'challenge_id' => $challenge, 'code' => passwordCodeFromMail($admin),
         ])->assertSessionHasNoErrors();
     initializeTestTenant($tenant);
-    expect($admin->fresh()->email)->toBe('new-owner@example.test');
+    expect($admin->fresh()->email)->toBe($oldEmail);
+    tenancy()->end();
+    $pending = $tenant->fresh()->getAttribute('administrator_email_confirmation');
+    expect($pending['status'])->toBe('pending')
+        ->and($pending['email'])->toBe('new-owner@example.test');
+    Notification::assertSentOnDemand(AdministratorEmailConfirmationNotification::class,
+        fn ($notification, $channels, $notifiable) => $notifiable->routes['mail'] === 'new-owner@example.test');
 });
 
 test('codes are hashed in cache, expire, cap guesses and replace earlier challenges', function (): void {

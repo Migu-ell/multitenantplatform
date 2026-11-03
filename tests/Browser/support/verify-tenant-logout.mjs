@@ -19,7 +19,8 @@ export async function purgeOfflinePosData() {
 `;
 const adapterUrl = `data:text/javascript,${encodeURIComponent(adapter)}`;
 const source = (await readFile(new URL('../../../resources/js/tenant-pwa.js', import.meta.url), 'utf8'))
-    .replace("'./offline-pos-db'", JSON.stringify(adapterUrl));
+    .replace("'./offline-pos-db'", JSON.stringify(adapterUrl))
+    .replace("'./authenticated-page'", JSON.stringify(new URL('../../../resources/js/authenticated-page.js', import.meta.url).href));
 const { installOfflineLogoutGuard } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 class Element {
@@ -48,6 +49,7 @@ function setup({ origin = 'https://shop.example.test', pending = 0, response, cl
         caches: ['magjp-pos-shell', 'unrelated-cache'],
     };
     globalThis.tenantLogoutTest = state;
+    globalThis.localStorage = { setItem(key) { if (key === 'magjp:page-logout') state.events.push('logout-marker'); } };
     const body = new Element();
     const listeners = new Map();
     globalThis.document = {
@@ -103,7 +105,7 @@ for (const origin of ['https://shop.example.test', 'http://shop.localhost:18085'
         const state = setup({ origin });
         await state.submit();
         assert.deepEqual(state.navigation, [`${origin}/login`]);
-        assert.deepEqual(state.events, ['fetch', 'purge', 'navigate']);
+        assert.deepEqual(state.events, ['fetch', 'logout-marker', 'purge', 'navigate']);
         assert.deepEqual(state.caches, ['unrelated-cache']);
         assert.equal(state.signedOut, true);
         assert.equal(state.cleanupDialog(), undefined);

@@ -32,8 +32,21 @@ final class MySqlTenantProvisioningLock
         );
     }
 
+    public function runUsingCentralAccount(Tenant $tenant, callable $callback): mixed
+    {
+        return $this->withGlobalLockOnConnection(
+            fn (): mixed => $this->withTenantLockWhileGlobalHeld($tenant, $callback),
+            'central',
+        );
+    }
+
     /** Hold the global lifecycle lock across a sequential tenant batch. */
     public function withGlobalLock(callable $callback): mixed
+    {
+        return $this->withGlobalLockOnConnection($callback, 'tenant_lifecycle_lock');
+    }
+
+    private function withGlobalLockOnConnection(callable $callback, string $connectionName): mixed
     {
         if ($this->globalConnection !== null) {
             // MySQL advisory locks are reentrant per session; reject nesting so
@@ -41,7 +54,6 @@ final class MySqlTenantProvisioningLock
             throw new TenantProvisioningException(ProvisioningErrorCode::DatabaseLockTimeout);
         }
 
-        $connectionName = 'tenant_lifecycle_lock';
         $connection = $this->connection($connectionName);
         $this->acquire($connection, self::GLOBAL_LOCK_NAME);
         $this->globalConnection = $connection;
@@ -125,7 +137,7 @@ final class MySqlTenantProvisioningLock
             $this->release($connection, $tenantLockName);
         } catch (Throwable $exception) {
             $releaseException = $exception;
-            DB::purge('tenant_lifecycle_lock');
+            DB::purge($connection->getName());
         }
         $this->heldTenantLockName = null;
 

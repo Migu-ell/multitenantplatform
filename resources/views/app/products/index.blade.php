@@ -22,13 +22,12 @@
 
         <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Products inventory">
             @php
-                $columnWidths = [11, 19, 13, 11, 11, 11, 8, 16];
+                $columnWidths = [11, 24, 16, 12, 13, 8, 16];
                 $sortableColumns = [
                     'sku' => 'SKU',
                     'name' => 'Product Name',
                     'category' => 'Category',
                     'price' => 'Price',
-                    'cost' => 'Cost',
                     'stock' => 'Stock',
                     'uom' => 'UOM',
                 ];
@@ -46,7 +45,7 @@
                             @foreach (['newest' => 'Newest first', 'oldest' => 'Oldest first', 'name_asc' => 'Name A–Z', 'name_desc' => 'Name Z–A'] as $value => $label)
                                 <option value="{{ $value }}" @selected($sort === $value)>{{ $label }}</option>
                             @endforeach
-                            @if (in_array($sort, ['sku', 'name', 'category', 'price', 'cost', 'stock', 'uom'], true))
+                            @if (in_array($sort, ['sku', 'name', 'category', 'price', 'stock', 'uom'], true))
                                 <option value="{{ $sort }}" selected>{{ ucfirst($sort) }} · {{ $direction === 'asc' ? 'Low to high' : 'High to low' }}</option>
                             @endif
                         </select>
@@ -120,7 +119,7 @@
                                 <thead class="sr-only">
                                     <tr>
                                         <th>SKU</th><th>Product Name</th><th>Category</th><th>Price</th>
-                                        <th>Cost</th><th>Stock</th><th>UOM</th><th>Actions</th>
+                                        <th>Stock</th><th>UOM</th><th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -130,7 +129,6 @@
                                             <td class="text-slate-900">{{ $product->name }}</td>
                                             <td class="text-slate-600">{{ $product->category?->name ?? 'Uncategorized' }}</td>
                                             <td class="whitespace-nowrap font-semibold tabular-nums text-slate-900">₱{{ number_format($product->price, 2) }}</td>
-                                            <td class="whitespace-nowrap tabular-nums text-slate-600">₱{{ number_format($product->cost, 2) }}</td>
                                             <td>
                                                 <div class="flex items-center gap-2">
                                                     <span class="text-slate-900">{{ $product->tracks_stock ? $product->stock : 'Service — not tracked' }}</span>

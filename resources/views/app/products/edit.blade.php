@@ -33,13 +33,15 @@
                     />
                 </div>
 
-                <x-select
-                    label="Category"
-                    name="category_id"
-                    :options="$categories->pluck('name', 'id')"
-                    value="{{ $product->category_id }}"
-                    placeholder="Select category"
-                />
+                <div>
+                    <x-input label="Category" name="category_name" :value="$product->category?->name ?? ''" list="product-categories" maxlength="255" aria-describedby="category-hint" />
+                    <datalist id="product-categories">
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->name }}"></option>
+                        @endforeach
+                    </datalist>
+                    <p id="category-hint" class="text-sm text-gray-600 mt-2">Choose an existing category or type a new one. Leave blank for no category.</p>
+                </div>
 
                 <div>
                     <label for="tracks_stock" class="block text-sm font-medium text-gray-700 mb-2">Inventory type</label>
@@ -50,7 +52,7 @@
                     <p class="text-sm text-gray-600 mt-2">Add paper, ink, and other materials as separate products. To change a product into a service, correct its stock count to zero first.</p>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <x-input
                         label="Price (₱)"
                         name="price"
@@ -59,15 +61,6 @@
                         value="{{ $product->price }}"
                         placeholder="0.00"
                         required
-                    />
-
-                    <x-input
-                        label="Cost (₱)"
-                        name="cost"
-                        type="number"
-                        step="0.01"
-                        value="{{ $product->cost }}"
-                        placeholder="0.00"
                     />
 
                     <div><p class="text-sm font-medium text-gray-700">Current stock</p><p class="mt-2">{{ $product->tracks_stock ? $product->stock : 'Service — stock not tracked' }}</p><p class="text-sm text-gray-600 mt-2">Use the form below to add received stock or correct the count.</p></div>

@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Receipt {{ $sale->order_reference }}</title>
-    @vite(['resources/css/app.css'])
+    <x-authenticated-page />
+    @vite(['resources/css/app.css', 'resources/js/authenticated-print.js'])
     <style>
         @page { size: A4; margin: 14mm; }
         .receipt-items td { overflow-wrap: anywhere; }

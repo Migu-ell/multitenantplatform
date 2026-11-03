@@ -20,13 +20,13 @@ const repairStatuses = Object.freeze({
         label: 'In progress',
         className: 'status-info',
     }),
+    released: Object.freeze({
+        label: 'For release',
+        className: 'status-neutral',
+    }),
     completed: Object.freeze({
         label: 'Completed',
         className: 'status-success',
-    }),
-    released: Object.freeze({
-        label: 'Released',
-        className: 'status-neutral',
     }),
 });
 

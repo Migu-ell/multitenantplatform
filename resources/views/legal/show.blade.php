@@ -1,7 +1,6 @@
 @php
-    $centralUrl = rtrim(config('app.url'), '/');
     $isTerms = str_contains(strtolower($policy['title']), 'terms');
-    $otherUrl = $centralUrl . ($isTerms ? '/privacy' : '/terms');
+    $otherUrl = $isTerms ? '/privacy' : '/terms';
     $otherLabel = $isTerms ? 'Privacy Notice' : 'Terms and Conditions';
 @endphp
 
@@ -20,7 +19,7 @@
 
     <header class="legal-header">
         <div class="legal-header-inner">
-            <a href="{{ $centralUrl }}/" class="legal-brand" aria-label="Multi Tenant Platform home">
+            <a href="{{ $returnPath }}" class="legal-brand" aria-label="Multi Tenant Platform home">
                 <span class="legal-brand-mark"><x-lucide name="store" class="h-5 w-5" /></span>
                 <span class="legal-brand-name">{{ config('app.public_name', 'Multi Tenant Platform') }}</span>
             </a>
@@ -30,7 +29,7 @@
 
     <main id="policy-content" tabindex="-1" class="legal-container">
         <div class="legal-topline">
-            <a class="legal-back" href="{{ $centralUrl }}/"><x-lucide name="arrow-right" class="inline-block h-4 w-4 rotate-180 align-[-0.15em]" /> Return home</a>
+            <a class="legal-back" href="{{ $returnPath }}"><x-lucide name="arrow-right" class="inline-block h-4 w-4 rotate-180 align-[-0.15em]" /> {{ $returnPath === '/login' ? 'Return to login' : ($returnPath === '/admin/dashboard' || $returnPath === '/dashboard' ? 'Return to dashboard' : 'Return home') }}</a>
         </div>
 
         <div class="legal-intro">

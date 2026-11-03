@@ -19,7 +19,7 @@
 @endphp
 
 <x-layouts.super-admin :fixed-viewport="true">
-    <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4" x-data="provisioningPoller(@js($provisioningPolling))">
+    <div class="mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-4 overflow-y-auto" x-data="provisioningPoller(@js($provisioningPolling))">
         <section class="workspace-hero shrink-0 overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white shadow-sm ring-1 ring-slate-900/10 sm:px-6">
             <div class="workspace-hero-grid grid gap-5 lg:grid-cols-[1.25fr_auto] lg:items-center">
                 <div class="workspace-hero-copy">
@@ -122,7 +122,106 @@
             </section>
         </div>
 
-        <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section id="administrator-email" class="shrink-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" tabindex="-1">
+            <h2 class="text-base font-semibold text-slate-950">Shop administrator email</h2>
+            <p class="mt-1 text-sm text-slate-600">Request a change to a shop administrator's login and recovery email. The current email stays active until the new address is confirmed. Their password and shop records stay the same; sessions will be signed out after confirmation.</p>
+
+            @php
+                $emailPending = $administratorEmailPending ?? null;
+                $shopAdministrators = $staff->filter(fn ($member) => $member->role === 'shop_admin');
+                $emailErrors = $errors->getBag('administratorEmail');
+            @endphp
+            @if ($emailPending)
+                <p class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">A previous email change needs to be finished. Retry the same change below.</p>
+            @endif
+            @if (! empty($administratorEmailConfirmationPending))
+                <div class="mt-4 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
+                    <p class="font-semibold">Waiting for confirmation</p>
+                    <p class="mt-1">A confirmation link was sent to <strong class="break-all">{{ $administratorEmailConfirmationPending['email'] }}</strong>. The current email remains active until it is confirmed.</p>
+                    <p class="mt-1">Link expires {{ \Carbon\CarbonImmutable::createFromTimestamp($administratorEmailConfirmationPending['expires_at'], 'Asia/Manila')->format('M j, Y, g:i A') }} (Manila).</p>
+                    <form method="POST" action="{{ route('admin.tenants.administrators.email.cancel', ['tenant' => $tenant, 'administrator' => $administratorEmailConfirmationPending['administrator_id']]) }}" class="mt-3">
+                        @csrf
+                        <button type="submit" class="min-h-11 font-semibold text-teal-800 underline underline-offset-4 hover:text-teal-950">Cancel pending email change</button>
+                    </form>
+                </div>
+            @endif
+            @if (! $tenantDatabaseAvailable || ! in_array($tenant->status, ['active', 'inactive'], true))
+                <p class="mt-4 text-sm text-slate-600">Email changes are available when the tenant database is ready and the tenant is active or inactive.</p>
+            @elseif ($shopAdministrators->isEmpty())
+                <p class="mt-4 text-sm text-slate-600">No shop administrator account is available to update.</p>
+            @else
+                <div class="mt-4 space-y-3">
+                    @foreach ($shopAdministrators as $administrator)
+                        @if (! $emailPending || (string) $emailPending['administrator_id'] === (string) $administrator->id)
+                            @php
+                                $isSelectedEmailForm = (string) session('administrator_id', old('administrator_id')) === (string) $administrator->id;
+                                $isEmailErrorForm = $emailErrors->any() && $isSelectedEmailForm;
+                                $challenge = $isSelectedEmailForm ? session('administrator_email_challenge', old('challenge_id')) : null;
+                                $formEmail = $emailPending['email'] ?? ($isSelectedEmailForm ? old('email') : '');
+                                $expectedEmail = $emailPending['expected_email'] ?? ($isSelectedEmailForm ? old('expected_email', $administrator->email) : $administrator->email);
+                                $expectedTenantEmail = $emailPending['expected_tenant_email'] ?? ($isSelectedEmailForm ? old('expected_tenant_email', $tenant->email) : $tenant->email);
+                            @endphp
+                            <details class="rounded-xl border border-slate-200 bg-slate-50 p-4" {{ $isEmailErrorForm || $emailPending || $challenge ? 'open' : '' }}>
+                                <summary class="cursor-pointer text-sm font-semibold text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">{{ $emailPending ? 'Finish email change for' : 'Change email for' }} {{ $administrator->name }} <span class="font-normal text-slate-600">({{ $administrator->email }})</span></summary>
+                                @if ($isEmailErrorForm)
+                                    <div role="alert" class="mt-4 max-w-xl rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                                        <p class="font-semibold">The email change could not be completed.</p>
+                                        <ul class="mt-1 list-inside list-disc">@foreach ($emailErrors->all() as $message)<li>{{ $message }}</li>@endforeach</ul>
+                                    </div>
+                                @endif
+                                @if ($challenge)
+                                    <div class="mt-4 max-w-xl rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">
+                                        <p class="font-semibold">Enter your security code</p>
+                                        <p class="mt-1">A code was sent to your registered superadmin email. It expires in 10 minutes and allows five incorrect attempts. The requested shop admin email is <strong class="break-all">{{ $formEmail }}</strong>.</p>
+                                    </div>
+                                    <form method="POST" action="{{ route('admin.tenants.administrators.email.update', ['tenant' => $tenant, 'administrator' => $administrator->id]) }}" class="mt-4 max-w-xl space-y-4">
+                                        @csrf
+                                        @method('PUT')
+                                        <input type="hidden" name="administrator_id" value="{{ $administrator->id }}">
+                                        <input type="hidden" name="email" value="{{ $formEmail }}">
+                                        <input type="hidden" name="email_confirmation" value="{{ $formEmail }}">
+                                        <input type="hidden" name="expected_email" value="{{ $expectedEmail }}">
+                                        <input type="hidden" name="expected_tenant_email" value="{{ $expectedTenantEmail }}">
+                                        <input type="hidden" name="challenge_id" value="{{ $challenge }}">
+                                        <div>
+                                            <x-input-label for="administrator-email-code-{{ $administrator->id }}" value="Security code" />
+                                            <x-text-input id="administrator-email-code-{{ $administrator->id }}" name="code" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" class="mt-2 block w-full" required />
+                                        </div>
+                                        <div>
+                                            <x-input-label for="administrator-email-confirm-password-{{ $administrator->id }}" value="Your superadmin password" />
+                                            <x-text-input id="administrator-email-confirm-password-{{ $administrator->id }}" name="current_password" type="password" autocomplete="current-password" class="mt-2 block w-full" required />
+                                        </div>
+                                        <x-button type="submit">Send confirmation to new email</x-button>
+                                    </form>
+                                @endif
+                                <form method="POST" action="{{ route('admin.tenants.administrators.email.code', ['tenant' => $tenant, 'administrator' => $administrator->id]) }}" class="mt-4 max-w-xl space-y-4 {{ $challenge ? 'border-t border-slate-200 pt-4' : '' }}">
+                                    @csrf
+                                    <input type="hidden" name="administrator_id" value="{{ $administrator->id }}">
+                                    <input type="hidden" name="expected_email" value="{{ $expectedEmail }}">
+                                    <input type="hidden" name="expected_tenant_email" value="{{ $expectedTenantEmail }}">
+                                    <p class="text-sm text-slate-600">{{ $challenge ? 'Need another code? Codes can be requested again after 60 seconds. Changing the email requires a new code.' : 'A security code will be sent to your registered superadmin email.' }}</p>
+                                    <div>
+                                        <x-input-label for="administrator-email-{{ $administrator->id }}" value="New email" />
+                                        <x-text-input id="administrator-email-{{ $administrator->id }}" name="email" type="email" autocomplete="off" value="{{ $formEmail }}" class="mt-2 block w-full" required :readonly="(bool) $emailPending" />
+                                    </div>
+                                    <div>
+                                        <x-input-label for="administrator-email-confirmation-{{ $administrator->id }}" value="Confirm new email" />
+                                        <x-text-input id="administrator-email-confirmation-{{ $administrator->id }}" name="email_confirmation" type="email" autocomplete="off" value="{{ $emailPending['email'] ?? ($isSelectedEmailForm ? old('email_confirmation') : '') }}" class="mt-2 block w-full" required :readonly="(bool) $emailPending" />
+                                    </div>
+                                    <div>
+                                        <x-input-label for="administrator-email-password-{{ $administrator->id }}" value="Your superadmin password" />
+                                        <x-text-input id="administrator-email-password-{{ $administrator->id }}" name="current_password" type="password" autocomplete="current-password" class="mt-2 block w-full" required />
+                                    </div>
+                                    <x-button type="submit">{{ $challenge ? 'Send another code' : 'Send verification code' }}</x-button>
+                                </form>
+                            </details>
+                        @endif
+                    @endforeach
+                </div>
+            @endif
+        </section>
+
+        <section class="flex min-h-64 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="shrink-0 border-b border-slate-100 px-5 py-4">
                 <h2 class="text-base font-semibold text-slate-950">Tenant Staff</h2>
                 <p class="mt-1 text-sm text-slate-500">

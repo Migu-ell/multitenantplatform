@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <x-authenticated-page />
     <title>{{ $title ?? 'Multi Tenant Platform' }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <meta name="theme-color" content="#047857">

@@ -24,11 +24,11 @@ class RepairJobPolicy
 
     public function update(User $user, RepairJob $job): bool
     {
-        return $this->view($user, $job);
+        return $job->status !== 'completed' && $this->view($user, $job);
     }
 
     public function delete(User $user, RepairJob $job): bool
     {
-        return $user->role === 'shop_admin';
+        return $job->status !== 'completed' && $user->role === 'shop_admin';
     }
 }

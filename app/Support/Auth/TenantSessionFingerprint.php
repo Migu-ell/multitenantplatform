@@ -18,7 +18,7 @@ final class TenantSessionFingerprint
         }
 
         return hash_hmac('sha256', json_encode([
-            $user->originDatabaseName(), (string) $user->getKey(), $user->getAuthPassword(),
+            $user->originDatabaseName(), (string) $user->getKey(), $user->getAuthPassword(), (string) $user->email,
         ], JSON_THROW_ON_ERROR), config('app.key'));
     }
 }

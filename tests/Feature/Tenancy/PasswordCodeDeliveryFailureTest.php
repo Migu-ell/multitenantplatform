@@ -16,13 +16,13 @@ test('missing sender or SMTP host returns a visible form error without issuing a
     config()->set('mail.from.address', $missing === 'sender' ? '' : 'sender@example.test');
 
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
-        ->from($base.'/password/change')
+        ->from($base.'/settings#account-password')
         ->post($base.'/password/code', ['current_password' => 'password'])
-        ->assertRedirect($base.'/password/change')
+        ->assertRedirect($base.'/settings#account-password')
         ->assertSessionHasErrors('code')
         ->assertSessionMissing('password_change_challenge')
         ->assertSessionMissing('_old_input.current_password');
-    $response = $this->withCookie(config('session.cookie'), session()->getId())->get($base.'/password/change')->assertOk()->assertViewIs('auth.change-password');
+    $response = $this->withCookie(config('session.cookie'), session()->getId())->get($base.'/settings')->assertOk()->assertViewIs('app.settings.index');
     expect($response->original->gatherData()['errors']->get('code'))->not->toBeEmpty();
     $response->assertSee('We could not send the verification email.');
     Notification::assertNothingSent();
@@ -39,15 +39,15 @@ test('delivery exceptions are sanitized and a failed request can be retried succ
     Notification::shouldReceive('send')->once()->andThrow(new RuntimeException('Private provider debug with a synthetic code 123456 and sender@example.test.'));
 
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
-        ->from($base.'/password/change')
+        ->from($base.'/settings#account-password')
         ->post($base.'/password/code', ['current_password' => 'password'])
-        ->assertRedirect($base.'/password/change')
+        ->assertRedirect($base.'/settings#account-password')
         ->assertSessionHasErrors('code')
         ->assertSessionMissing('password_change_challenge');
     Log::shouldHaveReceived('warning')->once()->with('Security code email is unavailable.', [
         'reason' => 'delivery_failed', 'exception_class' => RuntimeException::class,
     ]);
-    $this->withCookie(config('session.cookie'), session()->getId())->get($base.'/password/change')->assertOk()->assertViewIs('auth.change-password')
+    $this->withCookie(config('session.cookie'), session()->getId())->get($base.'/settings')->assertOk()->assertViewIs('app.settings.index')
         ->assertSee('We could not send the verification email.')
         ->assertDontSee('Private provider debug')
         ->assertDontSee('123456');
@@ -58,7 +58,7 @@ test('delivery exceptions are sanitized and a failed request can be retried succ
     Notification::fake();
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->post($base.'/password/code', ['current_password' => 'password'])
-        ->assertRedirect($base.'/password/change')
+        ->assertRedirect($base.'/settings#account-password')
         ->assertSessionHas('password_change_challenge')
         ->assertSessionHasNoErrors();
     Notification::assertSentTo($admin, TenantPasswordCodeNotification::class);
@@ -108,13 +108,13 @@ test('failed email-change delivery retains the proposed address and a visible er
     config()->set('mail.from.address', '');
     Notification::fake();
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
-        ->from($base.'/profile')
+        ->from($base.'/settings')
         ->post($base.'/profile/email-code', ['new_email' => 'proposed@example.test'])
-        ->assertRedirect($base.'/profile')
+        ->assertRedirect($base.'/settings')
         ->assertSessionHasErrors('code')
         ->assertSessionMissing('profile_email_challenge');
     $this->withCookie(config('session.cookie'), session()->getId())
-        ->get($base.'/profile')->assertOk()
+        ->get($base.'/settings')->assertOk()
         ->assertSee('We could not send the verification email.')
         ->assertSee('value="proposed@example.test"', false);
     Notification::assertNothingSent();
@@ -132,7 +132,7 @@ test('a configured SMTP URL remains supported when the separate host setting is 
     config()->set('mail.from.address', 'sender@example.test');
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->post($base.'/password/code', ['current_password' => 'password'])
-        ->assertRedirect($base.'/password/change')
+        ->assertRedirect($base.'/settings#account-password')
         ->assertSessionHas('password_change_challenge')->assertSessionHasNoErrors();
     Notification::assertSentTo($admin, TenantPasswordCodeNotification::class);
 });

@@ -12,7 +12,7 @@ test('profile page is displayed', function () {
         ->withSession(['tenant_context_id' => $tenant->getTenantKey()])
         ->get('http://profile-screen.test/profile');
 
-    $response->assertOk();
+    $response->assertRedirect('http://profile-screen.test/settings');
 });
 
 test('profile information can be updated', function () {
@@ -31,7 +31,7 @@ test('profile information can be updated', function () {
 
     $response
         ->assertSessionHasNoErrors()
-        ->assertRedirect('/profile');
+        ->assertRedirect('/settings');
 
     initializeTestTenant($tenant);
     $user->refresh();
@@ -60,7 +60,7 @@ test('email verification status is unchanged when the email address is unchanged
 
     $response
         ->assertSessionHasNoErrors()
-        ->assertRedirect('/profile');
+        ->assertRedirect('/settings');
 
     initializeTestTenant($tenant);
     $this->assertNotNull($user->refresh()->email_verified_at);

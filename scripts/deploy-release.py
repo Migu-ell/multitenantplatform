@@ -199,6 +199,11 @@ def image_id(reference, cwd, env):
     return run(['docker', 'image', 'inspect', '--format', '{{.Id}}', reference], cwd=cwd, env=env)
 
 
+def image_php_version(reference, cwd, env):
+    return run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
+                '--entrypoint', 'php', reference, '-r', 'echo PHP_VERSION;'], cwd=cwd, env=env)
+
+
 def image_migration_hash(reference, cwd, env):
     # Execute only the image's shell in an ephemeral, read-only, networkless
     # container. No Laravel entrypoint, credentials or production mounts.
@@ -266,7 +271,18 @@ def read_installed():
     return original, values, app_dir
 
 
-def preflight(manifest, values, app_dir, *, require_running=True):
+def verify_expected_baseline(values, app_dir, expected_app_ref, expected_app_image_id):
+    if expected_app_ref is None:
+        return
+    require(values['APP_IMAGE'] == expected_app_ref,
+            'Configured app image differs from the expected deployment baseline.')
+    require(image_id(values['APP_IMAGE'], app_dir, docker_env(values)) == expected_app_image_id,
+            'Current app image ID differs from the expected deployment baseline.')
+
+
+def preflight(manifest, values, app_dir, *, require_running=True,
+              expected_app_ref=None, expected_app_image_id=None):
+    verify_expected_baseline(values, app_dir, expected_app_ref, expected_app_image_id)
     verify_deployment_files(app_dir, manifest['source']['deployment_files'])
     env = docker_env(values)
     compose(['config', '--quiet'], app_dir, env)
@@ -285,8 +301,10 @@ def preflight(manifest, values, app_dir, *, require_running=True):
     return env
 
 
-def deploy(manifest, original, values, app_dir, *, check=False):
-    env = preflight(manifest, values, app_dir)
+def deploy(manifest, original, values, app_dir, *, check=False,
+           expected_app_ref=None, expected_app_image_id=None, expected_php_version=None):
+    env = preflight(manifest, values, app_dir, expected_app_ref=expected_app_ref,
+                    expected_app_image_id=expected_app_image_id)
     target = {kind: manifest['publication']['images'][kind]['ref'] for kind in ('app', 'web')}
     if check:
         print(f"Preflight passed for {manifest['release_id']}; no images pulled or services changed.")
@@ -297,10 +315,14 @@ def deploy(manifest, original, values, app_dir, *, check=False):
                 f'Pulled {kind} image differs from staging-tested image.')
     require(image_migration_hash(target['app'], app_dir, env) == manifest['source']['migration_sha256'],
             'Published app image migration fingerprint differs from the tested source.')
+    if expected_php_version is not None:
+        require(image_php_version(target['app'], app_dir, env) == expected_php_version,
+                'Published app image PHP version differs from the expected runtime.')
     # Recheck after network operations; another operator may have changed the VM.
     require(ENV_FILE.read_text(encoding='utf-8') == original,
             'Deployment environment changed during preflight.')
-    preflight(manifest, values, app_dir)
+    preflight(manifest, values, app_dir, expected_app_ref=expected_app_ref,
+              expected_app_image_id=expected_app_image_id)
     HISTORY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(not HISTORY_DIR.is_symlink(), 'Refusing symlink release history directory.')
     os.chmod(HISTORY_DIR, 0o700)
@@ -314,6 +336,7 @@ def deploy(manifest, original, values, app_dir, *, check=False):
         # Recheck after acquiring the single-deployer lock.
         require(ENV_FILE.read_text(encoding='utf-8') == original,
                 'Deployment environment changed while acquiring the deployment lock.')
+        verify_expected_baseline(values, app_dir, expected_app_ref, expected_app_image_id)
         release_id = manifest['release_id']
         record = HISTORY_DIR / (release_id + '.json')
         backup = HISTORY_DIR / (release_id + '.deployment.env')
@@ -350,6 +373,10 @@ def deploy(manifest, original, values, app_dir, *, check=False):
                         f'{service} did not start with the staged app image.')
             require(service_image_id('web', app_dir, new_env) == manifest['staging']['image_ids']['web'],
                     'web did not start with the staged web image.')
+            if expected_php_version is not None:
+                require(compose(['exec', '-T', 'php', 'php', '-r', 'echo PHP_VERSION;'],
+                                app_dir, new_env) == expected_php_version,
+                        'Running PHP service version differs from the expected runtime.')
             atomic_private_write(record, json.dumps({
                 'format': 1, 'release_id': release_id, 'state': 'deployed',
                 'current': target, 'previous': previous,
@@ -377,13 +404,28 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path, help='Reviewed, published release manifest JSON')
     parser.add_argument('--check', action='store_true', help='Read-only VM preflight')
+    parser.add_argument('--expected-app-ref', help='Require this exact current app digest reference')
+    parser.add_argument('--expected-app-image-id', help='Require this exact current app image ID')
+    parser.add_argument('--expected-php-version', help='Require this candidate and running PHP version')
     args = parser.parse_args(argv)
     try:
+        require((args.expected_app_ref is None) == (args.expected_app_image_id is None),
+                'Expected baseline app reference and image ID must be supplied together.')
+        if args.expected_app_ref is not None:
+            require(bool(REF['app'].fullmatch(args.expected_app_ref))
+                    and bool(IMAGE_ID.fullmatch(args.expected_app_image_id)),
+                    'Invalid expected baseline app identity.')
+        if args.expected_php_version is not None:
+            require(bool(re.fullmatch(r'8\.4\.[0-9]{1,3}', args.expected_php_version)),
+                    'Invalid expected PHP version.')
         original, values, app_dir = read_installed()
         path = args.manifest.absolute()
         require(not path.is_symlink() and path.is_file(), 'Missing regular release manifest.')
         manifest = validate_manifest(json.loads(path.read_text(encoding='utf-8')))
-        deploy(manifest, original, values, app_dir, check=args.check)
+        deploy(manifest, original, values, app_dir, check=args.check,
+               expected_app_ref=args.expected_app_ref,
+               expected_app_image_id=args.expected_app_image_id,
+               expected_php_version=args.expected_php_version)
     except (DeploymentError, OSError, ValueError, KeyError, json.JSONDecodeError, KeyboardInterrupt) as error:
         print(f'Deployment refused: {error}', file=sys.stderr)
         return 1

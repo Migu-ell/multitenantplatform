@@ -30,6 +30,8 @@ globalThis.window = {
 const poller = shopDashboardPoller({
     summaryEndpoint: '/page-summary/products',
 });
+assert.equal(poller.repairStatusLabel('released'), 'For release');
+assert.equal(poller.repairStatusLabel('completed'), 'Completed');
 assert.equal(poller.summaryLabel('Sales This Month'), 'Transactions this month');
 assert.equal(poller.summaryLabel('Revenue Today'), 'Revenue today');
 assert.equal(poller.summaryLabel('Active Products'), 'Active Products');

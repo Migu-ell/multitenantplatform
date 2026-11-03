@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Auth\AuthenticatedPageController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\StaffPasswordController;
 use App\Http\Controllers\Auth\TermsAcceptanceController;
 use App\Http\Controllers\Auth\VerifyEmailController;
+use App\Http\Controllers\LegalController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Tenant\AnalyticsController;
 use App\Http\Controllers\Tenant\CustomerController;
@@ -26,6 +28,7 @@ use App\Http\Controllers\Tenant\OfflineSessionController;
 use App\Http\Controllers\Tenant\PageSummaryController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\QuotationController;
+use App\Http\Controllers\Tenant\RepairCustomerContactController;
 use App\Http\Controllers\Tenant\RepairJobController;
 use App\Http\Controllers\Tenant\RmaController;
 use App\Http\Controllers\Tenant\SaleController;
@@ -36,6 +39,9 @@ use App\Http\Controllers\Tenant\SettingsController;
 use App\Http\Controllers\Tenant\StaffController;
 use App\Http\Middleware\EnsureHistoricalImportsEnabled;
 use Illuminate\Support\Facades\Route;
+
+Route::get('/terms', [LegalController::class, 'terms'])->name('tenant.legal.terms');
+Route::get('/privacy', [LegalController::class, 'privacy'])->name('tenant.legal.privacy');
 
 Route::middleware('guest:web')->group(function (): void {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
@@ -55,6 +61,7 @@ Route::middleware('guest:web')->group(function (): void {
 });
 
 Route::middleware(['auth:web', 'tenant.user', 'staff.password.current'])->group(function (): void {
+    Route::get('/auth/page-session', AuthenticatedPageController::class)->name('auth.page-session');
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
     Route::get('/staff-password/change', [StaffPasswordController::class, 'edit'])->name('staff.password.change');
@@ -95,6 +102,7 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current'])->group(
         Route::get('/password/change', [PasswordController::class, 'edit'])->name('password.change');
         Route::post('/password/code', [PasswordController::class, 'sendCode'])->middleware('throttle:5,1')->name('password.code');
         Route::post('/profile/email-code', [ProfileController::class, 'sendEmailCode'])->middleware('throttle:5,1')->name('profile.email.code');
+        Route::post('/profile/email-cancel', [ProfileController::class, 'cancelEmailConfirmation'])->middleware('throttle:5,1')->name('profile.email.cancel');
     });
 });
 
@@ -102,7 +110,14 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
     Route::get('/', fn () => redirect()->route('app.dashboard'))->name('home');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
+    Route::get('/settings', [SettingsController::class, 'index'])
+        ->middleware('role:shop_admin,cashier,technician')->name('settings.index');
+
     Route::middleware('role:shop_admin')->group(function (): void {
+        Route::get('/repair-jobs/{repairJob}/customer-contact/{customer}/edit', [RepairCustomerContactController::class, 'edit'])
+            ->name('repair-jobs.customer-contact.edit');
+        Route::put('/repair-jobs/{repairJob}/customer-contact/{customer}', [RepairCustomerContactController::class, 'update'])
+            ->middleware('throttle:tenant-writes')->name('repair-jobs.customer-contact.update');
         Route::get('/rma', [RmaController::class, 'index'])->name('rma.index');
         Route::post('/rma', [RmaController::class, 'store'])->middleware('throttle:tenant-writes')->name('rma.store');
         Route::get('/rma/{claim}', [RmaController::class, 'show'])->name('rma.show');
@@ -120,9 +135,6 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
         Route::post('/products/{product}/stock', [ProductController::class, 'moveStock'])
             ->middleware('throttle:tenant-writes')->name('products.stock');
-        Route::get('/quotations/create', [QuotationController::class, 'create'])->name('quotations.create');
-        Route::post('/quotations', [QuotationController::class, 'store'])
-            ->middleware('throttle:tenant-writes')->name('quotations.store');
         Route::resource('customers', CustomerController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
@@ -171,7 +183,6 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
             ->middleware('throttle:forecasts')->name('analytics.forecast.request');
         Route::get('/analytics/forecast/{batchId}/status', [AnalyticsController::class, 'forecastStatus'])
             ->middleware('throttle:forecasts')->name('analytics.forecast.status');
-        Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
             ->middleware('throttle:tenant-writes')
             ->name('settings.appearance.update');
@@ -181,6 +192,9 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
         Route::get('/sales/offline-session', OfflineSessionController::class)
             ->middleware('throttle:offline-catalog')
             ->name('sales.offline-session');
+        Route::get('/quotations/create', [QuotationController::class, 'create'])->name('quotations.create');
+        Route::post('/quotations', [QuotationController::class, 'store'])
+            ->middleware('throttle:tenant-writes')->name('quotations.store');
         Route::get('/quotations', [QuotationController::class, 'index'])->name('quotations.index');
         Route::get('/quotations/{quotation}', [QuotationController::class, 'show'])->name('quotations.show');
         Route::get('/quotations/{quotation}/print', [QuotationController::class, 'print'])->name('quotations.print');
@@ -199,7 +213,6 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
 
     Route::middleware('role:shop_admin,technician')->group(function (): void {
         Route::resource('repair-jobs', RepairJobController::class)
-            ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
     });
 });

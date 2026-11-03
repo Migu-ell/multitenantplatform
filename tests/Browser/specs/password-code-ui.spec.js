@@ -11,7 +11,6 @@ const sizes = [
 const previews = [
     ['forgot', 'Reset your password'],
     ['reset', 'Check your email'],
-    ['change', 'Change your password'],
     ['staff', 'Reset Synthetic Staff\'s password'],
 ];
 const previewUrl = name => {
@@ -110,7 +109,8 @@ test('synthetic tenant login reaches the actual password code form with no passw
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await page.goto(url('/profile'));
-    await expect(page.getByRole('link', { name: 'Change password', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.locator('#main-content').getByRole('link', { name: 'Change password', exact: true })).toHaveCount(0);
     await page.goto(url('/password/change'));
     await page.getByLabel('Current password', { exact: true }).fill(fixture.password);
     await page.getByRole('button', { name: 'Send email code', exact: true }).click();

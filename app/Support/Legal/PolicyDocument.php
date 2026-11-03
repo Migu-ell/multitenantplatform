@@ -60,7 +60,7 @@ final class PolicyDocument
         $body = $this->body($lines);
         $body = str_replace(
             ['](terms-of-service.md)', '](privacy-policy.md)'],
-            [']('.$this->centralUrl('/terms').')', ']('.$this->centralUrl('/privacy').')'],
+            ['](/terms)', '](/privacy)'],
             $body
         );
 
@@ -125,11 +125,6 @@ final class PolicyDocument
         }
 
         return implode("\n", array_slice($lines, $index));
-    }
-
-    private function centralUrl(string $path): string
-    {
-        return rtrim((string) config('app.url'), '/').$path;
     }
 
     private function parseEffectiveDate(string $value): DateTimeImmutable|false

@@ -76,10 +76,10 @@ class EnsureTenantUser
             $request->session()->invalidate();
             $request->session()->regenerateToken();
             if ($request->expectsJson()) {
-                return response()->json(['message' => 'Sign in again to continue. Your password or session changed.'], 401);
+                return response()->json(['message' => 'Sign in again to continue. Your account or session changed.'], 401);
             }
 
-            return redirect()->route('login')->with('status', 'Sign in again to continue. Your password or session changed.');
+            return redirect()->route('login')->with('status', 'Sign in again to continue. Your account or session changed.');
         }
 
         return $next($request);

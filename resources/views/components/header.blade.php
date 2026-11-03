@@ -25,6 +25,7 @@
             <h2 class="mt-0.5 truncate text-lg font-semibold tracking-tight text-slate-950">Multi Tenant Platform</h2>
         </div>
 
+        @if ($isAdmin)
         <div class="hidden flex-1 md:block">
             <div class="relative mx-auto max-w-xl">
                 <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
@@ -34,7 +35,9 @@
                        class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/10" />
             </div>
         </div>
+        @endif
 
+        @if ($isAdmin)
         <div class="ml-auto flex items-center gap-2">
             <x-dropdown align="right" width="48">
                 <x-slot name="trigger">
@@ -55,9 +58,6 @@
                         <p class="text-sm font-semibold text-slate-900">{{ $user->name }}</p>
                         <p class="mt-1 text-xs font-medium text-slate-500">Logged in as {{ $roleLabel }}</p>
                     </div>
-                    @unless ($isAdmin)
-                        <x-dropdown-link href="{{ route('profile.edit') }}" class="text-slate-700">My profile</x-dropdown-link>
-                    @endunless
                     @if ($isAdmin || $user->role === 'shop_admin')
                         <x-dropdown-link href="{{ route($isAdmin ? 'admin.settings.index' : 'app.settings.index') }}" class="text-slate-700">Settings</x-dropdown-link>
                     @endif
@@ -68,5 +68,6 @@
                 </x-slot>
             </x-dropdown>
         </div>
+        @endif
     </div>
 </header>

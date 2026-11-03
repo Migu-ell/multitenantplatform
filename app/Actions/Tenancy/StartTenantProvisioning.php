@@ -12,6 +12,7 @@ use App\Exceptions\TenantProvisioningException;
 use App\Jobs\ProvisionTenant;
 use App\Models\Tenant;
 use App\Models\TenantProvisioningAttempt;
+use App\Support\Auth\AdministratorEmailConfirmation;
 use DomainException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,9 @@ final class StartTenantProvisioning
         try {
             return DB::connection('central')->transaction(function () use ($tenant, $desiredStatus, $adminPasswordHash): TenantProvisioningAttempt {
                 $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->firstOrFail();
+                if (UpdateAdministratorEmail::pendingContext($lockedTenant) !== null || AdministratorEmailConfirmation::context($lockedTenant) !== null) {
+                    throw new DomainException('Complete the pending administrator email change before provisioning.');
+                }
                 $currentAttempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();
 
                 if ($currentAttempt === null) {

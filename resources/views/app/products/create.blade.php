@@ -2,7 +2,7 @@
     <div class="max-w-4xl mx-auto">
         <!-- Page Header -->
         <div class="mb-8">
-            <a href="{{ route('app.products.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+            <a href="{{ route('app.products.index') }}" class="text-green-700 hover:text-green-900 text-sm font-medium mb-4 inline-block">
                 <i class="fas fa-arrow-left"></i> Back to Products
             </a>
             <h1 class="text-3xl font-bold text-gray-900">Add product</h1>
@@ -30,12 +30,15 @@
                     />
                 </div>
 
-                <x-select
-                    label="Category"
-                    name="category_id"
-                    :options="$categories->pluck('name', 'id')"
-                    placeholder="Select category"
-                />
+                <div>
+                    <x-input label="Category" name="category_name" list="product-categories" maxlength="255" aria-describedby="category-hint" />
+                    <datalist id="product-categories">
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->name }}"></option>
+                        @endforeach
+                    </datalist>
+                    <p id="category-hint" class="text-sm text-gray-600 mt-2">Choose an existing category or type a new one. Leave blank for no category.</p>
+                </div>
 
                 <div>
                     <label for="tracks_stock" class="block text-sm font-medium text-gray-700 mb-2">Inventory type</label>
@@ -46,7 +49,7 @@
                     <p class="text-sm text-gray-600 mt-2">Add paper, ink, and other materials as separate products. Services must start with zero stock.</p>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <x-input
                         label="Price (₱)"
                         name="price"
@@ -54,14 +57,6 @@
                         step="0.01"
                         placeholder="0.00"
                         required
-                    />
-
-                    <x-input
-                        label="Cost (₱)"
-                        name="cost"
-                        type="number"
-                        step="0.01"
-                        placeholder="0.00"
                     />
 
                     <x-input

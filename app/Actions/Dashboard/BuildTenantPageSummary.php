@@ -88,7 +88,7 @@ final class BuildTenantPageSummary
         return [
             $this->stat('Requests Today', (clone $base)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'New repair requests'),
             $this->stat('In Progress', (clone $base)->where('status', 'in_progress')->count(), 'Currently under repair'),
-            $this->stat('Ready for Pickup', (clone $base)->where('status', 'released')->count(), 'Released repairs'),
+            $this->stat('Ready for Pickup', (clone $base)->where('status', 'released')->count(), 'Repair finished; awaiting customer collection'),
         ];
     }
 

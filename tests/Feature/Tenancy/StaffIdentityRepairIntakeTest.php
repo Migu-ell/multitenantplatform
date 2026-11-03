@@ -12,7 +12,7 @@ beforeEach(function (): void {
 test('staff can be created with a username and no email then sign in by username', function (): void {
     $this->actingAs($this->owner, 'web')->withSession(['tenant_context_id' => $this->tenant->id])
         ->post($this->base.'/staff', [
-            'name' => 'Synthetic technician', 'username' => '  Tech.One  ', 'role' => 'technician', 'password' => 'synthetic-password-123',
+            'name' => 'Synthetic technician', 'username' => '  Tech.One  ', 'role' => 'technician', 'password' => 'synthetic-password-123', 'password_confirmation' => 'synthetic-password-123',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
     initializeTestTenant($this->tenant);
@@ -58,7 +58,7 @@ test('owner cannot sign in by username and normalized duplicate staff usernames 
     $this->post($this->base.'/login', ['email' => 'shop.owner', 'password' => $this->ownerPassword])->assertSessionHasErrors('email');
     $this->assertGuest('web');
     $this->actingAs($this->owner, 'web')->withSession(['tenant_context_id' => $this->tenant->id])
-        ->post($this->base.'/staff', ['name' => 'Duplicate staff', 'username' => '  CASHIER.ONE  ', 'role' => 'cashier', 'password' => 'synthetic-password-123'])
+        ->post($this->base.'/staff', ['name' => 'Duplicate staff', 'username' => '  CASHIER.ONE  ', 'role' => 'cashier', 'password' => 'synthetic-password-123', 'password_confirmation' => 'synthetic-password-123'])
         ->assertSessionHasErrors('username');
 });
 

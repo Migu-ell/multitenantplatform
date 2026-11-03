@@ -124,15 +124,31 @@ done
 ./vendor/bin/sail npm ci --no-audit --no-fund
 ./vendor/bin/sail npm run build
 ./vendor/bin/sail node --test tests/Browser/support/verify-workspace-ux.mjs
+./vendor/bin/sail node --test tests/Browser/support/verify-offline-sales-export.mjs
 ./vendor/bin/sail node --test tests/Browser/support/verify-tenant-logout.mjs
+./vendor/bin/sail node tests/Browser/support/verify-authenticated-page.mjs
 ./vendor/bin/sail node tests/Browser/support/verify-summary-poller.mjs
 
 for test_file in \
     tests/Feature/Auth/AuthenticationTest.php \
+    tests/Feature/Auth/AuthenticatedPageTest.php \
+    tests/Feature/Auth/AuthFormFeedbackTest.php \
+    tests/Feature/Auth/PasswordResetTest.php \
+    tests/Feature/Auth/PasswordUpdateTest.php \
+    tests/Feature/Tenancy/PasswordCodeWorkflowTest.php \
+    tests/Feature/Tenancy/PasswordCodeCommitFailureTest.php \
+    tests/Feature/Tenancy/PasswordCodeDeliveryFailureTest.php \
+    tests/Feature/Tenancy/PasswordCodeTransportTest.php \
     tests/Feature/Tenancy/TenantPageSummaryTest.php \
     tests/Feature/Tenancy/OfflineSaleTimestampTest.php \
     tests/Feature/Tenancy/OfflineSaleSyncTest.php \
     tests/Feature/Tenancy/PilotRoleWorkflowTest.php \
+    tests/Feature/Tenancy/ProductFormTest.php \
+    tests/Feature/LegalPagesTest.php \
+    tests/Feature/TermsAcceptanceTest.php \
+    tests/Feature/Tenancy/LegalNavigationTest.php \
+    tests/Feature/Tenancy/ReorderPointAlertsTest.php \
+    tests/Feature/Tenancy/RepairCustomerContactEditTest.php \
     tests/Feature/HciPresentationTest.php \
     tests/Feature/MobileTextCleanupTest.php \
     tests/Feature/SalesReceiptPresentationTest.php \
@@ -144,6 +160,7 @@ for test_file in \
     tests/Feature/ProfileTest.php \
     tests/Feature/Tenancy/StaffProfilePermissionsTest.php \
     tests/Feature/Tenancy/StaffPasswordPolicyTest.php \
+    tests/Feature/Tenancy/AccountNavigationFeedbackTest.php \
     tests/Feature/Tenancy/StaffIdentityRepairIntakeTest.php \
     tests/Feature/SuperAdmin/TenantLifecycleTest.php \
     tests/Feature/SuperAdmin/TenantAccessPresentationTest.php \
@@ -157,6 +174,7 @@ for test_file in \
     tests/Feature/Tenancy/SaleReceiptTest.php \
     tests/Feature/Tenancy/SaleReceiptPdfTest.php \
     tests/Feature/Tenancy/QuotationPdfTest.php \
+    tests/Feature/Tenancy/QuotationWorkflowTest.php \
     tests/Feature/Tenancy/ForecastWorkflowTest.php \
     tests/Feature/Tenancy/ForecastAvailabilityTest.php \
     tests/Feature/JobBatchRetirementTest.php \

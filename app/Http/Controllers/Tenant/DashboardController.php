@@ -10,7 +10,6 @@ use App\Models\Product;
 use App\Models\RepairJob;
 use App\Models\Sale;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
 
 class DashboardController extends Controller
 {
@@ -155,9 +154,9 @@ class DashboardController extends Controller
                 ->count();
 
             $statusLabels = [
-                'pending' => 'Received',
-                'in_progress' => 'Under Repair',
-                'released' => 'Released',
+                'pending' => 'Pending',
+                'in_progress' => 'In progress',
+                'released' => 'For release',
                 'completed' => 'Completed',
             ];
 
@@ -170,7 +169,7 @@ class DashboardController extends Controller
                         'job_id' => $job->id,
                         'device' => $job->device,
                         'status_label' => $statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status)),
-                        'note' => Str::limit($job->technician_notes ?: 'Updated status to '.($statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status))), 100),
+                        'note' => 'Current status: '.($statusLabels[$job->status] ?? ucfirst(str_replace('_', ' ', $job->status))),
                         'updated_at' => $job->updated_at->format('M d, H:i'),
                     ];
                 });

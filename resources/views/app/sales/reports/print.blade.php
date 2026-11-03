@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sales report · {{ $period->label() }}</title>
-    @vite(['resources/css/app.css'])
+    <x-authenticated-page />
+    @vite(['resources/css/app.css', 'resources/js/authenticated-print.js'])
     <style>
         @page { size: A4; margin: 14mm; }
         .report-table { table-layout: fixed; }

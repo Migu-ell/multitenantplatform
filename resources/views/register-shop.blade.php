@@ -1,6 +1,9 @@
 @php
     $centralUrl = rtrim(config('app.url'), '/');
-    $loginUrl = $centralUrl . '/admin/login';
+    $centralAdmin = auth('central')->user();
+    $isActiveSuperAdmin = $centralAdmin && $centralAdmin->role === 'super_admin' && $centralAdmin->is_active;
+    $loginUrl = $isActiveSuperAdmin ? route('admin.dashboard') : $centralUrl . '/admin/login';
+    $loginLabel = $isActiveSuperAdmin ? 'Admin dashboard' : 'Admin login';
 @endphp
 
 <!DOCTYPE html>
@@ -9,7 +12,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Evaluation access | Multi Tenant Platform</title>
+    <title>Shop access | Multi Tenant Platform</title>
     <link rel="icon" href="{{ url('/icons/magjp.svg') }}" type="image/svg+xml">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -26,7 +29,7 @@
                 </a>
                 <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-teal-500/10">
                     <x-lucide name="log-in" class="h-4 w-4" />
-                    Admin login
+                    {{ $loginLabel }}
                 </a>
             </div>
         </header>
@@ -34,8 +37,8 @@
         <main class="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[0.85fr_1.15fr] lg:px-8 lg:py-14">
             <section class="rounded-xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-200 lg:p-8">
                 <p class="text-sm font-semibold uppercase text-teal-300">Shop access</p>
-                <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Get an evaluation account.</h1>
-                <p class="mt-4 text-sm leading-6 text-slate-300">The MTP team arranges evaluation access. A platform administrator sets up each shop and its administrator account.</p>
+                <h1 class="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Getting your shop ready.</h1>
+                <p class="mt-4 text-sm leading-6 text-slate-300">A platform administrator sets up each shop and its administrator account.</p>
 
                 <div class="mt-8 space-y-4">
                     @foreach ([
@@ -56,8 +59,8 @@
 
             <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
                 <div class="max-w-2xl">
-                    <h2 class="text-2xl font-semibold tracking-tight text-slate-950">Request access</h2>
-                    <p class="mt-2 text-sm leading-6 text-slate-600">Contact the MTP team at <a href="mailto:23-30094@g.batstate-u.edu.ph" class="break-all font-semibold text-teal-700 hover:text-teal-800">23-30094@g.batstate-u.edu.ph</a> for evaluation access.</p>
+                    <h2 class="text-2xl font-semibold tracking-tight text-slate-950">How shop access works</h2>
+                    <p class="mt-2 text-sm leading-6 text-slate-600">A platform administrator creates the shop and provides its administrator with a shop login link.</p>
                 </div>
 
                 @if (session('status'))
@@ -79,8 +82,9 @@
 
                 <div class="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
                     <p class="font-semibold">Shop accounts are created by a platform administrator.</p>
-                    <p class="mt-2 leading-6">You cannot register directly on this page. Once your account is ready, the team will provide your shop's login link.</p>
+                    <p class="mt-2 leading-6">Shop accounts cannot be registered directly on this page. Platform administrators can manage shops from the admin dashboard.</p>
                 </div>
+                <a href="{{ $loginUrl }}" class="mt-6 inline-flex min-h-11 items-center rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-teal-500/20">{{ $loginLabel }}</a>
                 <x-policy-links class="mt-6 text-sm text-slate-600" link-class="hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" />
             </section>
         </main>

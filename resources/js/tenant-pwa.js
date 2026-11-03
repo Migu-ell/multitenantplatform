@@ -9,6 +9,8 @@ import {
     summarizeOfflineSales,
 } from './offline-pos-db';
 
+import { announcePageLogout } from './authenticated-page';
+
 const CACHE_PREFIX = 'magjp-pos-';
 
 function tenantPwaEnabled() {
@@ -287,6 +289,7 @@ export function installOfflineLogoutGuard() {
             }
 
             serverLoggedOut = true;
+            announcePageLogout();
             noteOfflineOwnerSignedOut();
             forgetOfflineOwnerKey();
 
@@ -308,6 +311,7 @@ export function installOfflineLogoutGuard() {
             window.location.assign(redirectTo);
         } catch {
             if (serverLoggedOut) {
+                announcePageLogout();
                 noteOfflineOwnerSignedOut();
                 forgetOfflineOwnerKey();
                 try {

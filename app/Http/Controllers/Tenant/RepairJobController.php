@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Actions\Dashboard\BuildTenantPageSummary;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\StoreRepairJobRequest;
+use App\Http\Requests\Tenant\UpdateRepairJobRequest;
 use App\Models\Customer;
 use App\Models\RepairJob;
 use App\Models\User;
@@ -12,7 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class RepairJobController extends Controller
 {
@@ -86,10 +87,6 @@ class RepairJobController extends Controller
         $validated = $request->validated();
         $jobAttributes = collect($validated)->only(['customer_id', 'technician_id', 'device', 'issue_description', 'status', 'estimated_cost'])->all();
 
-        if (in_array($validated['status'], ['completed', 'released'], true)) {
-            $jobAttributes['completed_at'] = Carbon::now();
-        }
-
         DB::connection('tenant')->transaction(function () use ($validated, $jobAttributes): void {
             if (empty($validated['customer_id'])) {
                 $customer = Customer::create([
@@ -113,7 +110,10 @@ class RepairJobController extends Controller
      */
     public function show(string $id)
     {
-        abort(404);
+        $repairJob = RepairJob::with(['customer', 'technician'])->findOrFail($id);
+        Gate::authorize('view', $repairJob);
+
+        return view('app.repair-jobs.show', compact('repairJob'));
     }
 
     /**
@@ -150,50 +150,23 @@ class RepairJobController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id)
+    public function update(UpdateRepairJobRequest $request, string $id)
     {
-        $repairJob = RepairJob::findOrFail($id);
-        Gate::authorize('update', $repairJob);
+        DB::connection('tenant')->transaction(function () use ($request, $id): void {
+            $repairJob = RepairJob::query()->lockForUpdate()->findOrFail($id);
+            Gate::authorize('update', $repairJob);
+            $validated = $request->validated();
 
-        if (auth()->user()->role === 'technician') {
-            if ($repairJob->technician_id !== auth()->id()) {
-                abort(403, 'You can only update jobs assigned to you.');
+            if (! $repairJob->allowsStatus($validated['status'], $request->user())) {
+                throw ValidationException::withMessages(['status' => 'Follow the repair workflow in order. Only a shop administrator can confirm customer collection.']);
             }
 
-            $validated = $request->validate([
-                'status' => 'required|in:pending,in_progress,completed,released',
-                'technician_notes' => 'nullable|string',
-            ]);
-
-            if (in_array($validated['status'], ['completed', 'released'], true) && ! $repairJob->completed_at) {
+            if ($validated['status'] === 'completed') {
                 $validated['completed_at'] = Carbon::now();
             }
 
             $repairJob->update($validated);
-
-            return redirect()->route('app.repair-jobs.index')
-                ->with('success', 'Repair job updated successfully.');
-        }
-
-        $technicianRule = Rule::exists(User::class, 'id')
-            ->where('role', 'technician');
-
-        $customerRule = Rule::exists(Customer::class, 'id');
-
-        $validated = $request->validate([
-            'customer_id' => ['nullable', $customerRule],
-            'technician_id' => ['nullable', $technicianRule],
-            'device' => 'required|string|max:150',
-            'issue_description' => 'nullable|string',
-            'status' => 'required|in:pending,in_progress,completed,released',
-            'estimated_cost' => 'nullable|numeric|min:0',
-        ]);
-
-        if (in_array($validated['status'], ['completed', 'released'], true) && ! $repairJob->completed_at) {
-            $validated['completed_at'] = Carbon::now();
-        }
-
-        $repairJob->update($validated);
+        });
 
         return redirect()->route('app.repair-jobs.index')
             ->with('success', 'Repair job updated successfully.');
@@ -204,10 +177,11 @@ class RepairJobController extends Controller
      */
     public function destroy(string $id)
     {
-        $repairJob = RepairJob::findOrFail($id);
-        Gate::authorize('delete', $repairJob);
-
-        $repairJob->delete();
+        DB::connection('tenant')->transaction(function () use ($id): void {
+            $repairJob = RepairJob::query()->lockForUpdate()->findOrFail($id);
+            Gate::authorize('delete', $repairJob);
+            $repairJob->delete();
+        });
 
         return redirect()->route('app.repair-jobs.index')
             ->with('success', 'Repair job deleted successfully.');

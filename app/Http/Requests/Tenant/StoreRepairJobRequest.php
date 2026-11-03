@@ -27,7 +27,7 @@ class StoreRepairJobRequest extends FormRequest
             'technician_id' => ['nullable', Rule::exists(User::class, 'id')->where('role', 'technician')->where('is_active', true)],
             'device' => ['required', 'string', 'max:150'],
             'issue_description' => ['nullable', 'string'],
-            'status' => ['required', Rule::in(['pending', 'in_progress', 'completed', 'released'])],
+            'status' => ['required', Rule::in(['pending'])],
             'estimated_cost' => ['nullable', 'numeric', 'min:0'],
         ];
     }

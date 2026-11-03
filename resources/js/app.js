@@ -1,10 +1,12 @@
 import './bootstrap';
+import { installAuthenticatedPageGuard } from './authenticated-page';
 
 import focus from '@alpinejs/focus';
 import Alpine from 'alpinejs';
 import './analytics-forecast';
 import { installDecisionConfirmations } from './decision-confirmation';
 import { installFormRefinements } from './form-refinements';
+import { installPasswordRecovery } from './password-recovery';
 import { installWorkspaceUx } from './workspace-ux';
 import inventoryImportStatus from './inventory-import-status';
 import productInventorySearch from './product-inventory-search';
@@ -27,10 +29,12 @@ Alpine.data('shopDashboardPoller', shopDashboardPoller);
 Alpine.data('inventoryImportStatus', inventoryImportStatus);
 Alpine.data('productInventorySearch', productInventorySearch);
 
+installAuthenticatedPageGuard();
 installOfflineLogoutGuard();
 installDecisionConfirmations();
 installFormRefinements();
 installWorkspaceUx();
+installPasswordRecovery();
 registerTenantPwa();
 
 window.MAGJP = window.MAGJP || {};

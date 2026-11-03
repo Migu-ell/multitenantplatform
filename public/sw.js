@@ -32,7 +32,8 @@ function isGenericShellAsset(url) {
 }
 
 function isSensitiveRequest(url) {
-    return url.pathname.startsWith('/sales/offline-')
+    return url.pathname === '/auth/page-session'
+        || url.pathname.startsWith('/sales/offline-')
         || url.pathname === '/logout'
         || url.pathname === '/login'
         || url.pathname.startsWith('/forgot-password')

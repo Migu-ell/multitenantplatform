@@ -45,6 +45,9 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     protected $hidden = [
         'data',
+        'administrator_email_change',
+        'administrator_email_changes',
+        'administrator_email_confirmation',
         'tenancy_db_connection',
         'tenancy_db_name',
         'tenancy_db_host',

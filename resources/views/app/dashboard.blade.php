@@ -69,7 +69,7 @@
                         $statusTotal = array_sum($repairStatusCounts) ?: 1;
                     @endphp
                     <div class="mt-6 space-y-4">
-                        @foreach (['pending' => 'Received', 'in_progress' => 'Under Repair', 'released' => 'Ready for Pickup', 'completed' => 'Completed'] as $statusKey => $label)
+                        @foreach (['pending' => 'Pending', 'in_progress' => 'In Progress', 'released' => 'For release', 'completed' => 'Completed'] as $statusKey => $label)
                             @php
                                 $count = $repairStatusCounts[$statusKey] ?? 0;
                                 $percent = round(($count / $statusTotal) * 100);
@@ -88,8 +88,8 @@
                 </div>
             </section>
 
-            <section class="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
-                <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
+            <section class="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
+                <div class="min-w-0 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-200">
                         <div>
                             <h2 class="text-xl font-semibold text-slate-900">Assigned Repair Jobs</h2>
@@ -101,8 +101,8 @@
                         </a>
                     </div>
 
-                    <div class="mt-6 overflow-x-auto">
-                        <table class="min-w-full text-left text-sm text-slate-600">
+                    <div class="mt-6 overflow-x-auto" tabindex="0" role="region" aria-label="Assigned repair jobs table">
+                        <table class="w-full min-w-[44rem] text-left text-sm text-slate-600">
                             <thead class="bg-slate-50 text-slate-900">
                                 <tr>
                                     <th class="px-4 py-3 font-semibold">Job #</th>
@@ -123,12 +123,11 @@
                                         <td class="px-4 py-4 text-slate-600 text-xs">{{ Str::limit($job->issue_description ?? 'No issue details', 40) }}</td>
                                         <td class="px-4 py-4 text-slate-600">{{ $job->created_at->format('M d') }}</td>
                                         <td class="px-4 py-4">
-                                            <x-badge status="{{ $job->status }}">{{ ucfirst(str_replace('_', ' ', $job->status)) }}</x-badge>
+                                            <x-badge status="{{ $job->status }}">{{ $job->status === 'released' ? 'For release' : ucfirst(str_replace('_', ' ', $job->status)) }}</x-badge>
                                         </td>
                                         <td class="px-4 py-4">
                                             <div class="flex flex-wrap gap-2">
-                                                <a href="{{ route('app.repair-jobs.edit', $job->id) }}" class="rounded-xl border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200">View</a>
-                                                <a href="{{ route('app.repair-jobs.edit', $job->id) }}" class="rounded-xl bg-teal-500 px-3 py-1 text-xs font-semibold text-white hover:bg-cyan-400">Update</a>
+                                                <a href="{{ route($job->status === 'completed' ? 'app.repair-jobs.show' : 'app.repair-jobs.edit', $job->id) }}" class="inline-flex min-h-11 items-center rounded-xl bg-teal-700 px-3 py-1 text-xs font-semibold text-white hover:bg-teal-800">{{ $job->status === 'completed' ? 'View details' : 'Update' }}</a>
                                             </div>
                                         </td>
                                     </tr>
@@ -146,10 +145,10 @@
                     <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80">
                         <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-200">
                             <div>
-                                <h2 class="text-lg font-semibold text-slate-900">Recent Activity</h2>
-                                <p class="mt-1 text-sm text-slate-500">Latest job updates you made.</p>
+                                <h2 class="text-lg font-semibold text-slate-900">Recently updated jobs</h2>
+                                <p class="mt-1 text-sm text-slate-500">Latest saved status for each assigned job.</p>
                             </div>
-                            <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $activityLog->count() }} entries</span>
+                            <span class="rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-teal-100">{{ $activityLog->count() }} jobs</span>
                         </div>
                         <div class="mt-6 space-y-4">
                             @forelse ($activityLog as $entry)
@@ -164,47 +163,15 @@
                                     <p class="mt-3 text-sm text-slate-600">{{ $entry['note'] }}</p>
                                 </div>
                             @empty
-                                <div class="rounded-2xl bg-slate-50 p-5 text-sm text-slate-500">No recent activity yet. Updates will appear here once you change job statuses.</div>
+                                <div class="rounded-2xl bg-slate-50 p-5 text-sm text-slate-500">No assigned jobs yet.</div>
                             @endforelse
                         </div>
                     </div>
 
                     <div class="rounded-2xl bg-slate-950 p-6 text-slate-100 shadow-sm ring-1 ring-slate-800">
-                        <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-800">
-                            <div>
-                                <h2 class="text-lg font-semibold text-white">Notifications</h2>
-                                <p class="mt-1 text-sm text-slate-400">Repair updates and new assignments.</p>
-                            </div>
-                            <span class="rounded-xl bg-teal-500/15 px-3 py-1 text-xs font-semibold text-cyan-200">Live update</span>
-                        </div>
-
-                        <div class="mt-6 space-y-4 text-sm text-slate-200">
-                            <div class="rounded-2xl bg-slate-950/90 p-4">
-                                <div class="flex items-center justify-between gap-3">
-                                    <div>
-                                        <p class="font-semibold text-white">Auto-notify admin</p>
-                                        <p class="mt-1 text-slate-400">When you mark a job completed, the shop admin receives a notification.</p>
-                                    </div>
-                                    <span class="rounded-xl bg-teal-500/10 px-3 py-1 text-xs font-semibold text-cyan-200">Enabled</span>
-                                </div>
-                            </div>
-
-                            <div class="rounded-2xl bg-slate-950/90 p-4">
-                                <div class="flex items-center justify-between gap-3">
-                                    <div>
-                                        <p class="font-semibold text-white">New repair job assigned</p>
-                                        <p class="mt-1 text-slate-400">{{ $newAssignmentsCount ?? 0 }} jobs assigned in the last 24 hours.</p>
-                                    </div>
-                                    <i class="fas fa-bell text-cyan-300"></i>
-                                </div>
-                            </div>
-
-                            <div class="rounded-2xl bg-slate-950/90 p-4 text-slate-400">
-                                <p class="font-semibold text-white">Repair reminder</p>
-                                <p class="mt-1">Keep customer contact details handy and update status after each repair milestone.</p>
-                            </div>
-                        </div>
-                    </div>
+                    <h2 class="text-lg font-semibold text-white">Workshop reminder</h2>
+                    <p class="mt-2 text-sm text-slate-300">Update the job to For release when the device is ready for pickup. The shop admin completes the job after the customer collects it.</p>
+                </div>
                 </div>
             </section>
         @else

@@ -53,7 +53,9 @@ class ProductController extends Controller
     public function store(StoreProductRequest $request)
     {
         DB::connection('tenant')->transaction(function () use ($request): void {
-            $product = Product::create($request->validated());
+            $data = $this->withCategory($request->validated());
+            $data['cost'] = $data['cost'] ?? 0;
+            $product = Product::create($data);
 
             if ($product->stock > 0) {
                 StockLog::create([
@@ -91,7 +93,10 @@ class ProductController extends Controller
     {
         DB::connection('tenant')->transaction(function () use ($request, $product): void {
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
-            $data = $request->validated();
+            $data = $this->withCategory($request->validated());
+            if (($data['cost'] ?? null) === null) {
+                unset($data['cost']);
+            }
             if (array_key_exists('tracks_stock', $data) && (bool) $data['tracks_stock'] !== $locked->tracks_stock && (int) $locked->stock !== 0) {
                 throw ValidationException::withMessages(['tracks_stock' => 'Record a stock correction to zero with a reason before changing stock tracking.']);
             }
@@ -107,6 +112,20 @@ class ProductController extends Controller
         $action->execute($product, $request->validated(), $request->user());
 
         return redirect()->route('app.products.edit', $product)->with('success', 'Stock movement recorded.');
+    }
+
+    private function withCategory(array $data): array
+    {
+        if (array_key_exists('category_name', $data)) {
+            $name = $data['category_name'];
+            $category = $name === null || $name === '' ? null : Category::query()
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->first();
+            $data['category_id'] = $name === null || $name === '' ? null : ($category ?? Category::firstOrCreate(['name' => $name]))->id;
+            unset($data['category_name']);
+        }
+
+        return $data;
     }
 
     public function destroy(Product $product)

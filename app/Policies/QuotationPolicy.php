@@ -14,7 +14,7 @@ class QuotationPolicy
 
     public function create(User $user): bool
     {
-        return $user->role === 'shop_admin';
+        return $this->viewAny($user);
     }
 
     public function view(User $user, Quotation $quotation): bool

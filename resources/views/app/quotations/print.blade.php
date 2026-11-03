@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Quotation {{ $quotation->quote_no }}</title>
-    @vite(['resources/css/app.css'])
+    <x-authenticated-page />
+    @vite(['resources/css/app.css', 'resources/js/authenticated-print.js'])
     <style>
         @page { margin: 14mm; }
         @media print {

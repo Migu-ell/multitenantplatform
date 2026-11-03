@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Auth;
 
+use App\Actions\Tenancy\UpdateAdministratorEmail;
 use App\Models\User;
 use App\Notifications\TenantPasswordCodeNotification;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -81,7 +82,7 @@ final class TenantPasswordChallenge
                     try {
                         if (! $cache->put($challengeKey, $payload, $ttl)
                             || ! $cache->put($accountKey, $challengeId, $ttl)
-                            || ! $cache->put($resendKey, true, $this->setting('resend_seconds'))
+                            || ! $cache->put($resendKey, now()->timestamp + $this->resendSeconds($purpose), $this->resendSeconds($purpose))
                             || ! $cache->put($hourKey, [...$sentAt, now()->timestamp], 3600)) {
                             throw new LogicException('The security code could not be stored.');
                         }
@@ -108,6 +109,65 @@ final class TenantPasswordChallenge
                     return $challengeId;
                 });
         });
+    }
+
+    /** Expose only a stable opaque alias, regardless of whether an account exists. */
+    public function forgotPublicState(string $email): array
+    {
+        $tenantId = $this->tenantId();
+        $key = $this->forgotPublicKey($tenantId, $email);
+        $cache = $this->cache();
+        $state = [
+            'id' => (string) Str::uuid(),
+            'challenge_id' => null,
+            'resend_available_at' => now()->timestamp + $this->resendSeconds('forgot'),
+        ];
+        $cache->add($key, $state, $this->resendSeconds('forgot'));
+
+        return $cache->get($key, $state);
+    }
+
+    public function attachForgotPublicChallenge(string $email, string $publicId, string $challengeId): void
+    {
+        $tenantId = $this->tenantId();
+        $key = $this->forgotPublicKey($tenantId, $email);
+        $cache = $this->cache();
+        $cache->lock($key.':lock', $this->setting('lock_seconds'))
+            ->block($this->setting('lock_wait_seconds'), function () use ($cache, $key, $publicId, $challengeId): void {
+                $state = $cache->get($key);
+                if (! is_array($state) || $state['id'] !== $publicId) {
+                    throw new LogicException('The public security code challenge expired.');
+                }
+                $state['challenge_id'] = $challengeId;
+                if (! $cache->put($key, $state, max(1, $state['resend_available_at'] - now()->timestamp))) {
+                    throw new LogicException('The public security code challenge could not be stored.');
+                }
+            });
+    }
+
+    public function attachExistingForgotChallenge(string $email, string $publicId, User $target): void
+    {
+        $tenantId = $this->tenantId();
+        $this->assertOrigin($target, null);
+        $this->assertAllowed($target, 'forgot', null);
+        $cache = $this->cache();
+        $accountKey = $this->accountKey($tenantId, $target, 'forgot', null);
+        $challengeId = $cache->get($accountKey);
+        $payload = is_string($challengeId) ? $cache->get($this->key('challenge', $tenantId, $challengeId)) : null;
+        if (is_array($payload) && ($payload['expires_at'] ?? 0) > now()->timestamp
+            && ($payload['target'] ?? null) === (string) $target->getKey()
+            && ($payload['purpose'] ?? null) === 'forgot') {
+            $this->attachForgotPublicChallenge($email, $publicId, $challengeId);
+        }
+    }
+
+    public function resolveForgotPublicChallenge(string $email, string $publicId): ?string
+    {
+        $state = $this->cache()->get($this->forgotPublicKey($this->tenantId(), $email));
+
+        return is_array($state) && hash_equals($state['id'], $publicId)
+            && $state['resend_available_at'] > now()->timestamp
+            && is_string($state['challenge_id']) ? $state['challenge_id'] : null;
     }
 
     /**
@@ -187,6 +247,8 @@ final class TenantPasswordChallenge
                         $cache->forget($accountKey);
                         throw $this->invalidCode();
                     }
+
+                    UpdateAdministratorEmail::assertNoPendingChange((string) tenant('id'), $freshTarget->getKey());
 
                     $result = $mutation($freshTarget, $freshActor);
                     if (! $cache->forget($challengeKey) || ! $cache->forget($accountKey)) {
@@ -336,6 +398,11 @@ final class TenantPasswordChallenge
         return $this->key('active', $tenantId, $purpose, (string) $target->getKey(), (string) ($actor?->getKey() ?? 'guest'));
     }
 
+    private function forgotPublicKey(string $tenantId, string $email): string
+    {
+        return $this->key('forgot-public', $tenantId, hash_hmac('sha256', Str::lower(trim($email)), $this->secret()));
+    }
+
     private function key(string ...$parts): string
     {
         return 'tenant-password-code:'.implode(':', $parts);
@@ -349,6 +416,11 @@ final class TenantPasswordChallenge
         }
 
         return $value;
+    }
+
+    private function resendSeconds(string $purpose): int
+    {
+        return $this->setting($purpose === 'forgot' ? 'forgot_resend_seconds' : 'resend_seconds');
     }
 
     private function invalidCode(): ValidationException

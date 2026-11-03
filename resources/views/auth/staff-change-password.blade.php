@@ -1,4 +1,4 @@
-<x-guest-layout :offline-owner-key="$offlineOwnerKey">
+<x-guest-layout :offline-owner-key="$offlineOwnerKey" :show-error-summary="false">
     <h1 class="text-2xl font-semibold text-slate-950">{{ auth()->user()->password_change_required ? 'Choose your personal password' : 'Change password' }}</h1>
     <p class="mt-2 text-sm leading-6 text-slate-600">
         @if (auth()->user()->password_change_required)

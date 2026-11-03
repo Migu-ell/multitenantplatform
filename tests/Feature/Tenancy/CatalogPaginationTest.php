@@ -126,7 +126,7 @@ test('shop admin inventory and sales lists paginate within their tenant', functi
         ->assertViewHas('sales', fn ($page) => $page->perPage() === 10 && $page->total() === 0)
         ->assertViewHas('salesTotalAmount', fn ($total) => (float) $total === 0.0)
         ->assertSee('Cashier Sales')
-        ->assertSee('Search products, sales, repairs');
+        ->assertDontSee('Search products, sales, repairs');
 
     initializeTestTenant($tenant);
     DB::connection('tenant')->table('sales')->insert([

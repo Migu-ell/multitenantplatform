@@ -17,8 +17,10 @@ test('staff with no email can view their profile but cannot submit identity chan
     tenancy()->end();
 
     $base = 'http://profile-staff-'.$role.'.test/profile';
+    $settings = 'http://profile-staff-'.$role.'.test/settings';
     $this->actingAs($staff, 'web')->withSession(['tenant_context_id' => $tenant->getTenantKey()]);
-    $this->get($base)->assertOk()
+    $this->get($base)->assertRedirect($settings);
+    $this->get($settings)->assertOk()
         ->assertSee($staff->username)
         ->assertDontSee('name="email"', false)
         ->assertSee('name="current_password"', false)
@@ -27,11 +29,11 @@ test('staff with no email can view their profile but cannot submit identity chan
         ->assertDontSee('Your shop administrator manages these details.');
 
     $passwordHash = $staff->password;
-    $this->from($base)->put('http://profile-staff-'.$role.'.test/staff-password', [
+    $this->from($settings)->put('http://profile-staff-'.$role.'.test/staff-password', [
         'current_password' => 'incorrect-current-password',
         'password' => 'New synthetic password 123!',
         'password_confirmation' => 'New synthetic password 123!',
-    ])->assertRedirect($base)->assertSessionHasErrors('current_password');
+    ])->assertRedirect($settings)->assertSessionHasErrors('current_password');
 
     $this->patch($base, [
         'name' => 'Forged staff name',

@@ -175,12 +175,114 @@ test('quotation snapshots reject edits and render original product after catalog
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])->get('http://'.$tenant->domains->first()->domain.'/quotations/'.$quote->id.'/print')->assertOk()->assertSee('Paper print')->assertSee($tenant->shop_name)->assertDontSee('New catalog name');
 });
 
-test('cashiers can view and convert but cannot create quotations and technicians cannot view', function (): void {
+test('cashiers can create view and convert quotations while technicians cannot', function (): void {
     [$tenant,$admin,$product] = quotationFixture();
     $quote = saveTestQuote($admin, $product);
     $cashier = User::query()->create(['name' => 'Cashier', 'email' => 'cashier@quote.test', 'password' => 'password', 'role' => 'cashier', 'is_active' => true]);
     $tech = User::query()->create(['name' => 'Technician', 'email' => 'tech@quote.test', 'password' => 'password', 'role' => 'technician', 'is_active' => true]);
-    expect($cashier->can('view', $quote))->toBeTrue()->and($cashier->can('convert', $quote))->toBeTrue()->and($cashier->can('create', Quotation::class))->toBeFalse()->and($tech->can('view', $quote))->toBeFalse();
+    expect($cashier->can('view', $quote))->toBeTrue()->and($cashier->can('convert', $quote))->toBeTrue()->and($cashier->can('create', Quotation::class))->toBeTrue()
+        ->and($tech->can('view', $quote))->toBeFalse()->and($tech->can('create', Quotation::class))->toBeFalse();
+});
+
+test('cashier creates a draft quotation through the UI without charging or reducing stock', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $cashier = User::query()->create(['name' => 'Cashier', 'email' => 'cashier@quote.test', 'password' => 'password', 'role' => 'cashier', 'is_active' => true]);
+    $customer = Customer::query()->create(['name' => 'Saved Buyer']);
+    $base = 'http://'.$tenant->domains->first()->domain.'/quotations';
+    tenancy()->end();
+
+    $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+    $this->get($base)->assertOk()->assertSee('New quotation');
+    $this->get($base.'/create')->assertOk()->assertSee('Saved Buyer');
+    $shopOrigin = 'http://'.$tenant->domains->first()->domain;
+    $this->get($shopOrigin.'/products/create')->assertForbidden();
+    $this->get($shopOrigin.'/customers')->assertForbidden();
+    $this->get($shopOrigin.'/staff')->assertForbidden();
+    $this->post($base, [
+        'customer_id' => $customer->id,
+        'customer_name' => '',
+        'cart_items' => [['id' => $product->id, 'quantity' => 2]],
+        'discount' => '1.00',
+        'labor' => '5.25',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    initializeTestTenant($tenant);
+    $quote = Quotation::query()->with('items')->sole();
+    expect($quote->created_by)->toBe($cashier->id)
+        ->and($quote->status)->toBe('draft')
+        ->and($quote->customer_id)->toBe($customer->id)
+        ->and($quote->customer_name)->toBe('Saved Buyer')
+        ->and($quote->subtotal)->toBe('20.50')
+        ->and($quote->discount_amount)->toBe('1.00')
+        ->and($quote->labor_amount)->toBe('5.25')
+        ->and($quote->total_amount)->toBe('24.75')
+        ->and($quote->items->sole()->unit_price)->toBe('10.25')
+        ->and($product->fresh()->stock)->toBe(10)
+        ->and(Sale::query()->count())->toBe(0)
+        ->and(StockLog::query()->count())->toBe(0);
+
+    $sale = app(ConvertQuotationAction::class)->execute($quote, ['amount_paid' => '30.00'], $cashier);
+    $repeat = app(ConvertQuotationAction::class)->execute($quote, ['amount_paid' => '0.00'], $cashier);
+    expect($repeat->id)->toBe($sale->id)
+        ->and($sale->cashier_id)->toBe($cashier->id)
+        ->and($sale->quotation_id)->toBe($quote->id)
+        ->and($product->fresh()->stock)->toBe(8)
+        ->and(Sale::query()->count())->toBe(1)
+        ->and(StockLog::query()->count())->toBe(1);
+});
+
+test('cashier quotation POST rejects client prices and foreign tenant product IDs', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $cashier = User::query()->create(['name' => 'Cashier', 'email' => 'cashier@quote.test', 'password' => 'password', 'role' => 'cashier', 'is_active' => true]);
+    $url = 'http://'.$tenant->domains->first()->domain.'/quotations';
+    tenancy()->end();
+
+    $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+    $this->post($url, [
+        'customer_name' => 'Buyer',
+        'cart_items' => [['id' => $product->id, 'quantity' => 1, 'unit_price' => '0.01']],
+    ])->assertSessionHasErrors('cart_items.0');
+
+    $id = 'quote_b_'.Str::lower(Str::random(8));
+    [$other] = provisionTestTenant($id, str_replace('_', '-', $id).'.test');
+    initializeTestTenant($other);
+    $otherCustomer = Customer::query()->create(['name' => 'Other shop customer']);
+    Product::query()->create(['sku' => 'foreign-quote-first', 'name' => 'Other first item', 'uom' => 'pc', 'price' => '99.00', 'stock' => 3, 'is_active' => true, 'tracks_stock' => true]);
+    $otherProduct = Product::query()->create(['sku' => 'foreign-quote-item', 'name' => 'Other shop item', 'uom' => 'pc', 'price' => '99.00', 'stock' => 3, 'is_active' => true, 'tracks_stock' => true]);
+    tenancy()->end();
+
+    $this->post($url, [
+        'customer_name' => 'Buyer',
+        'cart_items' => [['id' => $otherProduct->id, 'quantity' => 1]],
+    ])->assertSessionHasErrors('cart_items.0.id');
+    $this->post($url, [
+        'customer_id' => $otherCustomer->id,
+        'customer_name' => '',
+        'cart_items' => [['id' => $product->id, 'quantity' => 1]],
+    ])->assertSessionHasErrors('customer_id');
+
+    initializeTestTenant($tenant);
+    expect(Quotation::query()->count())->toBe(0)
+        ->and(Sale::query()->count())->toBe(0)
+        ->and(StockLog::query()->count())->toBe(0)
+        ->and($product->fresh()->stock)->toBe(10);
+});
+
+test('technician cannot open or submit a quotation', function (): void {
+    [$tenant, $admin, $product] = quotationFixture();
+    $technician = User::query()->create(['name' => 'Technician', 'email' => 'tech@quote.test', 'password' => 'password', 'role' => 'technician', 'is_active' => true]);
+    $base = 'http://'.$tenant->domains->first()->domain.'/quotations';
+    tenancy()->end();
+
+    $this->actingAs($technician, 'web')->withSession(['tenant_context_id' => $tenant->id]);
+    $this->get($base.'/create')->assertForbidden();
+    $this->post($base, [
+        'customer_name' => 'Buyer',
+        'cart_items' => [['id' => $product->id, 'quantity' => 1]],
+    ])->assertForbidden();
+
+    initializeTestTenant($tenant);
+    expect(Quotation::query()->count())->toBe(0)->and($product->fresh()->stock)->toBe(10);
 });
 
 test('other tenant cannot view a quotation model', function (): void {

@@ -21,17 +21,18 @@ class PasswordResetLinkController extends Controller
     public function store(RequestPasswordCodeRequest $request, TenantPasswordChallenge $codes): RedirectResponse
     {
         $email = Str::lower(trim($request->validated('email')));
+        $publicState = $codes->forgotPublicState($email);
         $user = User::where('email', $email)->where('role', 'shop_admin')->where('is_active', true)->first();
-        $challenge = (string) Str::uuid();
         if ($user !== null) {
             try {
-                $challenge = $codes->issue($user, 'forgot');
+                $codes->attachForgotPublicChallenge($email, $publicState['id'], $codes->issue($user, 'forgot'));
             } catch (ValidationException) {
-                // A rate-limited address receives the same public response.
+                $codes->attachExistingForgotChallenge($email, $publicState['id'], $user);
             }
         }
         $request->session()->put('password_recovery_email', $email);
-        $request->session()->put('password_recovery_challenge', $challenge);
+        $request->session()->put('password_recovery_challenge', $publicState['id']);
+        $request->session()->put('password_recovery_resend_available_at', $publicState['resend_available_at']);
 
         return redirect()->route('password.reset')->with('status', 'If this is an active shop admin account, a six-digit code has been sent to its registered email.');
     }

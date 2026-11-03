@@ -52,7 +52,9 @@
                 </div>
 
                 <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-                    <x-form-errors />
+                    @if ($showErrorSummary)
+                        <x-form-errors />
+                    @endif
                     {{ $slot }}
                 </div>
                 <x-policy-links class="mt-6 justify-center text-sm text-slate-600" link-class="hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" />

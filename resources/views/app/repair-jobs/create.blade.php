@@ -13,9 +13,7 @@
             <x-form-errors />
 
             <form action="{{ route('app.repair-jobs.store') }}" method="POST" class="space-y-6"
-                  x-data="{ customerMode: '{{ old('customer_id') ? 'existing' : 'new' }}', status: {{ Illuminate\Support\Js::from(old('status', 'pending')) }} }"
-                  x-bind:data-confirm-title="status === 'released' ? 'Record released repair?' : (status === 'completed' ? 'Record completed repair?' : null)"
-                  data-confirm-message="Check the customer, device and repair status before finalizing.">
+                  x-data="{ customerMode: '{{ old('customer_id') ? 'existing' : 'new' }}' }">
                 @csrf
 
                 <fieldset class="rounded-xl border border-slate-200 p-5">
@@ -67,14 +65,11 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <x-select
-                        label="Status"
-                        name="status"
-                        x-model="status"
-                        :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
-                        value="pending"
-                        required
-                    />
+                    <div>
+                        <span class="block text-sm font-medium text-gray-700">Status</span>
+                        <p class="mt-2 text-sm text-gray-900">Pending</p>
+                        <input type="hidden" name="status" value="pending">
+                    </div>
 
                     <x-input
                         label="Estimated Cost (₱)"

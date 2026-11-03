@@ -12,7 +12,8 @@
             <x-input-error :messages="$errors->get('code')" class="mt-2" />
 
             @if ($challengeId)
-                <form method="POST" action="{{ route('password.update') }}" class="mt-6 space-y-5">
+                <div data-password-recovery>
+                <form method="POST" action="{{ route('password.update') }}" class="mt-6 space-y-5" data-password-recovery-reset>
                     @csrf
                     @method('PUT')
                     <input type="hidden" name="challenge_id" value="{{ $challengeId }}">
@@ -26,18 +27,26 @@
 
                     <div>
                         <x-input-label for="password" value="New password" />
-                        <x-text-input id="password" class="mt-2 block w-full" type="password" name="password" minlength="12" required autocomplete="new-password" />
+                        <x-text-input id="password" class="mt-2 block w-full" type="password" name="password" minlength="12" maxlength="72" required autocomplete="new-password" aria-describedby="change-password-help" />
+                        <p id="change-password-help" data-password-length-status data-met="false" class="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
+                            <x-lucide name="x" class="h-4 w-4 shrink-0" data-password-length-cross />
+                            <x-lucide name="check" class="h-4 w-4 shrink-0" data-password-length-check hidden />
+                            <span>At least 12 characters</span>
+                            <span class="sr-only" data-password-length-feedback aria-live="polite">Minimum length not met.</span>
+                        </p>
                         <x-input-error :messages="$errors->get('password')" class="mt-2" />
                     </div>
 
                     <div>
                         <x-input-label for="password_confirmation" value="Confirm new password" />
-                        <x-text-input id="password_confirmation" class="mt-2 block w-full" type="password" name="password_confirmation" minlength="12" required autocomplete="new-password" />
-                        <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+                        <x-text-input id="password_confirmation" class="mt-2 block w-full" type="password" name="password_confirmation" minlength="12" maxlength="72" required autocomplete="new-password" aria-describedby="change-password-confirmation-feedback" />
+                        <p id="change-password-confirmation-feedback" data-password-confirmation-error hidden aria-live="polite" class="mt-2 text-sm text-red-700"></p>
+                        <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" data-password-confirmation-server-error />
                     </div>
 
                     <x-primary-button>Save new password</x-primary-button>
                 </form>
+                </div>
 
                 <form method="POST" action="{{ route('password.code') }}" class="mt-6 border-t border-slate-200 pt-5">
                     @csrf

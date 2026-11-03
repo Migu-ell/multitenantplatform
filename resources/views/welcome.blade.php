@@ -1,6 +1,9 @@
 @php
     $centralUrl = rtrim(config('app.url'), '/');
-    $loginUrl = $centralUrl . '/admin/login';
+    $centralAdmin = auth('central')->user();
+    $isActiveSuperAdmin = $centralAdmin && $centralAdmin->role === 'super_admin' && $centralAdmin->is_active;
+    $loginUrl = $isActiveSuperAdmin ? route('admin.dashboard') : $centralUrl . '/admin/login';
+    $loginLabel = $isActiveSuperAdmin ? 'Admin dashboard' : 'Admin login';
     $registerUrl = $centralUrl . '/register';
 
     $features = [
@@ -44,7 +47,7 @@
     ];
 
     $steps = [
-        ['Get shop access', 'The project team arranges evaluation accounts. A platform administrator creates each shop account.'],
+        ['Get shop access', 'A platform administrator creates each shop account.'],
         ['Add your products', 'Enter products, opening stock, and reorder points.'],
         ['Set up staff accounts', 'Assign shop admin, cashier, or technician roles.'],
         ['Record daily work', 'Record sales, update repairs, and review stock and reports.'],
@@ -86,11 +89,10 @@
                 <nav class="hidden items-center gap-8 text-sm font-medium text-slate-200 lg:flex" aria-label="Primary navigation">
                     <a href="#features" class="transition hover:text-white">Features</a>
                     <a href="#benefits" class="transition hover:text-white">Benefits</a>
-                    <a href="#pricing" class="transition hover:text-white">Evaluation access</a>
                 </nav>
 
                 <div class="hidden items-center gap-3 lg:flex">
-                    <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Admin login</a>
+                    <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 px-4 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">{{ $loginLabel }}</a>
                     <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
                         Access information
                         <x-lucide name="arrow-right" class="h-4 w-4" />
@@ -107,9 +109,8 @@
                 <div class="grid gap-1 text-sm font-semibold text-slate-200">
                     <a href="#features" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Features</a>
                     <a href="#benefits" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Benefits</a>
-                    <a href="#pricing" @click="open = false" class="rounded-lg px-3 py-2 hover:bg-white/10">Evaluation access</a>
                     <div class="mt-2 grid grid-cols-2 gap-2">
-                        <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">Admin login</a>
+                        <a href="{{ $loginUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/15 text-white">{{ $loginLabel }}</a>
                         <a href="{{ $registerUrl }}" class="inline-flex h-10 items-center justify-center rounded-xl bg-teal-300 font-semibold text-slate-950">Access information</a>
                     </div>
                 </div>
@@ -130,7 +131,7 @@
                         </a>
                         <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-5 text-sm font-semibold text-white transition hover:bg-white/15 focus:outline-none focus:ring-4 focus:ring-teal-300/20">
                             <x-lucide name="log-in" class="h-4 w-4" />
-                            Admin login
+                            {{ $loginLabel }}
                         </a>
                     </div>
                     <dl class="mt-10 grid max-w-2xl grid-cols-3 gap-4 border-t border-white/10 pt-6 text-sm">
@@ -152,12 +153,11 @@
                 <aside class="self-end rounded-xl border border-white/10 bg-slate-950/70 p-5 shadow-2xl shadow-slate-950/40 backdrop-blur-md">
                     <div class="flex items-center justify-between gap-4">
                         <div>
-                            <p class="text-xs font-semibold uppercase text-teal-200">Evaluation setup</p>
-                            <p class="mt-1 text-lg font-semibold text-white">Two shops with sample data</p>
+                            <p class="text-xs font-semibold uppercase text-teal-200">Shop operations</p>
+                            <p class="mt-1 text-lg font-semibold text-white">Tools for daily work</p>
                         </div>
-                        <span class="rounded-full bg-teal-300/15 px-3 py-1 text-xs font-semibold text-teal-100 ring-1 ring-teal-200/20">Sample data</span>
                     </div>
-                    <p class="mt-4 text-sm leading-6 text-slate-300">Evaluators use sample records to try stock management, checkout, repair jobs, and reports.</p>
+                    <p class="mt-4 text-sm leading-6 text-slate-300">Manage stock, checkout, repair jobs, and reports in one place.</p>
                     <div class="mt-5 grid grid-cols-2 gap-3 text-sm">
                         <div class="rounded-lg bg-white/10 p-3">
                             <p class="text-slate-400">Inventory</p>
@@ -169,17 +169,6 @@
                         </div>
                     </div>
                 </aside>
-            </div>
-        </section>
-
-        <section class="border-y border-slate-200 bg-white">
-            <div class="mx-auto grid max-w-7xl gap-4 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_auto] lg:items-center lg:px-8">
-                <p class="text-sm font-medium text-slate-600">This capstone evaluation uses <span class="font-semibold text-slate-950">sample shop records</span>. Please keep real customer information out of the evaluation accounts.</p>
-                <div class="flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
-                    <span class="rounded-full bg-slate-100 px-3 py-1.5">Sales and stock records</span>
-                    <span class="rounded-full bg-teal-50 px-3 py-1.5 text-teal-800">Staff permissions</span>
-                    <span class="rounded-full bg-amber-50 px-3 py-1.5 text-amber-800">Inventory controls</span>
-                </div>
             </div>
         </section>
 
@@ -243,24 +232,6 @@
                 </div>
             </section>
 
-            <section id="pricing" class="mx-auto max-w-7xl px-4 pb-20 sm:px-6 lg:px-8">
-                <div class="overflow-hidden rounded-xl bg-slate-950 shadow-xl shadow-slate-200">
-                    <div class="grid gap-8 p-6 text-white sm:p-8 lg:grid-cols-[1fr_auto] lg:items-center lg:p-10">
-                        <div>
-                            <p class="text-sm font-semibold uppercase text-teal-300">Capstone evaluation</p>
-                            <h2 class="mt-3 text-3xl font-semibold tracking-tight">Access the evaluation.</h2>
-                            <p class="mt-4 max-w-2xl text-sm leading-6 text-slate-300">The MTP team provides evaluation accounts and shop login links. Shop registration is currently handled by a platform administrator.</p>
-                        </div>
-                        <div class="flex flex-col gap-3 sm:flex-row lg:flex-col">
-                            <a href="{{ $registerUrl }}" class="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-teal-300 px-5 text-sm font-semibold text-slate-950 transition hover:bg-teal-200 focus:outline-none focus:ring-4 focus:ring-teal-300/30">
-                                Access information
-                                <x-lucide name="arrow-right" class="h-4 w-4" />
-                            </a>
-                            <a href="{{ $loginUrl }}" class="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus:outline-none focus:ring-4 focus:ring-teal-300/20">Platform admin login</a>
-                        </div>
-                    </div>
-                </div>
-            </section>
         </main>
 
         <footer class="border-t border-slate-200 bg-white">
@@ -281,13 +252,13 @@
                         <a href="#features" class="hover:text-slate-950">Features</a>
                         <a href="#benefits" class="hover:text-slate-950">Benefits</a>
                         <a href="{{ $registerUrl }}" class="hover:text-slate-950">Access information</a>
-                        <a href="{{ $loginUrl }}" class="hover:text-slate-950">Admin login</a>
+                        <a href="{{ $loginUrl }}" class="hover:text-slate-950">{{ $loginLabel }}</a>
                     </div>
                 </div>
                 <div>
                     <p class="text-sm font-semibold text-slate-950">Contact</p>
                     <div class="mt-4 grid gap-2 text-sm text-slate-600">
-                        <span>For evaluation access and support, contact the MTP team.</span>
+                        <span>For support, contact the MTP team.</span>
                         <a href="mailto:23-30094@g.batstate-u.edu.ph" class="break-all hover:text-slate-950">23-30094@g.batstate-u.edu.ph</a>
                     </div>
                     <x-policy-links class="mt-5 text-sm text-slate-600" link-class="hover:text-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" />

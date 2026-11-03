@@ -93,6 +93,12 @@
                         </div>
                     </div>
 
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                        <h3 class="text-sm font-semibold text-slate-950">Shop administrator email</h3>
+                        <p class="mt-1 text-sm text-slate-600">Manage the existing shop administrator's sign-in and recovery email on the tenant profile.</p>
+                        <a href="{{ route('admin.tenants.show', $tenant->id) }}#administrator-email" class="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-900">Change shop admin email</a>
+                    </div>
+
                     <div class="sticky bottom-0 -mx-5 flex flex-col gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur sm:flex-row sm:justify-end">
                         <x-button href="{{ route('admin.tenants.show', $tenant->id) }}" variant="secondary">Cancel</x-button>
                         <x-button type="submit" variant="primary"><i class="fas fa-save"></i> Save Changes</x-button>

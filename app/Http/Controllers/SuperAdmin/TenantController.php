@@ -5,11 +5,13 @@ namespace App\Http\Controllers\SuperAdmin;
 use App\Actions\Tenancy\AssessTenantRuntimeReadiness;
 use App\Actions\Tenancy\ReadTenantStaff;
 use App\Actions\Tenancy\StartTenantProvisioning;
+use App\Actions\Tenancy\UpdateAdministratorEmail;
 use App\Enums\ProvisioningAttemptState;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SuperAdmin\StoreTenantRequest;
 use App\Http\Requests\SuperAdmin\UpdateTenantRequest;
 use App\Models\Tenant;
+use App\Support\Auth\AdministratorEmailConfirmation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -98,9 +100,11 @@ class TenantController extends Controller
         $staff = collect();
         $tenantDatabaseAvailable = false;
 
-        if ($this->runtimeReadiness->assess($tenant)) {
+        if (in_array($tenant->status, ['active', 'inactive'], true) && $this->runtimeReadiness->canActivate($tenant)) {
             try {
-                $staff = $this->readTenantStaff->read($tenant);
+                $staff = $tenant->status === 'inactive'
+                    ? $this->readTenantStaff->readInactive($tenant)
+                    : $this->readTenantStaff->read($tenant);
                 $tenantDatabaseAvailable = true;
             } catch (Throwable $exception) {
                 try {
@@ -114,10 +118,15 @@ class TenantController extends Controller
             }
         }
 
+        $administratorEmailPending = UpdateAdministratorEmail::pendingContext($tenant);
+        $administratorEmailConfirmationPending = AdministratorEmailConfirmation::context($tenant);
+
         return view('super-admin.tenants.show', compact(
             'tenant',
             'staff',
             'tenantDatabaseAvailable',
+            'administratorEmailPending',
+            'administratorEmailConfirmationPending',
         ));
     }
 
@@ -136,15 +145,14 @@ class TenantController extends Controller
             ]);
         }
 
-        $tenant->fill([
-            'shop_name' => $validated['shop_name'],
-            'owner_name' => $validated['owner_name'],
-            'phone_number' => $validated['phone_number'] ?? null,
-            'business_address' => $validated['business_address'] ?? null,
-        ])->save();
-
         DB::connection('central')->transaction(function () use ($tenant, $validated): void {
             $lockedTenant = Tenant::query()->whereKey($tenant->getTenantKey())->lockForUpdate()->firstOrFail();
+            $lockedTenant->fill([
+                'shop_name' => $validated['shop_name'],
+                'owner_name' => $validated['owner_name'],
+                'phone_number' => $validated['phone_number'] ?? null,
+                'business_address' => $validated['business_address'] ?? null,
+            ]);
             $lockedTenant->forceFill(['requested_status' => $validated['status']]);
 
             $attempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();

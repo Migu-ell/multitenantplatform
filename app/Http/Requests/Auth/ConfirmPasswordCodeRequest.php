@@ -17,7 +17,8 @@ class ConfirmPasswordCodeRequest extends FormRequest
         $rules = [
             'challenge_id' => ['required', 'uuid'],
             'code' => ['required', 'string', 'regex:/\A[0-9]{6}\z/'],
-            'password' => ['required', 'confirmed', Password::min(12), 'max:72'],
+            'password' => ['required', Password::min(12), 'max:72'],
+            'password_confirmation' => ['required', 'same:password'],
         ];
         if ($this->routeIs('password.store')) {
             $rules['email'] = ['required', 'email', 'max:255'];

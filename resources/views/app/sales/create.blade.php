@@ -608,7 +608,7 @@
                                 </div>
 
                                 <p x-show="['review', 'blocked'].includes(operation.state)" class="mt-3 text-app-body-sm text-ink-muted">
-                                    Ask the manager to resolve the issue, then choose Check and retry. The original sale details and checkout time are kept. If it still cannot sync, use Export all saved sales for manual review. Later sales wait until this one is resolved.
+                                    Ask the manager to resolve the issue, then choose Check and retry. The original sale details and checkout time are kept. If it still cannot sync, export the CSV for manual review or keep a JSON backup for support. Later sales wait until this one is resolved.
                                 </p>
 
                                 <div class="mt-4 flex flex-wrap justify-end gap-2">
@@ -648,9 +648,19 @@
                             type="button"
                             class="btn-secondary"
                             :disabled="!storageReady || exporting"
+                            @click="exportQueuedSales('csv')"
+                            aria-describedby="offline-export-help"
+                            x-text="exporting ? 'Exporting…' : 'Export saved sales (CSV)'"
+                        ></button>
+                        <button
+                            x-show="queueCount > 0"
+                            x-cloak
+                            type="button"
+                            class="btn-secondary"
+                            :disabled="!storageReady || exporting"
                             @click="exportQueuedSales()"
                             aria-describedby="offline-export-help"
-                            x-text="exporting ? 'Exporting…' : 'Export all saved sales'"
+                            x-text="exporting ? 'Exporting…' : 'Backup saved data (JSON)'"
                         ></button>
                         <button
                             x-show="online && canSyncHead"
@@ -662,7 +672,7 @@
                             x-text="syncing ? 'Syncing…' : 'Sync pending sales'"
                         ></button>
                     </div>
-                    <p id="offline-export-help" class="basis-full text-app-body-sm text-ink-muted">Export is an optional JSON backup. Sales sync from this browser, not the downloaded file.</p>
+                    <p id="offline-export-help" class="basis-full text-app-body-sm text-ink-muted">CSV lists all sales still saved in this browser, with estimated amounts and sync status. JSON keeps full saved details for support. Exporting does not sync or remove sales.</p>
                 </footer>
             </section>
         </div>

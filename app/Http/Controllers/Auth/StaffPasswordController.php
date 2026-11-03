@@ -17,9 +17,13 @@ use Illuminate\View\View;
 
 class StaffPasswordController extends Controller
 {
-    public function edit(Request $request, BuildOfflineOwnerKeyAction $offlineOwner): View
+    public function edit(Request $request, BuildOfflineOwnerKeyAction $offlineOwner): View|RedirectResponse
     {
         abort_unless(in_array($request->user('web')?->role, ['cashier', 'technician'], true), 403);
+
+        if (! $request->user('web')->password_change_required) {
+            return redirect()->to(route('app.settings.index').'#account-password');
+        }
 
         return view('auth.staff-change-password', [
             'offlineOwnerKey' => $offlineOwner->execute(tenant(), $request->user('web')),

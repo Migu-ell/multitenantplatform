@@ -2,15 +2,21 @@
     <div class="max-w-4xl mx-auto">
         <!-- Page Header -->
         <div class="mb-8">
-            <a href="{{ route('app.repair-jobs.index') }}" class="text-green-600 hover:text-green-900 text-sm font-medium mb-4 inline-block">
+            <a href="{{ route('app.repair-jobs.index') }}" class="mb-4 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-teal-700 hover:text-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
                 <i class="fas fa-arrow-left"></i> Back to Repair Jobs
             </a>
-            <h1 class="text-3xl font-bold text-gray-900">Edit Repair Job: {{ $repairJob->customer?->name ?? 'N/A' }}</h1>
+            <h1 class="text-3xl font-bold text-gray-900">Update Repair Job: {{ $repairJob->customer?->name ?? 'N/A' }}</h1>
+            <p class="mt-2 text-sm text-slate-600">Pending → In progress → For release (ready for pickup) → Completed (customer collected).</p>
         </div>
 
         @if ($repairJob->customer)
             <div class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
-                <h2 class="text-base font-semibold text-slate-950">Customer contact</h2>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 class="text-base font-semibold text-slate-950">Customer contact</h2>
+                    @if (! ($isTechnician ?? false))
+                        <a href="{{ route('app.repair-jobs.customer-contact.edit', [$repairJob, $repairJob->customer]) }}" class="inline-flex min-h-11 items-center text-sm font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">Edit customer contact</a>
+                    @endif
+                </div>
                 <p class="mt-2 font-medium text-slate-900">{{ $repairJob->customer->name }}</p>
                 <div class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-700">
                     @if ($repairJob->customer->contact_number)<a class="text-emerald-700 underline" href="tel:{{ $repairJob->customer->contact_number }}">{{ $repairJob->customer->contact_number }}</a>@endif
@@ -25,12 +31,18 @@
             <x-form-errors />
             @php
                 $isTechnician = $isTechnician ?? false;
+                $statusLabels = ['pending' => 'Pending', 'in_progress' => 'In Progress', 'released' => 'For release', 'completed' => 'Completed'];
+                $nextStatus = ['pending' => 'in_progress', 'in_progress' => 'released', 'released' => 'completed'][$repairJob->status] ?? null;
+                $statusOptions = [$repairJob->status => $statusLabels[$repairJob->status]];
+                if ($nextStatus && ! ($isTechnician && $nextStatus === 'completed')) {
+                    $statusOptions[$nextStatus] = $statusLabels[$nextStatus];
+                }
             @endphp
 
             <form action="{{ route('app.repair-jobs.update', $repairJob->id) }}" method="POST" class="space-y-6"
                   x-data="{ status: {{ Illuminate\Support\Js::from(old('status', $repairJob->status)) }} }"
-                  x-bind:data-confirm-title="status === 'released' && status !== '{{ $repairJob->status }}' ? 'Release repair job?' : (status === 'completed' && status !== '{{ $repairJob->status }}' ? 'Complete repair job?' : null)"
-                  x-bind:data-confirm-message="status === 'released' && status !== '{{ $repairJob->status }}' ? 'Confirm the device has been returned to the customer.' : (status === 'completed' && status !== '{{ $repairJob->status }}' ? 'Confirm this repair is complete.' : null)">
+                  x-bind:data-confirm-title="status === 'completed' ? 'Complete repair job?' : null"
+                  x-bind:data-confirm-message="status === 'completed' ? 'Confirm customer collected device. This finalizes and locks repair.' : null">
                 @csrf
                 @method('PUT')
 
@@ -54,7 +66,7 @@
                     <x-select
                         label="Status"
                         name="status"
-                        :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
+                        :options="$statusOptions"
                         value="{{ $repairJob->status }}"
                         x-model="status"
                         required
@@ -62,12 +74,13 @@
 
                     <div>
                         <label for="technician_notes" class="block text-sm font-medium text-gray-700 mb-1">
-                            Technician notes
+                            Current technician notes
                         </label>
-                        <textarea id="technician_notes" name="technician_notes" rows="4" placeholder="Add notes or progress updates..."
+                        <textarea id="technician_notes" name="technician_notes" rows="4" aria-describedby="technician-notes-help" placeholder="Describe the current repair findings and work..."
                                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">{{ old('technician_notes', $repairJob->technician_notes) }}</textarea>
+                        <p id="technician-notes-help" class="mt-2 text-sm text-slate-600">These are the saved notes for this job, not a history of each status change. Changing status keeps this text unless you edit it.</p>
                         @if ($errors->has('technician_notes'))
-                            <p class="text-red-500 text-sm mt-1">{{ $errors->first('technician_notes') }}</p>
+                            <p class="text-red-700 text-sm mt-1">{{ $errors->first('technician_notes') }}</p>
                         @endif
                     </div>
                 @else
@@ -112,7 +125,7 @@
                         <x-select
                             label="Status"
                             name="status"
-                            :options="['pending' => 'Pending', 'in_progress' => 'In Progress', 'completed' => 'Completed', 'released' => 'Released']"
+                            :options="$statusOptions"
                             value="{{ $repairJob->status }}"
                             x-model="status"
                             required
@@ -126,6 +139,11 @@
                             value="{{ $repairJob->estimated_cost }}"
                             placeholder="0.00"
                         />
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-medium text-slate-700">Current technician notes</h2>
+                        <p class="mt-2 whitespace-pre-wrap text-sm text-slate-900">{{ $repairJob->technician_notes ?: 'No notes recorded.' }}</p>
+                        <p class="mt-2 text-sm text-slate-600">These saved notes stay the same when you change status. They are not a progress history.</p>
                     </div>
                 @endif
 
