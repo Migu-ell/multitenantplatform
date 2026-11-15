@@ -16,7 +16,9 @@ class MoveProductStockRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return $this->user()?->can('update', $this->route('product')) ?? false;
+        $ability = $this->input('movement_type') === 'restock' ? 'restock' : 'correctStock';
+
+        return $this->user()?->can($ability, $this->route('product')) ?? false;
     }
 
     public function rules(): array
@@ -26,6 +28,12 @@ class MoveProductStockRequest extends FormRequest
             'quantity' => ['required', 'integer', $this->input('movement_type') === 'restock' ? 'min:1' : 'min:0', 'max:2147483647'],
             'expected_stock' => ['required', 'integer', 'min:0', 'max:2147483647'],
             'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'received_on' => ['nullable', 'date_format:Y-m-d'],
+            'expires_on' => ['nullable', 'date_format:Y-m-d'],
+            'lot_code' => ['nullable', 'string', 'max:100'],
+            'delivery_allocations' => ['nullable', 'array'],
+            'delivery_allocations.*.delivery_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'delivery_allocations.*.quantity' => ['required', 'integer', 'min:1'],
         ];
     }
 }

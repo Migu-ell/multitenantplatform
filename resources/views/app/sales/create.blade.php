@@ -79,6 +79,8 @@
                         </div>
 
                         <div class="flex flex-wrap gap-2">
+                            <button x-show="!storageReady && storageIssue === 'foreign-drafts' && online" x-cloak type="button" class="btn-secondary px-3" :disabled="discardingPreviousCarts" @click="discardPreviousCarts()">Discard previous carts</button>
+                            <button x-show="!storageReady" x-cloak type="button" class="btn-secondary px-3" :disabled="discardingPreviousCarts" @click="window.location.reload()">Reload POS</button>
                             <button
                                 x-show="online && canSyncHead"
                                 x-cloak
@@ -93,6 +95,8 @@
 
                             <button
                                 x-ref="queueButton"
+                                x-show="storageReady"
+                                x-cloak
                                 type="button"
                                 class="btn-secondary px-3"
                                 @click="openQueue()"
@@ -322,6 +326,28 @@
                                     >
                                         <x-lucide name="trash-2" class="h-4 w-4" aria-hidden="true" />
                                     </button>
+                                </div>
+
+                                <div x-show="item.tracksStock" class="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                                    <p class="text-sm font-medium text-slate-900">Actual deliveries picked</p>
+                                    <p class="text-xs text-slate-600">Choose quantities from the goods on the shelf. A suggestion needs your confirmation.</p>
+                                    <p class="text-sm text-slate-800" x-text="(item.delivery_allocations || []).map(pick => `Delivery #${pick.delivery_id}: ${pick.quantity}`).join(' · ') || 'No deliveries selected'"></p>
+                                    <button type="button" class="btn-secondary min-h-11 px-3 text-sm" @click="suggestPicks(item)" x-text="item.tracksExpiry ? 'Suggest earliest expiry' : 'Suggest oldest received'"></button>
+                                    <template x-for="delivery in deliveryChoices(item)" :key="delivery.id">
+                                        <div class="space-y-2 text-sm text-slate-800">
+                                            <span class="block min-w-0"><span class="block" x-text="deliveryDescription(item, delivery)"></span><span class="block text-xs" x-text="delivery.blocked || `${delivery.available} available after saved sales`"></span></span>
+                                            <div class="inline-flex items-center gap-2">
+                                                <button type="button" class="btn-secondary inline-flex h-11 w-11 items-center justify-center p-0" :aria-label="`Decrease quantity picked from delivery ${delivery.id} for ${item.name}`" :disabled="submitting || Boolean(delivery.blocked) || pickedQuantity(item, delivery.id) <= 0" @click="adjustDeliveryQuantity(item, delivery.id, -1)">−</button>
+                                                <input type="number" min="0" step="1" :max="delivery.available" :disabled="submitting || Boolean(delivery.blocked) || delivery.available <= 0" :aria-label="`Quantity picked from delivery ${delivery.id} for ${item.name}`" :value="pickedQuantity(item, delivery.id)" @change="setDeliveryQuantity(item, delivery.id, $event.target.value)" class="form-control min-h-11 w-16 px-2 text-center">
+                                                <button type="button" class="btn-secondary inline-flex h-11 w-11 items-center justify-center p-0" :aria-label="`Increase quantity picked from delivery ${delivery.id} for ${item.name}`" :disabled="submitting || Boolean(delivery.blocked) || pickedQuantity(item, delivery.id) >= delivery.available" @click="adjustDeliveryQuantity(item, delivery.id, 1)">+</button>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <p x-show="deliveryError(item)" x-text="deliveryError(item)" class="text-sm text-red-800" role="status"></p>
+                                    <label class="flex min-h-11 items-center gap-2 text-sm text-slate-800"><input type="checkbox" x-model="item.deliveriesConfirmed" :disabled="Boolean(deliveryError(item))"><span>I checked these delivery quantities against the goods picked.</span></label>
+                                    <template x-for="(pick, pickIndex) in (item.delivery_allocations || [])" :key="pick.delivery_id">
+                                        <span><input type="hidden" :name="`cart_items[${index}][delivery_allocations][${pickIndex}][delivery_id]`" :value="pick.delivery_id"><input type="hidden" :name="`cart_items[${index}][delivery_allocations][${pickIndex}][quantity]`" :value="pick.quantity"></span>
+                                    </template>
                                 </div>
                             </article>
                         </template>
@@ -580,6 +606,7 @@
                                                 <p class="break-words font-medium text-ink" x-text="line.name"></p>
                                                 <p x-text="`Selling unit: ${line.uom}`"></p>
                                                 <p class="break-all text-ink-muted">Product ID <span x-text="line.id"></span> · SKU <span x-text="line.sku || 'Not saved'"></span></p>
+                                                <p class="text-sm text-ink-muted" x-text="(line.delivery_allocations || []).map(pick => `Delivery #${pick.delivery_id}: ${pick.quantity}`).join(' · ') || 'No delivery picks saved (legacy sale)'"></p>
                                                 <p class="tabular-data text-ink">Quantity <span x-text="line.quantity"></span> × <span x-text="line.unitPrice"></span> = <span x-text="line.lineTotal"></span></p>
                                             </li>
                                         </template>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildTenantPageSummary;
+use App\Actions\Sales\BuildOfflineCatalogAction;
 use App\Actions\Sales\ConvertQuotationAction;
 use App\Actions\Sales\CreateQuotationAction;
 use App\Http\Controllers\Controller;
@@ -70,7 +71,7 @@ class QuotationController extends Controller
     {
         Gate::authorize('create', Quotation::class);
 
-        return view('app.quotations.create', ['products' => Product::query()->where('is_active', true)->orderBy('name')->get(), 'customers' => Customer::query()->orderBy('name')->get()]);
+        return view('app.quotations.create', ['products' => Product::query()->where('is_active', true)->where('is_draft', false)->orderBy('name')->get(), 'customers' => Customer::query()->orderBy('name')->get()]);
     }
 
     public function store(StoreQuotationRequest $request, CreateQuotationAction $create)
@@ -84,7 +85,15 @@ class QuotationController extends Controller
     {
         Gate::authorize('view', $quotation);
 
-        return view('app.quotations.show', ['quotation' => $quotation->load(['items', 'convertedSale'])]);
+        $quotation->load(['items', 'convertedSale']);
+        $deliveryProducts = Product::query()->whereIn('id', $quotation->items->pluck('product_id')->filter())
+            ->with(['stockDeliveries' => fn ($query) => $query->where('remaining_quantity', '>', 0)->orderBy('expires_on')->orderBy('received_on')->orderBy('id')])
+            ->get()->mapWithKeys(fn (Product $product) => [$product->id => [
+                'id' => (int) $product->id, 'name' => $product->name, 'tracks_stock' => (bool) $product->tracks_stock,
+                'tracks_expiry' => (bool) $product->tracks_expiry, 'stock_deliveries' => BuildOfflineCatalogAction::deliveries($product),
+            ]]);
+
+        return view('app.quotations.show', compact('quotation', 'deliveryProducts'));
     }
 
     public function print(Quotation $quotation)

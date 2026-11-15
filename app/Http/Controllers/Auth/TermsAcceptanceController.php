@@ -33,7 +33,9 @@ final class TermsAcceptanceController extends Controller
 
         $tenantContext = $this->guard($request) === 'web';
 
-        return view('legal.accept', [
+        return view('auth.login', [
+            'renewal' => true,
+            'termsRequired' => true,
             'terms' => $terms,
             'privacy' => $this->policies->load('privacy'),
             'tenantContext' => $tenantContext,

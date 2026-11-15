@@ -27,8 +27,14 @@ class StoreProductRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
+            'is_active' => ['missing'],
+            'is_draft' => ['missing'],
             'tracks_stock' => ['sometimes', 'boolean'],
+            'tracks_expiry' => ['sometimes', 'boolean', Rule::prohibitedIf(fn () => $this->has('tracks_stock') && ! $this->boolean('tracks_stock') && $this->boolean('tracks_expiry'))],
+            'received_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Manila')->toDateString(), Rule::prohibitedIf(fn () => (int) $this->input('stock') <= 0)],
+            'expires_on' => ['nullable', 'date_format:Y-m-d', Rule::prohibitedIf(fn () => ! $this->boolean('tracks_expiry') || (int) $this->input('stock') <= 0)],
+            'lot_code' => ['nullable', 'string', 'max:100', Rule::prohibitedIf(fn () => (int) $this->input('stock') <= 0)],
             'name' => ['required', 'string', 'max:100'],
             'category_id' => ['nullable', 'integer', Rule::exists(Category::class, 'id')],
             'category_name' => ['nullable', 'string', 'max:255'],
@@ -59,5 +65,17 @@ class StoreProductRequest extends FormRequest
             'alt_factor' => ['nullable', 'decimal:0,2', 'min:0', 'max:999999.99'],
             'alt_price' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
         ];
+
+        if ($this->user()?->role === 'inventory_clerk') {
+            foreach (['alt_uom', 'alt_factor', 'alt_price'] as $field) {
+                $rules[$field] = ['missing'];
+            }
+            if (! $this->user()->permitsProductPricing()) {
+                $rules['price'] = ['missing'];
+                $rules['cost'] = ['missing'];
+            }
+        }
+
+        return $rules;
     }
 }

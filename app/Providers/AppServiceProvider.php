@@ -12,6 +12,7 @@ use App\Models\RepairJob;
 use App\Models\RmaClaim;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StockDelivery;
 use App\Models\StockLog;
 use App\Models\User;
 use App\Observers\CaptureTenantActivityChanges;
@@ -73,7 +74,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         foreach ([Product::class, Sale::class, StockLog::class, Quotation::class, RepairJob::class,
-            RmaClaim::class, User::class, Customer::class, InventoryImportBatch::class, HistoricalImportBatch::class] as $model) {
+            RmaClaim::class, User::class, Customer::class, InventoryImportBatch::class, HistoricalImportBatch::class, StockDelivery::class] as $model) {
             $model::observe(CaptureTenantActivityChanges::class);
         }
         ProvisioningQueueConfiguration::assertValid();

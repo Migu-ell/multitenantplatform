@@ -6,7 +6,7 @@
                 <i class="fas fa-arrow-left"></i> Back to Staff
             </a>
             <h1 class="text-3xl font-bold text-gray-900">Add Staff Member</h1>
-            <p class="text-gray-600 mt-2">Create a cashier or technician account.</p>
+            <p class="text-gray-600 mt-2">Create a cashier, technician, or inventory clerk account.</p>
         </div>
 
         <!-- Create Form -->
@@ -39,13 +39,7 @@
                     placeholder="staff@example.com"
                 />
 
-                <x-select
-                    label="Role"
-                    name="role"
-                    :options="['cashier' => 'Cashier', 'technician' => 'Technician']"
-                    placeholder="Select staff role"
-                    required
-                />
+                @include('app.staff.role-and-product-permissions', ['member' => null])
 
                 <div>
                     <x-input label="Temporary password" name="password" type="password" minlength="12" maxlength="255" autocomplete="new-password" aria-describedby="password-help" required />

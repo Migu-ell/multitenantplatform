@@ -1,33 +1,31 @@
 # Privacy Policy
 
 **Multi Tenant Platform (MTP)**  
-**Effective date:** 9 October 2026  
-**Last updated:** 9 October 2026  
-**Version:** 1.1
+**Effective date:** 2 November 2026  
+**Last updated:** 2 November 2026  
+**Version:** 1.2
 
 This Policy explains how the MTP capstone project team handles information through Multi Tenant Platform during its academic pilot. The [Terms and Conditions](terms-of-service.md) govern account use. The team records questionnaires, consent forms and evaluation notes manually, separately from the Platform; their handling follows the participant information sheet and separate research consent.
 
 ## 1. Who handles your information
 
-**Miguel Romero, John Angelo Carandang and Jarell Cyrus Paulite**, fourth-year BSIT Service Management students at **Batangas State University, Lipa Campus**, operate the Platform and manage evaluator accounts and support. **Miguel Romero** is the privacy and support contact: **[23-30094@g.batstate-u.edu.ph](mailto:23-30094@g.batstate-u.edu.ph)**.
+**Miguel Romero, John Angelo Carandang and Jarell Cyrus Paulite**, fourth-year BSIT Service Management students at **Batangas State University, Lipa Campus**, operate the Platform and manage assigned accounts and support. **Miguel Romero** is the privacy and support contact: **[23-30094@g.batstate-u.edu.ph](mailto:23-30094@g.batstate-u.edu.ph)**.
 
 The same team coordinates the manually collected study records. The participant information sheet explains who handles them, any university responsibilities, retention and withdrawal. The campus affiliation is A. Tanco Drive, Barangay Marawoy, Lipa City, Batangas, Philippines; contact the team email for Platform questions and requests.
-
-The evaluation is planned for 10 professionals and 10 end users over one month. Business and customer examples must be fictional; evaluator identities and feedback may still be personal information.
 
 ## 2. Information we handle
 
 | Category | Examples |
 | --- | --- |
 | Accounts and support | Name, email, assigned role/workspace, account status, password hashes, reset details and support messages. |
-| Service records | Fictional shop, customer, product, sale, quotation and repair entries; import and synchronization records. |
+| Service records | Shop, customer, product, sale, quotation and repair entries; import and synchronization records. |
 | Technical records | IP address, browser/request details, essential session identifiers, timestamps and error or security logs. |
 
-Information comes from you, the account coordinator and use of the service. We provide this notice before collecting identifiable account information. Avoid real customer data and unnecessary sensitive information in notes, imports and screenshots; report accidental submissions to the contact above.
+Information comes from you, the account coordinator and use of the service. We provide this notice before collecting identifiable account information.
 
 ## 3. Why we use it
 
-We use Platform information to provide requested evaluation access and support, enforce roles and tenant boundaries, run test workflows, investigate faults and protect the service. We do not sell it or use it for advertising.
+We use Platform information to provide assigned workspace access and support, enforce roles and tenant boundaries, run test workflows, investigate faults and protect the service. We do not sell it or use it for advertising.
 
 Account and requested support processing is necessary to provide the service you request. Necessary security logging relies on the legitimate interest in protecting the service, subject to necessity and your rights. Voluntary identifiable research uses specific, informed consent obtained separately. A binding legal requirement may also require limited processing. These grounds do not give blanket permission to collect sensitive information.
 
@@ -35,7 +33,7 @@ Forecasting uses aggregated dated product quantities and a forecast period, not 
 
 ## 4. Access, providers and safeguards
 
-Tenant users receive role-based access to their assigned workspace. Authorized platform maintainers access records only for administration, support, security or recovery. Study recipients and permissions are explained in the participant sheet. Defense materials use fictional examples or findings with identifying details removed; identifiable recordings or quotations require specific permission.
+Tenant users receive role-based access to their assigned workspace. Authorized platform maintainers access records only for administration, support, security or recovery. Study recipients and permissions are explained in the participant sheet.
 
 The current local pilot runs on team-managed rehearsal infrastructure. Hosted service providers and processing locations will be disclosed to invited users before hosted accounts are enabled. Backups and recovery copies may be stored separately from the working database. Platform maintainers restrict access to those copies for recovery and security work.
 

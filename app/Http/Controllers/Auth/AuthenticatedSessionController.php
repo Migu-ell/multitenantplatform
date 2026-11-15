@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\User;
 use App\Support\Auth\TenantSessionFingerprint;
+use App\Support\Legal\PolicyDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,15 +18,21 @@ class AuthenticatedSessionController extends Controller
     /**
      * Display the login view.
      */
-    public function create(): View
+    public function create(PolicyDocument $policies): View
     {
-        return view('auth.login');
+        $termsRequired = ! request()->routeIs('admin.*') && config('legal.require_terms_acceptance') && $policies->bothReady();
+
+        return view('auth.login', [
+            'termsRequired' => $termsRequired,
+            'terms' => $termsRequired ? $policies->load('terms') : null,
+            'privacy' => $termsRequired ? $policies->load('privacy') : null,
+        ]);
     }
 
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request): RedirectResponse
+    public function store(LoginRequest $request): RedirectResponse|JsonResponse
     {
         $request->authenticate();
 
@@ -34,17 +42,23 @@ class AuthenticatedSessionController extends Controller
         $user = Auth::guard($guard)->user();
 
         if ($guard === 'central') {
-            return redirect()->route('admin.dashboard');
+            return $request->expectsJson()
+                ? response()->json(['redirect_to' => route('admin.dashboard')])
+                : redirect()->route('admin.dashboard');
         }
 
         $request->session()->put('tenant_context_id', (string) tenant('id'));
         $request->session()->put(TenantSessionFingerprint::SESSION_KEY, TenantSessionFingerprint::for($user));
 
-        if (in_array($user->role, ['cashier', 'technician'], true) && $user->password_change_required) {
-            return redirect()->route('staff.password.change');
+        if (in_array($user->role, User::STAFF_ROLES, true) && $user->password_change_required) {
+            return $request->expectsJson()
+                ? response()->json(['redirect_to' => route('staff.password.change')])
+                : redirect()->route('staff.password.change');
         }
 
-        return redirect()->to('/dashboard');
+        return $request->expectsJson()
+            ? response()->json(['redirect_to' => url('/dashboard')])
+            : redirect()->to('/dashboard');
     }
 
     /**

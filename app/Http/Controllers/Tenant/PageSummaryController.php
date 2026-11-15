@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 final class PageSummaryController extends Controller
 {
     private const PAGE_ROLES = [
-        'products' => ['shop_admin'],
+        'products' => ['shop_admin', 'inventory_clerk'],
         'sales' => ['shop_admin', 'cashier'],
         'quotations' => ['shop_admin', 'cashier'],
         'repairs' => ['shop_admin', 'technician'],

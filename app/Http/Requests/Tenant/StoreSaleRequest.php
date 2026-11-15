@@ -31,9 +31,13 @@ class StoreSaleRequest extends FormRequest
             'discount' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'discount_type' => ['sometimes', 'required', Rule::in(['amount', 'percent'])],
             'cart_items' => ['required', 'array', 'min:1', 'max:100'],
-            'cart_items.*' => ['required', 'array:id,quantity'],
+            'cart_items.*' => ['required', 'array:id,quantity,delivery_allocations'],
             'cart_items.*.id' => ['required', 'integer', Rule::exists(Product::class, 'id')],
             'cart_items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'cart_items.*.delivery_allocations' => ['sometimes', 'array', 'max:100'],
+            'cart_items.*.delivery_allocations.*' => ['required', 'array:delivery_id,quantity'],
+            'cart_items.*.delivery_allocations.*.delivery_id' => ['required', 'integer', 'min:1'],
+            'cart_items.*.delivery_allocations.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
         ];
     }
 }

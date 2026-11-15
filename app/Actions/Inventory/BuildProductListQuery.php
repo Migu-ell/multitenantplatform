@@ -19,8 +19,11 @@ class BuildProductListQuery
         $direction = $filters['direction'] ?? 'asc';
 
         return Product::query()->with('category')->select('products.*')
+            ->when(($filters['status'] ?? null) === 'draft', fn (Builder $query) => $query->where('products.is_draft', true))
+            ->when(($filters['status'] ?? null) === 'active', fn (Builder $query) => $query->where('products.is_active', true)->where('products.is_draft', false))
+            ->when(($filters['status'] ?? null) === 'archived', fn (Builder $query) => $query->where('products.is_active', false)->where('products.is_draft', false))
             ->when(($filters['stock_status'] ?? null) === 'low', fn (Builder $query) => $query
-                ->where('products.is_active', true)->where('products.tracks_stock', true)
+                ->where('products.is_active', true)->where('products.is_draft', false)->where('products.tracks_stock', true)
                 ->whereColumn('products.stock', '<=', 'products.low_stock_threshold'))
             ->when($sort === 'category', fn (Builder $query) => $query->leftJoin('categories as sort_categories', 'sort_categories.id', '=', 'products.category_id'))
             ->when($search !== '', function (Builder $query) use ($search): void {

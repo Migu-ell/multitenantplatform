@@ -19,7 +19,7 @@ class StaffPasswordController extends Controller
 {
     public function edit(Request $request, BuildOfflineOwnerKeyAction $offlineOwner): View|RedirectResponse
     {
-        abort_unless(in_array($request->user('web')?->role, ['cashier', 'technician'], true), 403);
+        abort_unless(in_array($request->user('web')?->role, User::STAFF_ROLES, true), 403);
 
         if (! $request->user('web')->password_change_required) {
             return redirect()->to(route('app.settings.index').'#account-password');
@@ -39,7 +39,7 @@ class StaffPasswordController extends Controller
             $target = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($target->belongsToCurrentTenant()
                 && $target->is_active
-                && in_array($target->role, ['cashier', 'technician'], true), 403);
+                && in_array($target->role, User::STAFF_ROLES, true), 403);
 
             if (! Hash::check($data['current_password'], $target->getAuthPassword())) {
                 throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);

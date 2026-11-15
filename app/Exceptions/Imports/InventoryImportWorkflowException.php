@@ -12,6 +12,7 @@ final class InventoryImportWorkflowException extends RuntimeException
         'batch_not_found' => 'The inventory import batch could not be found.',
         'batch_expired' => 'The inventory import batch has expired.',
         'duplicate_sku' => 'One or more SKUs already exist in this shop.',
+        'draft_product' => 'An existing SKU belongs to a draft product. Review the draft before importing updates.',
         'invalid_state' => 'The inventory import batch is not ready for this operation.',
         'stale_batch' => 'This inventory import page is out of date. Reload it before continuing.',
         'lock_timeout' => 'Another inventory import is already running for this shop.',

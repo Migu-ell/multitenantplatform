@@ -1,19 +1,17 @@
 # Terms and Conditions
 
 **Multi Tenant Platform (MTP)**  
-**Effective date:** 9 October 2026  
-**Last updated:** 9 October 2026  
-**Version:** 1.1
+**Effective date:** 2 November 2026  
+**Last updated:** 2 November 2026  
+**Version:** 1.2
 
 Multi Tenant Platform is operated for a student capstone evaluation by **Miguel Romero, John Angelo Carandang and Jarell Cyrus Paulite**, the MTP capstone project team. We are fourth-year BSIT Service Management students at **Batangas State University, Lipa Campus**. Miguel Romero is the support contact at **[23-30094@g.batstate-u.edu.ph](mailto:23-30094@g.batstate-u.edu.ph)**.
 
 These Terms apply to invited use of Multi Tenant Platform and its shop workspaces during the current pilot. Read the [Privacy Policy](privacy-policy.md) for information about personal data.
 
-## 1. Project and evaluation access
+## 1. Project and shop access
 
-MTP provides test workflows for sales, inventory, quotations, repairs, reports and demand forecasting. The planned study involves 10 professional evaluators and 10 end users. Access is free and planned for one calendar month from the hosted launch; the team will communicate the actual start and closing dates.
-
-Shop, customer, staff and business examples must be fictional. Do not upload real client datasets or make real payments through this release. Test sales, reports and printouts are simulated records. A later live shop service requires revised arrangements before real customer information is entered.
+MTP provides test workflows for sales, inventory, quotations, repairs, reports and demand forecasting. Access is free and planned for one calendar month from the hosted launch; the team will communicate the actual start and closing dates.
 
 ## 2. Accounts and workspaces
 

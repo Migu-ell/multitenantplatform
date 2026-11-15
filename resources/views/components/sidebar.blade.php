@@ -47,6 +47,7 @@
                 'shop_admin' => 'Shop Admin',
                 'cashier' => 'Cashier',
                 'technician' => 'Technician',
+                'inventory_clerk' => 'Inventory Clerk',
             ];
             $roleLabel = $roleLabels[$user?->role] ?? 'User';
         @endphp
@@ -81,16 +82,20 @@
                 <div class="space-y-1">
                     <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Shop</p>
 
+                    @unless ($role === 'inventory_clerk')
                     <a href="{{ route('app.dashboard') }}" @if (request()->routeIs('app.dashboard')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.dashboard') ? $linkActive : $linkInactive }}">
                         <span class="{{ $iconBase }} {{ request()->routeIs('app.dashboard') ? $iconActive : $iconInactive }}"><i class="fas fa-tachometer-alt"></i></span>
                         Dashboard
                     </a>
+                    @endunless
 
-                    @if ($role === 'shop_admin')
+                    @if (in_array($role, ['shop_admin', 'inventory_clerk'], true))
                         <a href="{{ route('app.products.index') }}" @if (request()->routeIs('app.products.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.products.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.products.*') ? $iconActive : $iconInactive }}"><i class="fas fa-boxes"></i></span>
                             Inventory
                         </a>
+                    @endif
+                    @if ($role === 'shop_admin')
                         <a href="{{ route('app.rma.index') }}" @if (request()->routeIs('app.rma.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.rma.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.rma.*') ? $iconActive : $iconInactive }}"><i class="fas fa-undo-alt"></i></span>
                             Warranty &amp; RMA
@@ -126,7 +131,7 @@
                         </a>
                     @endif
 
-                    @if (in_array($role, ['shop_admin', 'cashier', 'technician'], true))
+                    @if (in_array($role, ['shop_admin', 'cashier', 'technician', 'inventory_clerk'], true))
                         <a href="{{ route('app.settings.index') }}" @if (request()->routeIs('app.settings.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.settings.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.settings.*') ? $iconActive : $iconInactive }}"><i class="fas fa-sliders-h"></i></span>
                             Settings

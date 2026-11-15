@@ -41,7 +41,7 @@ class CreateQuotationAction
             $items = [];
             foreach ($data['cart_items'] as $row) {
                 $product = $products->get($row['id']);
-                if (! $product || ! $product->is_active) {
+                if (! $product || ! $product->is_active || $product->is_draft) {
                     throw ValidationException::withMessages(['cart_items' => 'A selected product is unavailable.']);
                 }
                 $quantity = (int) $row['quantity'];

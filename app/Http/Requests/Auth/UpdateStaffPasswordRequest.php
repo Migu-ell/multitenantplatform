@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 
@@ -14,7 +15,7 @@ class UpdateStaffPasswordRequest extends FormRequest
         return tenancy()->initialized
             && $user?->belongsToCurrentTenant()
             && $user->is_active
-            && in_array($user->role, ['cashier', 'technician'], true);
+            && in_array($user->role, User::STAFF_ROLES, true);
     }
 
     public function rules(): array

@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Services\Forecasting\ForecastCache;
+use App\Support\Tenancy\StockMovementThreshold;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -36,7 +37,8 @@ class AnalyticsController extends Controller
         $movementSearch = trim((string) $request->query('movement_q', ''));
         $requestedPerPage = (string) $request->query('movement_per_page', '15');
         $movementPerPage = in_array($requestedPerPage, ['10', '15', '25', '50'], true) ? (int) $requestedPerPage : 15;
-        [$stockMovement, $stockCounts] = $this->stockMovement($movementClass, $movementSearch, $movementPerPage);
+        $movementThreshold = StockMovementThreshold::current();
+        [$stockMovement, $stockCounts] = $this->stockMovement($movementClass, $movementSearch, $movementPerPage, $movementThreshold);
         $reorderClass = (string) $request->query('reorder', 'all');
         $reorderSearch = trim((string) $request->query('reorder_q', ''));
         $requestedReorderPerPage = (string) $request->query('reorder_per_page', '15');
@@ -45,7 +47,7 @@ class AnalyticsController extends Controller
 
         return view('tenant.analytics.index', compact(
             'forecastableProducts', 'hardwareForecastableProducts', 'forecastEnabled', 'tenantId',
-            'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage',
+            'productSearch', 'stockMovement', 'stockCounts', 'movementClass', 'movementSearch', 'movementPerPage', 'movementThreshold',
             'reorderProducts', 'reorderCounts', 'reorderClass', 'reorderSearch', 'reorderPerPage',
         ));
     }
@@ -141,7 +143,7 @@ class AnalyticsController extends Controller
             ->header('Cache-Control', 'no-store, private');
     }
 
-    private function stockMovement(string $movementClass, string $movementSearch, int $perPage): array
+    private function stockMovement(string $movementClass, string $movementSearch, int $perPage, int $threshold): array
     {
         $now = CarbonImmutable::now('UTC');
         $startDate = $now->setTimezone(BuildShopAdminDashboardSnapshot::TIME_ZONE)
@@ -156,12 +158,13 @@ class AnalyticsController extends Controller
         $velocitySql = 'COALESCE(sold.units_sold, 0)';
         $base = Product::query()
             ->where('products.is_active', true)
+            ->where('products.is_draft', false)
             ->where('products.tracks_stock', true)
             ->leftJoinSub($soldByProduct, 'sold', 'sold.product_id', '=', 'products.id');
 
         $totals = (clone $base)
-            ->selectRaw("SUM(CASE WHEN {$velocitySql} >= 50 THEN 1 ELSE 0 END) as fast_count")
-            ->selectRaw("SUM(CASE WHEN {$velocitySql} BETWEEN 1 AND 49 THEN 1 ELSE 0 END) as slow_count")
+            ->selectRaw("SUM(CASE WHEN {$velocitySql} >= ? THEN 1 ELSE 0 END) as fast_count", [$threshold])
+            ->selectRaw("SUM(CASE WHEN {$velocitySql} > 0 AND {$velocitySql} < ? THEN 1 ELSE 0 END) as slow_count", [$threshold])
             ->selectRaw("SUM(CASE WHEN {$velocitySql} <= 0 THEN 1 ELSE 0 END) as dead_count")
             ->first();
         $stockCounts = [
@@ -178,18 +181,18 @@ class AnalyticsController extends Controller
                 $query->where(fn ($matches) => $matches->where('products.name', 'like', $term)
                     ->orWhere('products.sku', 'like', $term));
             })
-            ->when($movementClass === 'fast', fn ($query) => $query->whereRaw("{$velocitySql} >= 50"))
-            ->when($movementClass === 'slow', fn ($query) => $query->whereRaw("{$velocitySql} BETWEEN 1 AND 49"))
+            ->when($movementClass === 'fast', fn ($query) => $query->whereRaw("{$velocitySql} >= ?", [$threshold]))
+            ->when($movementClass === 'slow', fn ($query) => $query->whereRaw("{$velocitySql} > 0 AND {$velocitySql} < ?", [$threshold]))
             ->when($movementClass === 'dead', fn ($query) => $query->whereRaw("{$velocitySql} <= 0"))
             ->orderBy('products.name')
             ->orderBy('products.id')
             ->paginate($perPage, ['*'], 'stock_page')
             ->withQueryString()
             ->fragment('stock-movement')
-            ->through(function (Product $product): Product {
+            ->through(function (Product $product) use ($threshold): Product {
                 $product->velocity = (int) $product->velocity;
                 $product->fsi_class = match (true) {
-                    $product->velocity >= 50 => 'Fast Moving',
+                    $product->velocity >= $threshold => 'Fast Moving',
                     $product->velocity > 0 => 'Slow Moving',
                     default => 'Dead Stock',
                 };
@@ -202,7 +205,7 @@ class AnalyticsController extends Controller
 
     private function reorderProducts(string $class, string $search, int $perPage): array
     {
-        $base = Product::query()->where('is_active', true)->where('tracks_stock', true);
+        $base = Product::query()->where('is_active', true)->where('is_draft', false)->where('tracks_stock', true);
         $totals = (clone $base)
             ->selectRaw('COUNT(*) AS total_count')
             ->selectRaw('SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END) AS out_count')

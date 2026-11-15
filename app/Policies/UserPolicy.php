@@ -13,7 +13,7 @@ class UserPolicy
 
     public function view(User $user, User $member): bool
     {
-        return $user->role === 'shop_admin' && $member->role !== 'shop_admin';
+        return $user->role === 'shop_admin' && in_array($member->role, User::STAFF_ROLES, true);
     }
 
     public function create(User $user): bool

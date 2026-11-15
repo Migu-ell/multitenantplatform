@@ -2,6 +2,7 @@
 
 namespace App\Actions\Sales;
 
+use App\Actions\Inventory\DeliveryLedger;
 use App\Models\Product;
 use App\Models\RmaClaim;
 use App\Models\SaleItem;
@@ -127,16 +128,18 @@ final class ProcessRmaClaimAction
                 }
                 if ($source === 'shop_stock') {
                     $replacement = Product::whereKey($data['replacement_product_id'] ?? null)->lockForUpdate()->first();
-                    if ($replacement === null || ! $replacement->is_active || ! $replacement->tracks_stock || $replacement->stock < $locked->quantity) {
+                    if ($replacement === null || ! $replacement->is_active || $replacement->is_draft || ! $replacement->tracks_stock || $replacement->stock < $locked->quantity) {
                         throw ValidationException::withMessages(['replacement_product_id' => 'Choose an active stocked product with enough units for the replacement.']);
                     }
                     $oldStock = (int) $replacement->stock;
+                    app(DeliveryLedger::class)->ensureOpening($replacement);
                     $replacement->update(['stock' => $oldStock - $locked->quantity]);
-                    StockLog::create([
+                    $log = StockLog::create([
                         'product_id' => $replacement->id, 'action_by' => $actor->id,
                         'old_stock' => $oldStock, 'new_stock' => $replacement->stock, 'qty_changed' => -$locked->quantity,
                         'action_type' => 'warranty_replacement', 'note' => 'RMA #'.$locked->id.' for receipt #'.$item->sale_id,
                     ]);
+                    app(DeliveryLedger::class)->consume($replacement, $log, $data['delivery_allocations'] ?? null, now(), true);
                     $changes += ['replacement_product_id' => $replacement->id, 'replacement_name' => $replacement->name];
                 } else {
                     if (isset($data['replacement_product_id'])) {

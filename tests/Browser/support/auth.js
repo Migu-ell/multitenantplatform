@@ -14,6 +14,11 @@ export async function signIn(page, role) {
     await page.goto(destination);
     await page.locator('input[name="email"]').fill(credentials[role].email);
     await page.getByLabel('Password', { exact: true }).fill(credentials[role].password);
+    const agreement = page.getByRole('button', { name: 'Review Terms and Conditions', exact: true });
+    if (!central && await agreement.count()) {
+        await agreement.click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Agree', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
 
     await expect(page).toHaveURL(/\/(?:admin\/)?dashboard$/);

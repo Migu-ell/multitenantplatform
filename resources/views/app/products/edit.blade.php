@@ -6,6 +6,9 @@
                 <i class="fas fa-arrow-left"></i> Back to Products
             </a>
             <h1 class="text-3xl font-bold text-gray-900">Edit Product: {{ $product->name }}</h1>
+            @if ($product->is_draft)
+                <p class="mt-3 text-sm font-medium text-amber-800">Draft awaiting activation. Review the details, enter the selling price, then choose Save and activate.</p>
+            @endif
         </div>
 
         <!-- Edit Form -->
@@ -15,6 +18,9 @@
             <form action="{{ route('app.products.update', $product->id) }}" method="POST" class="space-y-6">
                 @csrf
                 @method('PUT')
+                @if ($product->is_draft)
+                    <input type="hidden" name="expected_review" value="{{ old('expected_review', $product->draftReviewToken()) }}">
+                @endif
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <x-input
@@ -50,6 +56,12 @@
                         <option value="0" @selected(old('tracks_stock', $product->tracks_stock ? '1' : '0') == '0')>Fixed-price service — stock not tracked</option>
                     </select>
                     <p class="text-sm text-gray-600 mt-2">Add paper, ink, and other materials as separate products. To change a product into a service, correct its stock count to zero first.</p>
+                    <input type="hidden" name="tracks_expiry" value="0">
+                    <label class="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" name="tracks_expiry" value="1" @checked(old('tracks_expiry', $product->tracks_expiry))>
+                        Track labelled expiry dates for this product
+                    </label>
+                    <p class="text-sm text-slate-600">For tracked products, a delivery needs a verified expiry date before sale.</p>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -58,10 +70,11 @@
                         name="price"
                         type="number"
                         step="0.01"
-                        value="{{ $product->price }}"
+                        :value="$product->is_draft && (float) $product->price === 0.0 ? '' : $product->price"
                         placeholder="0.00"
                         required
                     />
+                    <x-input label="Cost (₱)" name="cost" type="number" min="0" step="0.01" :value="$product->cost" />
 
                     <div><p class="text-sm font-medium text-gray-700">Current stock</p><p class="mt-2">{{ $product->tracks_stock ? $product->stock : 'Service — stock not tracked' }}</p><p class="text-sm text-gray-600 mt-2">Use the form below to add received stock or correct the count.</p></div>
                 </div>
@@ -89,8 +102,11 @@
                         Cancel
                     </x-button>
                     <x-button type="submit" variant="primary">
-                        <i class="fas fa-save"></i> Update Product
+                        <i class="fas fa-save"></i> {{ $product->is_draft ? 'Save draft' : 'Update Product' }}
                     </x-button>
+                    @can('activate', $product)
+                        <x-button type="submit" name="activate" value="1" variant="primary">Save and activate</x-button>
+                    @endcan
                 </div>
             </form>
         </x-card>
@@ -99,17 +115,32 @@
             <x-card class="mt-6">
                 <h2 class="text-xl font-semibold text-gray-900">Update stock</h2>
                 <p class="text-sm text-gray-600 mt-2 mb-6">Current count: {{ $product->stock }}. Restocking adds units; a correction replaces the count. Your name and reason are recorded.</p>
-                <form action="{{ route('app.products.stock', $product) }}" method="POST" class="space-y-6" data-confirm-title="Save stock change?" data-confirm-message="Update stock for {{ $product->name }}. Check the movement, units and reason before finalizing. This writes an inventory movement under your account.">
+                <form action="{{ route('app.products.stock', $product) }}" method="POST" class="space-y-6" data-confirm-title="Save stock change?" data-confirm-message="Update stock for {{ $product->name }}. Check the movement, units and reason before finalizing. This writes an inventory movement under your account."
+                      x-data="{ movement: @js(old('movement_type', 'restock')), quantity: @js((string) old('quantity', '')) }">
                     @csrf
                     <input type="hidden" name="expected_stock" value="{{ $product->stock }}">
                     <div>
                         <label for="movement_type" class="block text-sm font-medium text-gray-700 mb-2">Movement</label>
-                        <select id="movement_type" name="movement_type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <select id="movement_type" name="movement_type" x-model="movement" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">
                             <option value="restock" @selected(old('movement_type') === 'restock')>Restock — add received units</option>
                             <option value="count_correction" @selected(old('movement_type') === 'count_correction')>Correct count — set verified total</option>
                         </select>
                     </div>
-                    <x-input label="Units received / verified count" name="quantity" type="number" min="0" step="1" required />
+                    <x-input label="Units received / verified count" name="quantity" type="number" min="0" step="1" x-model="quantity" required />
+                    <fieldset x-show="movement === 'restock' || Number(quantity) > {{ $product->stock }}" :disabled="movement === 'count_correction' && Number(quantity) <= {{ $product->stock }}">
+                        @include('app.products.deliveries.dates')
+                    </fieldset>
+                    <fieldset x-show="movement === 'count_correction' && Number(quantity) < {{ $product->stock }}" :disabled="movement !== 'count_correction' || Number(quantity) >= {{ $product->stock }}" class="space-y-3">
+                        <legend class="mb-2 font-semibold">Deliveries being removed</legend>
+                        <p class="text-sm text-slate-600">Enter the units removed from each delivery. Their total must match the reduction.</p>
+                        @foreach ($deliveries as $delivery)
+                            <div x-data="{ removed: @js((int) old('delivery_allocations.'.$delivery->id.'.quantity', 0)) }">
+                                <input type="hidden" name="delivery_allocations[{{ $delivery->id }}][delivery_id]" value="{{ $delivery->id }}" :disabled="Number(removed) < 1">
+                                <label for="removed-{{ $delivery->id }}" class="form-label">#{{ $delivery->id }} · {{ $delivery->lot_code ?: 'No batch code' }} · {{ $delivery->remaining_quantity }} remaining</label>
+                                <input id="removed-{{ $delivery->id }}" name="delivery_allocations[{{ $delivery->id }}][quantity]" class="form-control" type="number" min="0" step="1" max="{{ $delivery->remaining_quantity }}" x-model="removed" :name="Number(removed) > 0 ? 'delivery_allocations[{{ $delivery->id }}][quantity]' : null">
+                            </div>
+                        @endforeach
+                    </fieldset>
                     <x-input label="Reason or delivery reference" name="reason" maxlength="1000" required />
                     <x-button type="submit" variant="primary">Save stock change</x-button>
                 </form>
@@ -123,5 +154,6 @@
                 </tbody></table></div>
             </x-card>
         @endif
+        @include('app.products.deliveries.balances')
     </div>
 </x-layouts.app>

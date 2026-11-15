@@ -18,6 +18,10 @@ class DashboardController extends Controller
         $user = auth()->user();
         $role = $user->role;
 
+        if ($role === 'inventory_clerk') {
+            return redirect()->route('app.products.index');
+        }
+
         $monthInput = request('month');
         try {
             $monthDate = $monthInput
@@ -216,7 +220,7 @@ class DashboardController extends Controller
 
         $recentTransactions = collect($shopAdminSnapshot['data']['recent_sales']);
 
-        $lowStockProducts = Product::where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')
+        $lowStockProducts = Product::where('tracks_stock', true)->where('is_draft', false)->where('is_active', true)->whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
             ->limit(6)
             ->get();

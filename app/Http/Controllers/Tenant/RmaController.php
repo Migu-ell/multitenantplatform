@@ -103,7 +103,7 @@ class RmaController extends Controller
         Gate::authorize('view', $claim);
         $intakeEnabled = RmaClaim::intakeReady();
         $claim->load(['item.sale.customer', 'creator', 'resolver', 'releaser']);
-        $products = Product::where('is_active', true)->where('tracks_stock', true)->orderBy('name')->get(['id', 'name', 'sku', 'stock']);
+        $products = Product::with(['stockDeliveries' => fn ($query) => $query->where('remaining_quantity', '>', 0)->orderBy('received_on')->orderBy('id')])->where('is_active', true)->where('is_draft', false)->where('tracks_stock', true)->orderBy('name')->get(['id', 'name', 'sku', 'stock', 'tracks_expiry']);
         $maximumRefund = ProcessRmaClaimAction::money($process->maximumRefundCents($claim->item, $claim->quantity));
 
         return view('app.rma.show', compact('claim', 'products', 'maximumRefund', 'intakeEnabled'));

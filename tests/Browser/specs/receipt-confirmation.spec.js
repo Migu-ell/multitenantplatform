@@ -6,7 +6,7 @@ const itemName = 'Synthetic receipt item';
 const reference = 'ORD-20261021-0D6B01';
 const saleId = 880001;
 
-test.use({ storageState: authState('shop_admin') });
+test.use({ storageState: process.env.BROWSER_DELIVERY_AUTH ?? authState('shop_admin') });
 
 async function state(page) {
     return page.locator(root).evaluate((element) => {
@@ -31,7 +31,7 @@ async function setup(context) {
             return route.fulfill({
                 status: server.catalogStatus,
                 json: server.catalogStatus === 200 ? {
-                    data: [{ id: 999010, name: itemName, sku: 'RECEIPT-TEST', price: '10.00', uom: 'piece', identity_version: `v1:${'a'.repeat(64)}`, stock: 3, tracks_stock: true, updated_at: '2026-10-21T00:00:00Z' }],
+                    data: [{ id: 999010, name: itemName, sku: 'RECEIPT-TEST', price: '10.00', uom: 'piece', identity_version: `v1:${'a'.repeat(64)}`, stock: 3, tracks_stock: true, tracks_expiry: false, stock_deliveries: [{ id: 1, remaining_quantity: 3 }], updated_at: '2026-10-21T00:00:00Z' }],
                     meta: { version: 'synthetic-receipt-catalog', tax_basis_points: 0, generated_at: new Date().toISOString() },
                 } : { message: 'Synthetic catalog outage' },
             });
@@ -65,6 +65,8 @@ async function ready(page) {
 
 async function checkout(page) {
     await page.getByRole('button', { name: new RegExp(itemName) }).click();
+    await page.getByRole('button', { name: 'Suggest oldest received' }).click();
+    await page.getByLabel('I checked these delivery quantities against the goods picked.').check();
     await page.getByLabel('Amount paid').fill('20.00');
     await page.getByRole('button', { name: /^(Save offline sale|Complete sale)$/ }).click();
     await page.locator('#decision-confirmation[open] [data-decision="yes"]').click();

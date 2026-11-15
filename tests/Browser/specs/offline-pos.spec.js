@@ -108,6 +108,16 @@ async function setOffline(page) {
     await expect(page.getByText('Offline', { exact: true })).toBeVisible();
 }
 
+async function confirmDeliveryPick(page) {
+    await page.getByRole('button', { name: 'Suggest oldest received' }).click();
+    await page.getByLabel('I checked these delivery quantities against the goods picked.').check();
+}
+
+async function confirmCashSale(page) {
+    const confirmation = page.locator('#decision-confirmation[open] [data-decision=yes]');
+    if (await confirmation.isVisible()) await confirmation.click();
+}
+
 async function queueCashSale(page, productName) {
     const initialState = await posSnapshot(page);
     const product = initialState.products.find(({ name }) => name === productName);
@@ -119,10 +129,12 @@ async function queueCashSale(page, productName) {
     await page
         .getByRole('button', { name: new RegExp(productName) })
         .click();
+    await confirmDeliveryPick(page);
     await page.getByLabel('Amount paid').fill('5000.00');
     await page
         .getByRole('button', { name: 'Save offline sale', exact: true })
         .click();
+    await confirmCashSale(page);
 
     await expect(
         page.getByText('Cash sale saved on this device', { exact: true }),
@@ -305,6 +317,7 @@ test.describe('offline POS release gate', () => {
         await page.getByRole('button', { name: /Universal phone screen/ }).click();
         await page.getByLabel('Amount paid').fill('5000.00');
         await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await confirmCashSale(page);
         await expect(page.getByRole('alert')).toContainText('Reconnect to finish saving the catalog');
         expect((await posSnapshot(page)).queueCount).toBe(0);
         expect((await posSnapshot(page)).cartLength).toBe(1);
@@ -327,6 +340,7 @@ test.describe('offline POS release gate', () => {
         await page
             .getByRole('button', { name: /USB-C charging cable/ })
             .click();
+        await confirmDeliveryPick(page);
         await page.getByLabel('Amount paid').fill('5000.00');
 
         await page.evaluate(() => {
@@ -346,6 +360,7 @@ test.describe('offline POS release gate', () => {
         await page
             .getByRole('button', { name: 'Save offline sale', exact: true })
             .click();
+        await confirmCashSale(page);
         await expect(
             page.getByText(
                 'This sale could not be saved on the device. Keep the cart open and try again.',
@@ -367,6 +382,7 @@ test.describe('offline POS release gate', () => {
         await page
             .getByRole('button', { name: 'Save offline sale', exact: true })
             .click();
+        await confirmCashSale(page);
         await expect
             .poll(async () => (await posSnapshot(page))?.queueCount)
             .toBe(1);
@@ -457,10 +473,12 @@ test.describe('offline POS release gate', () => {
         await page
             .getByRole('button', { name: /USB-C charging cable/ })
             .click();
+        await confirmDeliveryPick(page);
         await page.getByLabel('Amount paid').fill('5000.00');
         await page
             .getByRole('button', { name: 'Complete sale', exact: true })
             .click();
+        await confirmCashSale(page);
 
         await expect
             .poll(async () => (await posSnapshot(page))?.syncState)
@@ -848,24 +866,28 @@ test.describe('offline POS release gate', () => {
         await waitForPosReady(page);
         await setOffline(page);
         await page.getByRole('button', { name: /Universal phone screen/ }).click();
+        await confirmDeliveryPick(page);
         await page.getByRole('combobox', { name: 'Discount type' }).selectOption('percent');
         await page.getByLabel('Discount', { exact: true }).fill('10.00');
         expect((await posSnapshot(page)).discountCents).toBe(12990);
         expect((await posSnapshot(page)).totalCents).toBe(130939);
         await page.getByLabel('Amount paid').fill('5000.00');
         await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await confirmCashSale(page);
         await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(1);
         const percentageId = (await readOfflineDatabase(page)).outbox[0].client_operation_id;
         expect((await readOfflineDatabase(page)).outbox[0]).toMatchObject({ discount_type: 'percent', discount: '10.00' });
         await page.reload();
         await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(1);
         await page.getByRole('button', { name: /Universal phone screen/ }).click();
+        await confirmDeliveryPick(page);
         await page.getByRole('combobox', { name: 'Discount type' }).selectOption('amount');
         await page.getByLabel('Discount', { exact: true }).fill('100.00');
         expect((await posSnapshot(page)).discountCents).toBe(10000);
         expect((await posSnapshot(page)).totalCents).toBe(134288);
         await page.getByLabel('Amount paid').fill('5000.00');
         await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
+        await confirmCashSale(page);
         await expect.poll(async () => (await posSnapshot(page))?.queueCount).toBe(2);
         const responses = [];
         page.on('response', async (response) => {
@@ -1038,12 +1060,14 @@ for (const role of ['cashier', 'shop_admin']) {
             expect(product?.stock).toBeGreaterThan(0);
 
             await page.getByRole('button', { name: /Universal phone screen/ }).click();
+            await confirmDeliveryPick(page);
             await page.getByLabel('Amount paid').fill('5000.00');
             const responsePromise = page.waitForResponse((response) => (
                 response.url().endsWith('/sales/offline-sync')
                 && response.request().method() === 'POST'
             ));
             await page.getByRole('button', { name: 'Complete sale', exact: true }).click();
+            await confirmCashSale(page);
 
             const response = await responsePromise;
             expect(response.status()).toBe(201);

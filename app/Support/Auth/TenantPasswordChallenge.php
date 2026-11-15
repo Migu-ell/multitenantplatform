@@ -283,7 +283,7 @@ final class TenantPasswordChallenge
             throw new AuthorizationException('This password action is unavailable.');
         }
         if ($purpose === 'staff_reset') {
-            if ($actor->is($target) || ! in_array($target->role, ['cashier', 'technician'], true)) {
+            if ($actor->is($target) || ! in_array($target->role, User::STAFF_ROLES, true)) {
                 throw new AuthorizationException('This password action is unavailable.');
             }
 

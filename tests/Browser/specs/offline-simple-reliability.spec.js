@@ -41,7 +41,7 @@ async function setup(context) {
             return route.fulfill({ response });
         }
         if (pathname === '/sales/offline-catalog') return route.fulfill({ json: {
-            data: [{ id: 999001, name: itemName, sku: 'RELIABLE', price: '10.00', uom: 'piece', identity_version: identity, tracks_stock: true, warranty_days: 0, stock: server.stock }],
+            data: [{ id: 999001, name: itemName, sku: 'RELIABLE', price: '10.00', uom: 'piece', identity_version: identity, tracks_stock: true, warranty_days: 0, stock: server.stock, tracks_expiry: false, stock_deliveries: [{ id: 1, remaining_quantity: server.stock }] }],
             meta: { tax_basis_points: 0, version: `stock-${server.stock}`, generated_at: new Date().toISOString() },
         } });
         if (pathname === '/sales/offline-sync' && request.method() === 'POST') {
@@ -88,6 +88,8 @@ async function offlineSale(page, expectedCount = 1) {
     await page.context().setOffline(true);
     await expect.poll(async () => (await state(page)).online).toBe(false);
     await page.getByRole('button', { name: new RegExp(itemName) }).click();
+    await page.getByRole('button', { name: 'Suggest oldest received' }).click();
+    await page.getByLabel('I checked these delivery quantities against the goods picked.').check();
     await page.getByLabel('Amount paid', { exact: true }).fill('10.00');
     await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
     await page.getByRole('button', { name: 'Yes, finalize', exact: true }).click();
@@ -137,6 +139,8 @@ test('cash confirmation can be cancelled and large change remains after the cart
     await context.setOffline(true);
     await expect.poll(async () => (await state(page)).online).toBe(false);
     await page.getByRole('button', { name: new RegExp(itemName) }).click();
+    await page.getByRole('button', { name: 'Suggest oldest received' }).click();
+    await page.getByLabel('I checked these delivery quantities against the goods picked.').check();
     await page.getByLabel('Amount paid', { exact: true }).fill('20.00');
     await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
     const confirmation = page.getByRole('dialog', { name: 'Save this offline cash sale?' });
@@ -284,6 +288,8 @@ test(`cached POS survives restart and continues checkout offline at ${viewport.w
         await expect(page.locator('meta[name="csrf-token"]')).toHaveCount(0);
         await assertNoHorizontalOverflow(page);
         await page.getByRole('button', { name: new RegExp(itemName) }).click();
+    await page.getByRole('button', { name: 'Suggest oldest received' }).click();
+    await page.getByLabel('I checked these delivery quantities against the goods picked.').check();
         await page.getByLabel('Amount paid', { exact: true }).fill('10.00');
         await page.getByRole('button', { name: 'Save offline sale', exact: true }).click();
         await page.getByRole('button', { name: 'Yes, finalize', exact: true }).click();

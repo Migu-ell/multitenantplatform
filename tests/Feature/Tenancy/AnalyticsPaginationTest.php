@@ -3,6 +3,8 @@
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\Tenant;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +12,60 @@ use Illuminate\Support\Str;
 
 afterEach(function (): void {
     Carbon::setTestNow();
+});
+
+test('stock movement threshold is tenant specific, authorized, and consistent at boundaries', function (): void {
+    Carbon::setTestNow(CarbonImmutable::parse('2026-10-10 04:00:00', 'UTC'));
+    $suffix = Str::lower(Str::random(8));
+    [$first, $admin] = provisionTestTenant('movement_a_'.$suffix, 'movement-a-'.$suffix.'.test');
+    [$second, $otherAdmin] = provisionTestTenant('movement_b_'.$suffix, 'movement-b-'.$suffix.'.test');
+    $base = 'http://'.$first->domains->first()->domain;
+    $otherBase = 'http://'.$second->domains->first()->domain;
+    $first->setAttribute('ui_theme', 'evergreen');
+    $first->setAttribute('preserved_test_metadata', ['pending' => 'keep']);
+    $first->save();
+    initializeTestTenant($first);
+    $cashier = User::create(['name' => 'Cashier', 'email' => 'cashier@'.$first->domains->first()->domain,
+        'password' => 'password', 'role' => 'cashier', 'is_active' => true]);
+    foreach ([0, 1, 24, 25, 49, 50] as $quantity) {
+        $product = Product::create(['sku' => 'BOUND-'.$quantity, 'name' => 'Boundary '.$quantity,
+            'price' => '10.00', 'stock' => 5, 'tracks_stock' => true, 'is_active' => true]);
+        if ($quantity > 0) {
+            analyticsPageSale($admin, $product, $quantity, CarbonImmutable::parse('2026-10-09 03:00:00', 'UTC'));
+        }
+    }
+    tenancy()->end();
+
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $first->id])
+        ->get($base.'/analytics')->assertOk()->assertViewHas('movementThreshold', 50)
+        ->assertViewHas('stockCounts', ['fast' => 1, 'slow' => 4, 'dead' => 1]);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $first->id])
+        ->put($base.'/settings/stock-movement', ['stock_movement_threshold' => 25, 'ui_theme' => 'graphite'])
+        ->assertRedirect();
+    $saved = Tenant::query()->findOrFail($first->id);
+    expect($saved->stock_movement_threshold)->toBe(25)
+        ->and($saved->ui_theme)->toBe('evergreen')
+        ->and($saved->preserved_test_metadata)->toBe(['pending' => 'keep']);
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $first->id])
+        ->get($base.'/analytics?movement=fast')->assertOk()
+        ->assertViewHas('movementThreshold', 25)
+        ->assertViewHas('stockCounts', ['fast' => 3, 'slow' => 2, 'dead' => 1])
+        ->assertSee('25+ units sold')->assertSee('1–24 units sold')
+        ->assertViewHas('stockMovement', fn ($rows) => $rows->count() === 3 && $rows->every(fn ($row) => $row->velocity >= 25 && $row->fsi_class === 'Fast Moving'));
+    $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $first->id])
+        ->get($base.'/analytics?movement=slow')->assertOk()
+        ->assertViewHas('stockMovement', fn ($rows) => $rows->count() === 2 && $rows->every(fn ($row) => $row->velocity < 25 && $row->fsi_class === 'Slow Moving'));
+    $this->actingAs($otherAdmin, 'web')->withSession(['tenant_context_id' => $second->id])
+        ->get($otherBase.'/settings')->assertOk()->assertViewHas('movementThreshold', 50);
+    $this->actingAs($cashier, 'web')->withSession(['tenant_context_id' => $first->id])
+        ->put($base.'/settings/stock-movement', ['stock_movement_threshold' => 33])->assertForbidden();
+    foreach ([0, 1, -1, 1000001, '25.5', 'invalid', null] as $invalid) {
+        $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $first->id])
+            ->put($base.'/settings/stock-movement', ['stock_movement_threshold' => $invalid])
+            ->assertSessionHasErrors('stock_movement_threshold');
+    }
+    expect(Tenant::query()->findOrFail($first->id)->stock_movement_threshold)->toBe(25)
+        ->and(Tenant::query()->findOrFail($second->id)->stock_movement_threshold)->toBeNull();
 });
 
 function analyticsPageSale($admin, Product $product, int $quantity, CarbonImmutable $occurredAt, bool $legacy = false): void

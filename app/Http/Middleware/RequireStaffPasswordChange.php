@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -12,7 +13,7 @@ class RequireStaffPasswordChange
     {
         $user = $request->user('web');
         if ($user !== null
-            && in_array($user->role, ['cashier', 'technician'], true)
+            && in_array($user->role, User::STAFF_ROLES, true)
             && $user->password_change_required
             && ! $request->routeIs('staff.password.change', 'staff.password.update', 'logout')) {
             $url = route('staff.password.change');

@@ -46,7 +46,7 @@
             <section class="surface-panel p-4 sm:p-6" aria-labelledby="resolve-heading">
                 <h2 id="resolve-heading" class="section-heading">Record outcome</h2>
                 <p class="section-description">Choose the outcome after the customer receives a refund or replacement, or reject the claim.</p>
-                <form method="POST" action="{{ route('app.rma.resolve', $claim) }}" data-confirm-title="Save customer outcome?" data-confirm-message="This records the final outcome for claim #{{ $claim->id }}. Shop stock changes only for a shop stock replacement." x-data="{ decision: @js(old('decision', '')), replacementSource: @js(old('replacement_source', 'shop_stock')) }" class="mt-5 space-y-5">
+                <form method="POST" action="{{ route('app.rma.resolve', $claim) }}" data-confirm-title="Save customer outcome?" data-confirm-message="This records the final outcome for claim #{{ $claim->id }}. Shop stock changes only for a shop stock replacement." x-data="{ decision: @js(old('decision', '')), replacementSource: @js(old('replacement_source', 'shop_stock')), replacementProduct: @js((string) old('replacement_product_id', '')) }" class="mt-5 space-y-5">
                     @csrf
                     <div>
                         <label for="decision" class="form-label">Decision <span class="text-red-700">*</span></label>
@@ -75,13 +75,28 @@
                         </div>
                         <div x-show="replacementSource === 'shop_stock'" x-cloak>
                             <label for="replacement_product_id" class="form-label">Product from shop stock <span class="text-red-700">*</span></label>
-                            <input id="replacement_product_id" name="replacement_product_id" type="text" inputmode="numeric" list="replacement-products" value="{{ old('replacement_product_id') }}" x-bind:disabled="decision !== 'replaced' || replacementSource !== 'shop_stock'" x-bind:required="decision === 'replaced' && replacementSource === 'shop_stock'" autocomplete="off" placeholder="Choose a SKU or product" class="form-control text-base w-full" aria-describedby="replacement-help">
+                            <input id="replacement_product_id" name="replacement_product_id" type="text" inputmode="numeric" list="replacement-products" x-model="replacementProduct" x-bind:disabled="decision !== 'replaced' || replacementSource !== 'shop_stock'" x-bind:required="decision === 'replaced' && replacementSource === 'shop_stock'" autocomplete="off" placeholder="Choose a SKU or product" class="form-control text-base w-full" aria-describedby="replacement-help">
                             <datalist id="replacement-products">
                                 @foreach ($products as $product)
                                     <option value="{{ $product->id }}" label="{{ $product->sku ? $product->sku.' · ' : '' }}{{ $product->name }} · {{ $product->stock }} in stock"></option>
                                 @endforeach
                             </datalist>
-                            <p id="replacement-help" class="form-help">{{ $claim->quantity }} {{ $claim->quantity === 1 ? 'unit is' : 'units are' }} removed from shop stock when saved.</p>
+                            <p id="replacement-help" class="form-help">{{ $claim->quantity }} {{ $claim->quantity === 1 ? 'unit is' : 'units are' }} removed from shop stock when saved. Enter the quantities from the deliveries physically handed over below.</p>
+                            <fieldset class="mt-4 space-y-3">
+                                <legend class="form-label">Deliveries physically picked</legend>
+                                <p class="form-help">Use only deliveries belonging to the selected product. Expired stock and stock awaiting expiry verification cannot be handed over.</p>
+                                @foreach ($products as $product)
+                                    @foreach ($product->stockDeliveries as $delivery)
+                                        @php($pickIndex = $product->id . '_' . $delivery->id)
+                                        <div x-show="String(replacementProduct) === '{{ $product->id }}'" x-cloak x-data="{ picked: @js(old('delivery_allocations.'.$pickIndex.'.quantity', '')) }" class="rounded-lg border border-slate-200 p-3">
+                                            <label for="replacement-delivery-{{ $delivery->id }}" class="form-label">{{ $product->name }} · Delivery #{{ $delivery->id }}</label>
+                                            <p class="form-help">Received {{ $delivery->received_on?->format('M j, Y') ?? 'date unknown' }} · {{ $delivery->remaining_quantity }} available @if($delivery->lot_code) · Lot {{ $delivery->lot_code }} @endif · {{ $delivery->expires_on ? 'Expires '.$delivery->expires_on->format('M j, Y') : ($product->tracks_expiry ? 'Expiry unverified — on hold' : 'No expiry tracking') }}</p>
+                                            <input type="hidden" name="delivery_allocations[{{ $pickIndex }}][delivery_id]" value="{{ $delivery->id }}" x-bind:disabled="decision !== 'replaced' || replacementSource !== 'shop_stock' || String(replacementProduct) !== '{{ $product->id }}' || !Number(picked)">
+                                            <input id="replacement-delivery-{{ $delivery->id }}" type="number" min="0" max="{{ $delivery->remaining_quantity }}" step="1" name="delivery_allocations[{{ $pickIndex }}][quantity]" x-model="picked" x-bind:disabled="decision !== 'replaced' || replacementSource !== 'shop_stock' || String(replacementProduct) !== '{{ $product->id }}'" class="form-control mt-2 w-full sm:max-w-40" placeholder="0">
+                                        </div>
+                                    @endforeach
+                                @endforeach
+                            </fieldset>
                         </div>
                         <p x-show="replacementSource === 'manufacturer'" x-cloak class="text-sm text-slate-700">The manufacturer supplied the replacement. Shop stock is unchanged.</p>
                     </div>

@@ -25,7 +25,7 @@ beforeEach(function (): void {
 
 test('restock records actor count delta and reason and rejects a stale repeat', function (): void {
     $product = stockWorkflowProduct();
-    $data = ['movement_type' => 'restock', 'quantity' => 3, 'expected_stock' => 5, 'reason' => 'Synthetic delivery reference'];
+    $data = ['movement_type' => 'restock', 'quantity' => 3, 'expected_stock' => 5, 'reason' => 'Synthetic delivery reference', 'received_on' => now('Asia/Manila')->toDateString()];
     $log = app(MoveProductStockAction::class)->execute($product, $data, $this->inventoryAdmin);
     expect((int) $product->fresh()->stock)->toBe(8)
         ->and((int) $log->old_stock)->toBe(5)->and((int) $log->new_stock)->toBe(8)

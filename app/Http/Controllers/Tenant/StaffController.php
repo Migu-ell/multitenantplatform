@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Support\Auth\TenantPasswordChallenge;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -55,6 +56,7 @@ class StaffController extends Controller
 
         $cashiers = $staffQuery('cashier')->paginate($perPage, ['*'], 'cashiers_page')->withQueryString()->fragment('cashiers-heading');
         $technicians = $staffQuery('technician')->paginate($perPage, ['*'], 'technicians_page')->withQueryString()->fragment('technicians-heading');
+        $inventoryClerks = $staffQuery('inventory_clerk')->paginate($perPage, ['*'], 'inventory_clerks_page')->withQueryString()->fragment('inventory-clerks-heading');
         $visibleIds = $cashiers->pluck('id')->merge($technicians->pluck('id'))->all();
 
         $salesStats = Sale::selectRaw('cashier_id, COUNT(*) as total_sales, COALESCE(SUM(total_amount), 0) as total_amount')
@@ -71,7 +73,7 @@ class StaffController extends Controller
 
         $pageSummary = $buildPageSummary->forPage('staff');
 
-        return view('app.staff.index', compact('cashiers', 'technicians', 'salesStats', 'repairStats', 'search', 'status', 'sort', 'perPage', 'pageSummary'));
+        return view('app.staff.index', compact('cashiers', 'technicians', 'inventoryClerks', 'salesStats', 'repairStats', 'search', 'status', 'sort', 'perPage', 'pageSummary'));
     }
 
     public function create()
@@ -93,7 +95,10 @@ class StaffController extends Controller
             'role' => $validated['role'],
             'is_active' => true,
         ]);
-        $member->forceFill(['password_change_required' => true])->save();
+        $member->forceFill([
+            'password_change_required' => true,
+            ...$this->productPermissions($member, $validated),
+        ])->save();
 
         return redirect()->route('app.staff.index')
             ->with('success', 'Staff member created successfully.');
@@ -101,7 +106,7 @@ class StaffController extends Controller
 
     public function edit(string $id)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])
+        $member = User::whereIn('role', User::STAFF_ROLES)
             ->findOrFail($id);
         Gate::authorize('update', $member);
 
@@ -110,28 +115,39 @@ class StaffController extends Controller
 
     public function update(UpdateStaffRequest $request, string $id)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])
-            ->findOrFail($id);
-        Gate::authorize('update', $member);
-
         $validated = $request->validated();
 
-        $updates = [
-            'name' => $validated['name'],
-            'username' => $validated['username'],
-            'email' => $validated['email'] ?? null,
-            'role' => $validated['role'],
-        ];
+        DB::connection('tenant')->transaction(function () use ($id, $validated): void {
+            $member = User::whereIn('role', User::STAFF_ROLES)->lockForUpdate()->findOrFail($id);
+            Gate::authorize('update', $member);
 
-        $member->update($updates);
+            $permissions = $this->productPermissions($member, $validated);
+            $member->fill([
+                'name' => $validated['name'],
+                'username' => $validated['username'],
+                'email' => $validated['email'] ?? null,
+                'role' => $validated['role'],
+            ])->forceFill($permissions)->save();
+        });
 
         return redirect()->route('app.staff.index')
             ->with('success', 'Staff member updated successfully.');
     }
 
+    private function productPermissions(User $member, array $validated): array
+    {
+        $isClerk = $validated['role'] === 'inventory_clerk';
+        $wasClerk = $member->role === 'inventory_clerk';
+
+        return [
+            'can_create_products' => $isClerk && ($validated['can_create_products'] ?? ($wasClerk && $member->can_create_products)),
+            'can_manage_pricing' => $isClerk && ($validated['can_manage_pricing'] ?? ($wasClerk && $member->can_manage_pricing)),
+        ];
+    }
+
     public function destroy(string $id)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])
+        $member = User::whereIn('role', User::STAFF_ROLES)
             ->findOrFail($id);
         Gate::authorize('delete', $member);
 
@@ -143,7 +159,7 @@ class StaffController extends Controller
 
     public function activate(string $staff)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])->findOrFail($staff);
+        $member = User::whereIn('role', User::STAFF_ROLES)->findOrFail($staff);
         Gate::authorize('update', $member);
         $member->update(['is_active' => true]);
 
@@ -153,7 +169,7 @@ class StaffController extends Controller
 
     public function password(Request $request, string $staff)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])->findOrFail($staff);
+        $member = User::whereIn('role', User::STAFF_ROLES)->findOrFail($staff);
         Gate::authorize('update', $member);
 
         return view('app.staff.password', [
@@ -164,7 +180,7 @@ class StaffController extends Controller
 
     public function passwordCode(Request $request, string $staff, TenantPasswordChallenge $codes)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])->findOrFail($staff);
+        $member = User::whereIn('role', User::STAFF_ROLES)->findOrFail($staff);
         Gate::authorize('update', $member);
         $challenge = $codes->issue($member, 'staff_reset', $request->user());
         $request->session()->put('staff_password_challenge_'.$member->id, $challenge);
@@ -174,7 +190,7 @@ class StaffController extends Controller
 
     public function resetPassword(ConfirmPasswordCodeRequest $request, string $staff, TenantPasswordChallenge $codes)
     {
-        $member = User::whereIn('role', ['cashier', 'technician'])->findOrFail($staff);
+        $member = User::whereIn('role', User::STAFF_ROLES)->findOrFail($staff);
         Gate::authorize('update', $member);
         $data = $request->validated();
         if ($request->session()->get('staff_password_challenge_'.$member->id) !== $data['challenge_id']) {

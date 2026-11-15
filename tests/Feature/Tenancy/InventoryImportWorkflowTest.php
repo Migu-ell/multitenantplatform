@@ -12,6 +12,8 @@ use App\Jobs\CommitInventoryImport;
 use App\Models\Category;
 use App\Models\InventoryImportBatch;
 use App\Models\Product;
+use App\Models\StockDelivery;
+use App\Models\StockDeliveryMovement;
 use App\Models\StockLog;
 use App\Models\User;
 use App\Support\Tenancy\MySqlTenantIdentifier;
@@ -58,11 +60,23 @@ test('a prepared canonical batch commits once with attributed opening stock and 
         ->and(Storage::disk('local')->exists((string) $completed->report_path))->toBeTrue()
         ->and($completed->report_metadata)->not->toHaveKey('raw_rows');
 
+    $delivery = StockDelivery::query()->sole();
+    expect($delivery->product_id)->toBe(Product::query()->where('sku', 'SKU-001')->sole()->id)
+        ->and($delivery->source)->toBe('inventory_import')
+        ->and($delivery->initial_quantity)->toBe(15)
+        ->and($delivery->remaining_quantity)->toBe(15)
+        ->and($delivery->received_on)->toBeNull()
+        ->and($delivery->expires_on)->toBeNull()
+        ->and(StockDeliveryMovement::query()->sole()->stock_log_id)->toBe(StockLog::query()->sole()->id)
+        ->and(StockDeliveryMovement::query()->sole()->quantity)->toBe(15);
+
     $replayed = app(CommitInventoryImportAction::class)->execute((string) $batch->id);
 
     expect($replayed->status)->toBe(InventoryImportBatchStatus::Completed)
         ->and(Product::query()->count())->toBe(2)
-        ->and(StockLog::query()->count())->toBe(1);
+        ->and(StockLog::query()->count())->toBe(1)
+        ->and(StockDelivery::query()->count())->toBe(1)
+        ->and(StockDeliveryMovement::query()->count())->toBe(1);
 
     $reportPath = (string) $replayed->report_path;
     $replayed->forceFill([

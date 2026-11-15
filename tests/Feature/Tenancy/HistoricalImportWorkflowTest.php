@@ -13,6 +13,9 @@ use App\Models\Product;
 use App\Models\RepairJob;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StockDelivery;
+use App\Models\StockDeliveryMovement;
+use App\Models\StockLog;
 use App\Models\User;
 use App\Services\HistoricalImports\PrivateHistoricalImportStorage;
 use Carbon\CarbonImmutable;
@@ -193,6 +196,15 @@ test('fixed SQL imports past sales and only missing catalog stock without copyin
     $batch = app(PrepareHistoricalImportAction::class)->execute($batch, [], null, (int) $batch->version);
     expect($batch->preview['error_count'])->toBe(0)->and($batch->preview['new_products'])->toBe(1);
     app(ConfirmHistoricalImportAction::class)->execute($batch, $admin, (int) $batch->version, $batch->confirmation_token);
+    $delivery = StockDelivery::query()->sole();
+    expect($delivery->product_id)->toBe(Product::query()->where('sku', 'SKU-B')->sole()->id)
+        ->and($delivery->source)->toBe('historical_import')
+        ->and($delivery->initial_quantity)->toBe(7)
+        ->and($delivery->remaining_quantity)->toBe(7)
+        ->and($delivery->received_on)->toBeNull()
+        ->and($delivery->expires_on)->toBeNull()
+        ->and(StockDeliveryMovement::query()->sole()->stock_log_id)->toBe(StockLog::query()->sole()->id)
+        ->and(StockDeliveryMovement::query()->sole()->quantity)->toBe(7);
     expect($existing->fresh()->stock)->toBe(4)
         ->and($existing->fresh()->name)->toBe('Current A')
         ->and(Product::query()->where('sku', 'SKU-B')->sole()->stock)->toBe(7)

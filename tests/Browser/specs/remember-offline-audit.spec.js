@@ -64,12 +64,14 @@ test('remembered account can recover its own offline queue without sending a rea
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = await context.newPage();
     const runtime = watchRuntime(page, { expectedConsoleErrors: [/status of 401/, /status of 401/] });
-    const databaseSource = await readFile('resources/js/offline-pos-db.js', 'utf8');
+    const databaseSource = (await readFile('resources/js/offline-pos-db.js', 'utf8')).replace("'./delivery-picks'", "'/__remember-audit-delivery.js'");
+    const deliverySource = await readFile('resources/js/delivery-picks.js', 'utf8');
     const server = { mode: 'auth', stock: 10, syncRequests: [], otherWrites: [] };
 
     await context.route('**/*', async route => {
         const request = route.request();
         const pathname = new URL(request.url()).pathname;
+        if (pathname === '/__remember-audit-delivery.js') return route.fulfill({ contentType: 'application/javascript', body: deliverySource });
         if (pathname === '/__remember-audit-db.js') {
             return route.fulfill({ contentType: 'application/javascript', body: databaseSource });
         }
@@ -78,7 +80,7 @@ test('remembered account can recover its own offline queue without sending a rea
                 data: [{
                     id: 999001, name: 'Synthetic remembered queue item', sku: 'REMEMBER-SAFE',
                     price: '10.00', uom: 'piece', identity_version: identityVersion,
-                    stock: server.stock, tracks_stock: true, warranty_days: 0,
+                    stock: server.stock, tracks_stock: true, tracks_expiry: false, stock_deliveries: [{ id: 1, remaining_quantity: server.stock }], warranty_days: 0,
                     updated_at: '2026-10-09T00:00:00Z',
                 }],
                 meta: { version: `remember-safe-${server.stock}`, tax_basis_points: 0, generated_at: new Date().toISOString() },
@@ -117,7 +119,7 @@ test('remembered account can recover its own offline queue without sending a rea
         const operation = {
             client_operation_id: crypto.randomUUID(), payment_method: 'cash',
             expected_tax_basis_points: 0, discount_type: 'amount', amount_paid: '10.00', discount: null,
-            cart_items: [{ id: 999001, quantity: 1, expected_unit_price: '10.00', expected_identity_version: 'v1:' + 'a'.repeat(64) }],
+            cart_items: [{ id: 999001, quantity: 1, expected_unit_price: '10.00', expected_identity_version: 'v1:' + 'a'.repeat(64), delivery_allocations: [{ delivery_id: 1, quantity: 1 }] }],
         };
         await database.enqueueOfflineSale(state.ownerKey, operation);
         await state.refreshLocalSnapshot();

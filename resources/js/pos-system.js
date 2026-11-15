@@ -1,5 +1,8 @@
+import { eligibleDeliveries, suggestDeliveries, validateDeliveries, deliveryLabel } from './delivery-picks';
 import {
     enqueueOfflineSale,
+    readOfflineCart,
+    saveOfflineCart,
     initializeOfflinePosOwner,
     listOfflineSales,
     readCatalogSnapshot,
@@ -92,6 +95,8 @@ function normalizeProducts(products) {
                 warrantyDays: Math.max(0, Math.trunc(Number(product?.warranty_days) || 0)),
                 priceCents,
                 tracksStock: product?.tracks_stock !== false,
+                tracksExpiry: product?.tracks_expiry === true,
+                stockDeliveries: Array.isArray(product?.stock_deliveries) ? product.stock_deliveries : null,
                 stock,
                 updatedAt: product?.updated_at == null
                     ? null
@@ -111,6 +116,8 @@ function catalogProductsForStorage(products) {
         price: centsToInput(product.priceCents),
         stock: product.stock,
         tracks_stock: product.tracksStock,
+        tracks_expiry: product.tracksExpiry,
+        stock_deliveries: product.stockDeliveries,
         warranty_days: product.warrantyDays,
         updated_at: product.updatedAt,
     }));
@@ -141,6 +148,8 @@ function restoreCart(initialCart, products) {
         .map(([id, quantity]) => ({
             ...productsById.get(id),
             quantity,
+            delivery_allocations: initialCart.find((row) => Number(row.id) === id)?.delivery_allocations ?? [],
+            deliveriesConfirmed: false,
         }));
 }
 
@@ -172,6 +181,8 @@ export default function posSystem(config = {}) {
         catalogCartNotice: '',
         outbox: [],
         storageReady: false,
+        storageIssue: null,
+        discardingPreviousCarts: false,
         queueOpen: false,
         queueOpener: null,
         syncing: false,
@@ -196,6 +207,7 @@ export default function posSystem(config = {}) {
                 }
                 this.cancelScheduledRetry();
                 this.storageReady = false;
+                this.storageIssue = null;
                 this.products = [];
                 this.cart = [];
                 this.outbox = [];
@@ -276,7 +288,7 @@ export default function posSystem(config = {}) {
                 this.storageReady = true;
 
                 if (ownership.purgedMismatchedData) {
-                    this.syncMessage = 'Offline data from another signed-in account was removed from this device.';
+                    this.syncMessage = 'Refreshing the catalog for your account.';
                 }
 
                 const snapshot = await readCatalogSnapshot(this.ownerKey);
@@ -290,14 +302,22 @@ export default function posSystem(config = {}) {
                 }
             } catch (error) {
                 this.storageReady = false;
+                this.storageIssue = error?.code ?? null;
                 this.syncMessage = error?.name === 'OfflinePosOwnershipError'
-                    ? 'Pending sales belong to another account or cannot be verified. They have been kept. Sign in with the original account to recover them.'
+                    ? error.message
                     : 'Offline storage ownership could not be verified. Offline sales are disabled.';
             }
 
             if (this.storageReady) {
                 await this.refreshOutbox();
+                const draft = await readOfflineCart(this.ownerKey);
+                if (this.cart.length === 0 && Array.isArray(draft)) this.cart = draft;
                 this.rebindCartToCatalog(this.products);
+                this.$watch('cart', () => {
+                    if (this.storageReady) saveOfflineCart(this.ownerKey, this.cart).catch(() => {
+                        this.clientError = 'Your cart could not be saved for reopening. Keep this page open until checkout is saved.';
+                    });
+                });
             }
 
             if (this.online && this.storageReady) {
@@ -327,6 +347,32 @@ export default function posSystem(config = {}) {
                 return;
             }
             await this.refreshCatalog();
+        },
+
+        async discardPreviousCarts() {
+            if (this.storageIssue !== 'foreign-drafts' || !this.online
+                || this.offlineShell || this.discardingPreviousCarts) return;
+
+            this.discardingPreviousCarts = true;
+            try {
+                const confirmed = await confirmDecision({
+                    title: 'Discard previous carts?',
+                    message: 'All unfinished carts saved by the previous account in this browser will be removed. Continue only if those carts are no longer needed.',
+                });
+                if (!confirmed) return;
+                const session = await refreshOfflineSession({ ownerKey: this.ownerKey, url: this.syncUrl });
+                if (session.status !== 'ready') {
+                    this.syncMessage = session.message ?? 'Sign in again before discarding previous carts.';
+                    return;
+                }
+                await initializeOfflinePosOwner(this.ownerKey, { discardForeignDrafts: true });
+                window.location.reload();
+            } catch (error) {
+                this.syncMessage = error?.message ?? 'The saved data changed. Reload the POS to review it.';
+                this.storageIssue = error?.code ?? null;
+            } finally {
+                this.discardingPreviousCarts = false;
+            }
         },
 
         destroy() {
@@ -654,11 +700,10 @@ export default function posSystem(config = {}) {
             if (!current.tracksStock) {
                 return 100000;
             }
-            if (!this.storageReady) {
-                return Math.max(0, product.stock);
-            }
-
-            return Math.max(0, current.stock - this.reservedQuantity(product.id));
+            const eligible = this.deliveryChoices(current).reduce((total, delivery) => (
+                total + (delivery.blocked ? 0 : delivery.available)
+            ), 0);
+            return Math.min(eligible, Math.max(0, current.stock - this.reservedQuantity(product.id)));
         },
 
         rebindCartToCatalog(refreshedProducts) {
@@ -667,38 +712,15 @@ export default function posSystem(config = {}) {
             );
             const notices = [];
 
-            this.cart = this.cart.flatMap((item) => {
+            this.cart = this.cart.map((item) => {
                 const current = productsById.get(item.id);
-
                 if (!current) {
-                    notices.push(`${item.name} was removed from the cart because it is no longer available.`);
-                    return [];
+                    notices.push(`${item.name} is no longer in the catalog. Your actual picks are retained for review.`);
+                    return item;
                 }
-
-                const effectiveAvailable = current.tracksStock ? Math.max(
-                    0,
-                    current.stock - this.reservedQuantity(current.id, { includeSynced: false }),
-                ) : 100000;
-
-                if (effectiveAvailable < 1) {
-                    notices.push(`${current.name} was removed from the cart because no stock remains after queued sales.`);
-                    return [];
-                }
-
-                const quantity = Math.min(item.quantity, effectiveAvailable);
-                if (quantity < item.quantity) {
-                    notices.push(
-                        `${current.name} was reduced from ${item.quantity} to ${quantity} because only ${effectiveAvailable} remain after queued sales.`,
-                    );
-                }
-
-                if (current.priceCents !== item.priceCents) {
-                    notices.push(
-                        `${current.name} now uses the current price of ${this.formatMoney(current.priceCents)}.`,
-                    );
-                }
-
-                return [{ ...current, quantity }];
+                const error = validateDeliveries(current, item.quantity, item.delivery_allocations, this.outbox);
+                if (error) notices.push(`${item.name}: ${error}`);
+                return { ...current, quantity: item.quantity, delivery_allocations: item.delivery_allocations ?? [], deliveriesConfirmed: !error && (item.deliveriesConfirmed ?? false) };
             });
 
             this.catalogCartNotice = notices.join(' ');
@@ -912,6 +934,9 @@ export default function posSystem(config = {}) {
                 return `${productName}: price changed after this sale was saved.`;
             }
 
+            if (String(conflict.type).includes('delivery') || String(conflict.type).includes('expiry') || String(conflict.type).includes('expired')) {
+                return `${productName}${conflict.delivery_id ? ` · Delivery #${conflict.delivery_id}` : ''}: ${conflict.message ?? 'The actual saved delivery cannot be used. Keep the goods separate and ask a manager to reconcile this saved sale. Retry keeps the original picks.'}`;
+            }
             if (conflict.type === 'insufficient_stock') {
                 return `${productName}: only ${conflict.available_stock ?? 0} remain in stock.`;
             }
@@ -1086,7 +1111,9 @@ export default function posSystem(config = {}) {
                 retryAfterSeconds ?? 0,
                 Math.min(60, 5 * (2 ** Math.max(0, attempts - 1))),
             );
-            this.syncMessage = `Sync paused. Retrying in ${delaySeconds} seconds; the sale remains on this device.`;
+            this.syncMessage = this.syncState === 'awaiting-catalog'
+                ? `${this.syncMessage} Retrying in ${delaySeconds} seconds.`
+                : `Sync paused. Retrying in ${delaySeconds} seconds; the sale remains on this device.`;
             this.retryTimer = window.setTimeout(() => {
                 this.retryTimer = null;
                 this.syncQueue();
@@ -1119,6 +1146,43 @@ export default function posSystem(config = {}) {
             return false;
         },
 
+        deliveryChoices(item) {
+            const current = this.products.find((product) => product.id === item.id) ?? item;
+            return eligibleDeliveries(current, this.outbox);
+        },
+
+        deliveryDescription(item, delivery) { return deliveryLabel(item, delivery); },
+
+        pickedQuantity(item, id) {
+            return (item.delivery_allocations ?? []).find((pick) => Number(pick.delivery_id) === Number(id))?.quantity ?? 0;
+        },
+
+        adjustDeliveryQuantity(item, id, change) {
+            if (this.submitting || !this.storageReady || ![1, -1].includes(change)) return;
+            const delivery = this.deliveryChoices(item).find((row) => Number(row.id) === Number(id));
+            if (!delivery || delivery.blocked) return;
+            const current = Number(this.pickedQuantity(item, id));
+            const quantity = Number.isSafeInteger(current) && current >= 0 ? current : 0;
+            const next = Math.max(0, Math.min(delivery.available, quantity + change));
+            if (next !== current) this.setDeliveryQuantity(item, id, next);
+        },
+
+        setDeliveryQuantity(item, id, value) {
+            const quantity = Number(value);
+            item.delivery_allocations = (item.delivery_allocations ?? []).filter((pick) => Number(pick.delivery_id) !== Number(id));
+            if (quantity !== 0) item.delivery_allocations.push({ delivery_id: Number(id), quantity });
+            item.deliveriesConfirmed = false;
+        },
+
+        suggestPicks(item) {
+            item.delivery_allocations = suggestDeliveries(this.products.find((p) => p.id === item.id) ?? item, item.quantity, this.outbox);
+            item.deliveriesConfirmed = false;
+        },
+
+        deliveryError(item) {
+            return validateDeliveries(this.products.find((p) => p.id === item.id) ?? item, item.quantity, item.delivery_allocations, this.outbox);
+        },
+
         productCartQuantity(productId) {
             return this.cart.find((item) => item.id === productId)?.quantity ?? 0;
         },
@@ -1131,10 +1195,11 @@ export default function posSystem(config = {}) {
             if (!product.tracksStock) {
                 return 'Service · stock not tracked';
             }
+            if (!Array.isArray(product.stockDeliveries)) return 'Reconnect and refresh catalog for delivery details';
             const available = this.availableStock(product);
 
             if (available < 1) {
-                return 'Out of stock';
+                return product.stock < 1 ? 'Out of stock' : 'No eligible delivery · review stock or saved sales';
             }
 
             if (!this.canAddProduct(product)) {
@@ -1157,12 +1222,15 @@ export default function posSystem(config = {}) {
 
             if (existing) {
                 existing.quantity += 1;
+                existing.deliveriesConfirmed = false;
                 return;
             }
 
             this.cart.push({
                 ...product,
                 quantity: 1,
+                delivery_allocations: [],
+                deliveriesConfirmed: !product.tracksStock,
             });
         },
 
@@ -1177,6 +1245,7 @@ export default function posSystem(config = {}) {
 
             if (item && item.quantity < this.availableStock(item)) {
                 item.quantity += 1;
+                item.deliveriesConfirmed = false;
             }
         },
 
@@ -1186,6 +1255,7 @@ export default function posSystem(config = {}) {
 
             if (item && item.quantity > 1) {
                 item.quantity -= 1;
+                item.deliveriesConfirmed = false;
             }
         },
 
@@ -1197,9 +1267,10 @@ export default function posSystem(config = {}) {
                 return;
             }
 
+            item.deliveriesConfirmed = false;
             const quantity = Math.trunc(Number(value));
             item.quantity = Number.isInteger(quantity)
-                ? Math.min(this.availableStock(item), Math.max(1, quantity))
+                ? Math.max(1, Math.min(this.availableStock(item), quantity))
                 : 1;
         },
 
@@ -1265,6 +1336,7 @@ export default function posSystem(config = {}) {
                     quantity: item.quantity,
                     expected_unit_price: centsToInput(item.priceCents),
                     expected_identity_version: item.identityVersion,
+                    delivery_allocations: (item.delivery_allocations ?? []).map((pick) => ({ ...pick })),
                 })),
             };
 
@@ -1361,6 +1433,13 @@ export default function posSystem(config = {}) {
                     'Review the cart. A queued sale already reserves some of this stock.',
                     'productSearch',
                 );
+                return;
+            }
+
+            const deliveryIssue = this.cart.find((item) => this.deliveryError(item) || (item.tracksStock && !item.deliveriesConfirmed));
+            if (deliveryIssue) {
+                event.preventDefault();
+                this.failSubmission(`${deliveryIssue.name}: ${this.deliveryError(deliveryIssue) || 'Confirm that the selected deliveries match the goods picked.'}`);
                 return;
             }
 

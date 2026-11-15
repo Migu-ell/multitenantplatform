@@ -28,8 +28,8 @@ class InventoryExportController extends Controller
                     CsvExport::writeRow($stream, [
                         $product->sku, $product->name, $product->category?->name ?? 'Uncategorized', $product->uom,
                         $product->tracks_stock ? $product->stock : '', $product->tracks_stock ? 'Yes' : 'No',
-                        $product->tracks_stock ? $product->low_stock_threshold : '', $product->price,
-                        $product->is_active ? 'Active' : 'Archived', $generatedAt->format('Y-m-d H:i:s P'),
+                        $product->tracks_stock ? $product->low_stock_threshold : '', $product->is_draft ? '' : $product->price,
+                        $product->is_draft ? 'Draft' : ($product->is_active ? 'Active' : 'Archived'), $generatedAt->format('Y-m-d H:i:s P'),
                     ]);
                 }
                 fclose($stream);

@@ -37,6 +37,7 @@ use App\Http\Controllers\Tenant\SaleReceiptPdfController;
 use App\Http\Controllers\Tenant\SalesReportController;
 use App\Http\Controllers\Tenant\SettingsController;
 use App\Http\Controllers\Tenant\StaffController;
+use App\Http\Controllers\Tenant\StockDeliveryController;
 use App\Http\Middleware\EnsureHistoricalImportsEnabled;
 use Illuminate\Support\Facades\Route;
 
@@ -111,7 +112,7 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/settings', [SettingsController::class, 'index'])
-        ->middleware('role:shop_admin,cashier,technician')->name('settings.index');
+        ->middleware('role:shop_admin,cashier,technician,inventory_clerk')->name('settings.index');
 
     Route::middleware('role:shop_admin')->group(function (): void {
         Route::get('/repair-jobs/{repairJob}/customer-contact/{customer}/edit', [RepairCustomerContactController::class, 'edit'])
@@ -131,10 +132,8 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
         Route::get('/sales/reports/print', [SalesReportController::class, 'printable'])->name('sales.reports.print');
         Route::get('/sales/reports/csv', [SalesReportController::class, 'csv'])->name('sales.reports.csv');
         Route::resource('products', ProductController::class)
-            ->except(['show'])
-            ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
-        Route::post('/products/{product}/stock', [ProductController::class, 'moveStock'])
-            ->middleware('throttle:tenant-writes')->name('products.stock');
+            ->only(['destroy'])
+            ->middlewareFor('destroy', 'throttle:tenant-writes');
         Route::resource('customers', CustomerController::class)
             ->except(['show'])
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
@@ -186,6 +185,25 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
         Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
             ->middleware('throttle:tenant-writes')
             ->name('settings.appearance.update');
+        Route::put('/settings/stock-movement', [SettingsController::class, 'updateStockMovement'])
+            ->middleware('throttle:tenant-writes')
+            ->name('settings.stock-movement.update');
+        Route::put('/settings/stock-review', [SettingsController::class, 'updateStockReview'])
+            ->middleware('throttle:tenant-writes')->name('settings.stock-review.update');
+        Route::post('/products/{product}/deliveries/{delivery}/verify', [StockDeliveryController::class, 'verify'])
+            ->middleware('throttle:tenant-writes')->name('deliveries.verify');
+        Route::put('/products/{product}/deliveries/{delivery}/clearance', [StockDeliveryController::class, 'clearance'])
+            ->middleware('throttle:tenant-writes')->name('deliveries.clearance');
+    });
+
+    Route::middleware('role:shop_admin,inventory_clerk')->group(function (): void {
+        Route::get('/inventory/deliveries', [StockDeliveryController::class, 'index'])->name('deliveries.index');
+        Route::get('/products/{product}/deliveries/{delivery}', [StockDeliveryController::class, 'show'])->name('deliveries.show');
+        Route::resource('products', ProductController::class)
+            ->only(['index', 'create', 'store', 'edit', 'update'])
+            ->middlewareFor(['store', 'update'], 'throttle:tenant-writes');
+        Route::post('/products/{product}/stock', [ProductController::class, 'moveStock'])
+            ->middleware('throttle:tenant-writes')->name('products.stock');
     });
 
     Route::middleware('role:shop_admin,cashier')->group(function (): void {

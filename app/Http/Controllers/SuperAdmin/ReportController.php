@@ -116,7 +116,7 @@ class ReportController extends Controller
             'tenant_id' => ['nullable', 'string', Rule::exists('central.tenants', 'id')],
             'status' => ['nullable', Rule::in(BuildTenantActivityReport::STATUSES)],
             'event_type' => ['nullable', Rule::in(array_keys(BuildTenantActivityReport::TYPES))],
-            'actor_role' => ['nullable', Rule::in(['shop_admin', 'cashier', 'technician'])],
+            'actor_role' => ['nullable', Rule::in(['shop_admin', 'cashier', 'technician', 'inventory_clerk'])],
             'outcome' => ['nullable', Rule::in(['completed', 'failed', 'validation_failed', 'queued'])],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],

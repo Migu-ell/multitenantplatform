@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Actions\Dashboard\BuildTenantPageSummary;
+use App\Actions\Sales\BuildOfflineCatalogAction;
 use App\Actions\Sales\BuildOfflineOwnerKeyAction;
 use App\Actions\Sales\RecordSaleAction;
 use App\Http\Controllers\Controller;
@@ -62,8 +63,9 @@ class SaleController extends Controller
         $offlineOwnerKey = $buildOfflineOwnerKey->execute(tenant(), auth('web')->user());
         $taxBasisPoints = $tenantSalesTax->currentBasisPoints();
         $products = Product::where('is_active', true)
-            ->with('category')
-            ->get(['id', 'sku', 'name', 'price', 'stock', 'tracks_stock', 'warranty_days', 'uom', 'category_id'])
+            ->where('is_draft', false)
+            ->with(['category', 'stockDeliveries' => fn ($query) => $query->where('remaining_quantity', '>', 0)->orderBy('expires_on')->orderBy('received_on')->orderBy('id')])
+            ->get(['id', 'sku', 'name', 'price', 'stock', 'tracks_stock', 'tracks_expiry', 'warranty_days', 'uom', 'category_id'])
             ->map(function ($product) {
                 return [
                     'id' => $product->id,
@@ -72,6 +74,8 @@ class SaleController extends Controller
                     'price' => (float) $product->price,
                     'stock' => (int) $product->stock,
                     'tracks_stock' => $product->tracks_stock,
+                    'tracks_expiry' => (bool) $product->tracks_expiry,
+                    'stock_deliveries' => BuildOfflineCatalogAction::deliveries($product),
                     'warranty_days' => (int) $product->warranty_days,
                     'uom' => $product->uom,
                     'identity_version' => ProductSaleIdentity::version($product),
@@ -86,7 +90,7 @@ class SaleController extends Controller
             ->limit(5)
             ->get();
 
-        $lowStockProducts = Product::where('tracks_stock', true)->where('is_active', true)->whereColumn('stock', '<=', 'low_stock_threshold')
+        $lowStockProducts = Product::where('tracks_stock', true)->where('is_active', true)->where('is_draft', false)->whereColumn('stock', '<=', 'low_stock_threshold')
             ->orderBy('stock', 'asc')
             ->limit(5)
             ->get();

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Sales;
 
+use App\Actions\Inventory\DeliveryLedger;
 use App\Exceptions\Sales\OfflineSaleConflict;
 use App\Models\Product;
 use App\Models\Sale;
@@ -23,6 +24,7 @@ class RecordSaleAction
 
     public function __construct(
         private readonly TenantSalesTax $tenantSalesTax,
+        private readonly DeliveryLedger $deliveryLedger,
     ) {}
 
     public function execute(
@@ -109,7 +111,7 @@ class RecordSaleAction
             foreach ($quantities as $productId => $quantity) {
                 $product = $products->get($productId);
 
-                if (! $product->is_active || ($product->tracks_stock && $product->stock < $quantity)) {
+                if (! $product->is_active || $product->is_draft || ($product->tracks_stock && $product->stock < $quantity)) {
                     throw ValidationException::withMessages(['cart_items' => 'One or more cart items are unavailable or out of stock.']);
                 }
 
@@ -200,11 +202,23 @@ class RecordSaleAction
                     continue;
                 }
 
+                $this->deliveryLedger->ensureOpening($product);
+                $rows = collect($validated['cart_items'])->where('id', $product->id);
+                $allocations = $rows->contains(fn (array $row) => array_key_exists('delivery_allocations', $row))
+                    ? $rows->flatMap(fn (array $row) => $row['delivery_allocations'] ?? [])->groupBy('delivery_id')
+                        ->map(fn ($picks, $deliveryId) => ['delivery_id' => (int) $deliveryId, 'quantity' => (int) $picks->sum('quantity')])->values()->all()
+                    : null;
+                if ($offlineContext !== null && $occurredAt === null && ($product->tracks_expiry
+                    || $product->stockDeliveries()->where(fn ($query) => $query->whereNotNull('received_on')->orWhereNotNull('expires_on'))->lockForUpdate()->first(['id']) !== null)) {
+                    throw OfflineSaleConflict::sale([['type' => 'delivery_sale_time_missing', 'product_id' => (int) $product->id,
+                        'message' => 'This older saved sale has no checkout time. Keep it saved for manager review.']]);
+                }
+
                 $oldStock = (int) $product->stock;
                 $newStock = $oldStock - $item['quantity'];
                 $product->update(['stock' => $newStock]);
 
-                StockLog::create([
+                $stockLog = StockLog::create([
                     'product_id' => $product->id,
                     'action_by' => $cashier->id,
                     'old_stock' => $oldStock,
@@ -213,6 +227,17 @@ class RecordSaleAction
                     'action_type' => 'sale',
                     'note' => 'Sale #'.$sale->id,
                 ]);
+                try {
+                    $this->deliveryLedger->consume($product, $stockLog, $allocations, $occurredAt, true);
+                } catch (ValidationException $exception) {
+                    if ($offlineContext === null) {
+                        throw $exception;
+                    }
+                    throw OfflineSaleConflict::sale([['type' => 'delivery_allocation_conflict', 'product_id' => (int) $product->id,
+                        'delivery_ids' => array_column($allocations ?? [], 'delivery_id'),
+                        'delivery_id' => count($allocations ?? []) === 1 ? $allocations[0]['delivery_id'] : null,
+                        'message' => collect($exception->errors())->flatten()->first()]]);
+                }
             }
 
             return $sale;
@@ -267,7 +292,7 @@ class RecordSaleAction
                 ];
             }
 
-            if (! $product->is_active) {
+            if (! $product->is_active || $product->is_draft) {
                 $conflicts[] = [
                     'type' => 'product_inactive',
                     'product_id' => (int) $productId,

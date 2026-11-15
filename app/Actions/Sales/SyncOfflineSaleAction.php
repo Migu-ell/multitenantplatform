@@ -83,6 +83,8 @@ final class SyncOfflineSaleAction
         $expectedUnitPriceCents = [];
         $expectedIdentityVersions = [];
         $hasIdentity = false;
+        $allocations = [];
+        $hasAllocations = false;
 
         foreach ($validated['cart_items'] ?? [] as $index => $row) {
             if (! is_array($row)) {
@@ -92,6 +94,17 @@ final class SyncOfflineSaleAction
             }
 
             $productId = (int) ($row['id'] ?? 0);
+            if (array_key_exists('delivery_allocations', $row)) {
+                $hasAllocations = true;
+                foreach ($row['delivery_allocations'] as $pick) {
+                    $deliveryId = (int) ($pick['delivery_id'] ?? 0);
+                    $picked = (int) ($pick['quantity'] ?? 0);
+                    if ($deliveryId < 1 || $picked < 1 || $picked > 100_000) {
+                        throw ValidationException::withMessages(['cart_items' => 'Choose valid delivery quantities.']);
+                    }
+                    $allocations[$productId][$deliveryId] = ($allocations[$productId][$deliveryId] ?? 0) + $picked;
+                }
+            }
             $quantity = (int) ($row['quantity'] ?? 0);
             if ($productId < 1 || $quantity < 1) {
                 throw ValidationException::withMessages([
@@ -155,6 +168,18 @@ final class SyncOfflineSaleAction
             if ($hasIdentity) {
                 $items[array_key_last($items)]['expected_identity_version'] = $expectedIdentityVersions[$productId];
             }
+        }
+
+        if ($hasAllocations) {
+            foreach ($items as &$item) {
+                $picks = $allocations[$item['product_id']] ?? [];
+                ksort($picks, SORT_NUMERIC);
+                $item['delivery_allocations'] = [];
+                foreach ($picks as $deliveryId => $quantity) {
+                    $item['delivery_allocations'][] = ['delivery_id' => (int) $deliveryId, 'quantity' => $quantity];
+                }
+            }
+            unset($item);
         }
 
         $canonical = [

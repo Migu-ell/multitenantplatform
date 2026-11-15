@@ -43,6 +43,25 @@
                         @endif
                         <form action="{{ route('app.quotations.convert', $quotation) }}" method="POST" class="space-y-4" x-data="{ paid: {{ Illuminate\Support\Js::from(old('amount_paid', $quotation->total_amount)) }}, total: {{ Illuminate\Support\Js::from((float) $quotation->total_amount) }} }" data-confirm-title="Record cash sale?" data-confirm-message="Record a ₱{{ number_format($quotation->total_amount, 2) }} cash sale for {{ $quotation->customer_name ?? 'Walk-in customer' }}. Check the cash received and change before finalizing.">
                             @csrf
+                            @foreach(($deliveryProducts ?? collect()) as $deliveryProduct)
+                                @if($deliveryProduct['tracks_stock'])
+                                    @php($requiredDeliveryQuantity = $quotation->items->where('product_id', $deliveryProduct['id'])->sum('quantity'))
+                                    <fieldset class="space-y-3 border-t border-slate-200 pt-4">
+                                        <legend class="font-semibold text-slate-900">{{ $deliveryProduct['name'] }} · pick {{ $requiredDeliveryQuantity }}</legend>
+                                        <p class="text-sm text-slate-600">Enter the actual quantities picked. Split the quantity across deliveries when needed. Earliest eligible expiry, then oldest received, is recommended.</p>
+                                        @foreach(collect($deliveryProduct['stock_deliveries'])->sortBy(fn ($delivery) => ($deliveryProduct['tracks_expiry'] ? ($delivery['expires_on'] ?? '9999') : '') . ($delivery['received_on'] ?? '9999')) as $delivery)
+                                            @php($shopDay = now('Asia/Manila')->toDateString())
+                                            @php($deliveryBlocked = ($delivery['received_on'] && $delivery['received_on'] > $shopDay) || ($delivery['expires_on'] && $delivery['expires_on'] < $shopDay) || ($deliveryProduct['tracks_expiry'] && ! $delivery['expires_on']))
+                                            <label class="flex items-start justify-between gap-3 text-sm text-slate-800">
+                                                <span>Delivery #{{ $delivery['id'] }}{{ $delivery['lot_code'] ? ' · Lot '.$delivery['lot_code'] : '' }}<br>{{ $delivery['received_on'] ? 'Received '.$delivery['received_on'] : 'Received date unknown' }} · {{ $delivery['expires_on'] ? 'Expires '.$delivery['expires_on'] : ($deliveryProduct['tracks_expiry'] ? 'Expiry date missing' : 'Expiry not tracked') }}<br>{{ $deliveryBlocked ? 'Cannot sell · separate for review' : $delivery['remaining_quantity'].' available' }}</span>
+                                                <input type="hidden" name="delivery_allocations[{{ $deliveryProduct['id'] }}][{{ $delivery['id'] }}][delivery_id]" value="{{ $delivery['id'] }}" @disabled($deliveryBlocked)>
+                                                <input type="number" name="delivery_allocations[{{ $deliveryProduct['id'] }}][{{ $delivery['id'] }}][quantity]" value="{{ old('delivery_allocations.'.$deliveryProduct['id'].'.'.$delivery['id'].'.quantity', 0) }}" min="0" max="{{ $delivery['remaining_quantity'] }}" step="1" @disabled($deliveryBlocked) aria-label="Quantity picked from delivery {{ $delivery['id'] }} for {{ $deliveryProduct['name'] }}" class="form-control min-h-11 w-20 shrink-0 px-2">
+                                            </label>
+                                        @endforeach
+                                        @if(count($deliveryProduct['stock_deliveries']) === 0)<p class="text-sm text-red-800">No delivery stock is available. Ask the inventory clerk to verify this product before recording the sale.</p>@endif
+                                    </fieldset>
+                                @endif
+                            @endforeach
                             <label class="block font-medium text-slate-800">Cash received (₱)
                                 <input type="number" name="amount_paid" step="0.01" min="{{ $quotation->total_amount }}" required x-model="paid" class="mt-1 block w-full rounded-lg border-gray-300 sm:max-w-xs">
                             </label>

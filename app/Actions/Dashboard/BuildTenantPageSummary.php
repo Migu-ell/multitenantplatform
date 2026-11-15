@@ -45,8 +45,8 @@ final class BuildTenantPageSummary
     private function products(CarbonImmutable $start, CarbonImmutable $end): array
     {
         return [
-            $this->stat('Active Products', Product::query()->where('is_active', true)->count(), 'Available in this shop'),
-            $this->stat('Low Stock', Product::query()->where('is_active', true)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'At or below the alert threshold'),
+            $this->stat('Active Products', Product::query()->where('is_active', true)->where('is_draft', false)->count(), 'Available in this shop'),
+            $this->stat('Low Stock', Product::query()->where('is_active', true)->where('is_draft', false)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'At or below the alert threshold'),
             $this->stat('Stock Moves Today', StockLog::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Recorded today'),
         ];
     }
@@ -111,10 +111,10 @@ final class BuildTenantPageSummary
 
     private function staff(CarbonImmutable $start, CarbonImmutable $end): array
     {
-        $staff = User::query()->whereIn('role', ['cashier', 'technician']);
+        $staff = User::query()->whereIn('role', User::STAFF_ROLES);
 
         return [
-            $this->stat('Active Staff', (clone $staff)->where('is_active', true)->count(), 'Cashiers and technicians'),
+            $this->stat('Active Staff', (clone $staff)->where('is_active', true)->count(), 'Cashiers, technicians and inventory clerks'),
             $this->stat('New This Month', (clone $staff)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added this month'),
             $this->stat('Inactive Staff', (clone $staff)->where('is_active', false)->count(), 'Accounts currently disabled'),
         ];
@@ -127,7 +127,7 @@ final class BuildTenantPageSummary
         return [
             $this->stat('Sales Today', $sales->count(), 'Transactions today'),
             $this->stat('Revenue Today', $this->money((clone $sales)->sum('total_amount')), 'Based on sale occurrence time'),
-            $this->stat('Low Stock', Product::query()->where('is_active', true)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'Products needing attention'),
+            $this->stat('Low Stock', Product::query()->where('is_active', true)->where('is_draft', false)->where('tracks_stock', true)->whereColumn('stock', '<=', 'low_stock_threshold')->count(), 'Products needing attention'),
         ];
     }
 

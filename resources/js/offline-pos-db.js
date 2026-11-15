@@ -1,3 +1,4 @@
+import { validateDeliveries } from './delivery-picks';
 const DATABASE_VERSION = 2;
 const DATABASE_NAME = 'magjp-pos-offline';
 const OBSOLETE_DATABASE_NAMES = [
@@ -10,6 +11,7 @@ const ACTIVE_OWNER_STORAGE_KEY = 'magjp:offline-pos-active-owner';
 const AUTH_CONTEXT_STORAGE_KEY = 'magjp:offline-pos-auth-context';
 const WORKSTATION_STORAGE_KEY = 'magjp:offline-pos-workstation:v1';
 const MUTATION_STORAGE_KEY = 'magjp:offline-pos-changed';
+const CART_TAB_SESSION_KEY = 'magjp:offline-pos-cart-tab';
 
 const STORES = {
     catalog: 'catalog',
@@ -67,9 +69,10 @@ window.addEventListener('storage', (event) => {
 });
 
 export class OfflinePosOwnershipError extends Error {
-    constructor(message = 'Offline POS data belongs to a different signed-in account.') {
+    constructor(message = 'Offline POS data belongs to a different signed-in account.', code = 'unverified') {
         super(message);
         this.name = 'OfflinePosOwnershipError';
+        this.code = code;
     }
 }
 
@@ -94,7 +97,7 @@ function assertOwnerKey(ownerKey) {
 
 function assertActiveOwner(ownerKey) {
     if (window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY) !== ownerKey) {
-        throw new OfflinePosOwnershipError('This account is not the active offline workstation owner.');
+        throw new OfflinePosOwnershipError('Another tab changed the selling account. Reload the POS for the current account.');
     }
 }
 
@@ -102,7 +105,7 @@ function assertUnchangedAuthContext(ownerKey, initialContext) {
     const currentContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
     if (currentContext !== initialContext
         || (currentContext && !currentContext.startsWith(`${ownerKey}:`))) {
-        throw new OfflinePosOwnershipError('The signed-in account changed while offline storage was opening.');
+        throw new OfflinePosOwnershipError('The signed-in account changed in another tab. Reload the POS for the current account.');
     }
 }
 
@@ -258,15 +261,106 @@ async function assertDatabaseOwner(ownerKey, requireActive = true) {
     return { database, ownerKey: normalizedOwnerKey };
 }
 
-async function writeOwnerRecord(database, ownerKey) {
-    const transaction = database.transaction(STORES.meta, 'readwrite');
-    transaction.objectStore(STORES.meta).put({
-        key: OWNER_META_KEY,
-        owner_key: ownerKey,
-        schema_version: DATABASE_VERSION,
-        initialized_at: new Date().toISOString(),
-    });
-    await transactionComplete(transaction);
+async function claimOfflinePosOwner(database, ownerKey, initialAuthContext, requireActive, discardForeignDrafts) {
+    const transaction = database.transaction(Object.values(STORES), 'readwrite');
+    const completed = transactionComplete(transaction);
+    const meta = transaction.objectStore(STORES.meta);
+    const catalog = transaction.objectStore(STORES.catalog);
+    const outbox = transaction.objectStore(STORES.outbox);
+    const metadata = meta.getAll();
+    const catalogTotal = catalog.count();
+    const outboxTotal = outbox.count();
+    let rejectionReason;
+    let purgedMismatchedData = false;
+
+    metadata.addEventListener('success', () => {
+        const records = metadata.result;
+        const previousOwner = records.find(({ key }) => key === OWNER_META_KEY);
+        const previousOwnerKey = previousOwner?.owner_key;
+        const hasKnownOwner = typeof previousOwnerKey === 'string' && /^[a-f0-9]{64}$/.test(previousOwnerKey);
+        const catalogOwned = hasKnownOwner ? catalog.index('owner_key').count(previousOwnerKey) : null;
+        const outboxOwned = hasKnownOwner ? outbox.index('owner_key').count(previousOwnerKey) : null;
+        // The count requests and any replacement run in the same transaction
+        // as checkout writes. Even an unowned outbox entry prevents replacement.
+        (outboxOwned ?? outboxTotal).addEventListener('success', () => {
+            try {
+                assertUnchangedAuthContext(ownerKey, initialAuthContext);
+                if (requireActive) {
+                    assertActiveOwner(ownerKey);
+                }
+
+                const isEmpty = records.length === 0 && catalogTotal.result === 0 && outboxTotal.result === 0;
+                const isConsistentlyOwned = hasKnownOwner
+                    && catalogOwned.result === catalogTotal.result
+                    && outboxOwned.result === outboxTotal.result
+                    && records.every((record) => record.owner_key === previousOwnerKey);
+
+                if (isConsistentlyOwned && previousOwnerKey === ownerKey) {
+                    return;
+                }
+
+                const hasKnownMetadata = records.every(({ key, cart }) => (
+                    key === OWNER_META_KEY || key === 'catalog'
+                    || (typeof key === 'string' && key.startsWith('cart-draft:') && Array.isArray(cart))
+                ));
+                const hasPopulatedDrafts = records.some(({ key, cart }) => (
+                    typeof key === 'string' && key.startsWith('cart-draft:')
+                    && Array.isArray(cart) && cart.length > 0
+                ));
+                const canReplaceCache = isConsistentlyOwned
+                    && previousOwner.schema_version === DATABASE_VERSION
+                    && !requireActive
+                    && window.navigator.onLine
+                    && Boolean(initialAuthContext)
+                    && outboxTotal.result === 0
+                    && hasKnownMetadata
+                    && (discardForeignDrafts === true || !hasPopulatedDrafts);
+
+                if (!isEmpty && !canReplaceCache) {
+                    if (isConsistentlyOwned && previousOwnerKey !== ownerKey) {
+                        if (outboxTotal.result > 0) {
+                            throw new OfflinePosOwnershipError(
+                                'Another account has saved sales in this browser. Sign in with the original account to sync or review them, or use a separate browser profile for this account.',
+                            );
+                        }
+                        if (previousOwner.schema_version === DATABASE_VERSION
+                            && hasKnownMetadata && hasPopulatedDrafts) {
+                            throw new OfflinePosOwnershipError(
+                                'Another account has saved carts in this browser. Return to that account to review them, or discard its unfinished carts to use this account.',
+                                'foreign-drafts',
+                            );
+                        }
+                    }
+                    throw new OfflinePosOwnershipError(
+                        'This browser has saved data whose ownership cannot be verified. Keep this browser data and ask the shop administrator to review it.',
+                    );
+                }
+
+                if (canReplaceCache) {
+                    catalog.clear();
+                    meta.clear();
+                    purgedMismatchedData = true;
+                }
+
+                meta.put({
+                    key: OWNER_META_KEY,
+                    owner_key: ownerKey,
+                    schema_version: DATABASE_VERSION,
+                    initialized_at: new Date().toISOString(),
+                });
+            } catch (error) {
+                rejectionReason = error;
+                transaction.abort();
+            }
+        }, { once: true });
+    }, { once: true });
+
+    try {
+        await completed;
+    } catch (error) {
+        throw rejectionReason ?? error;
+    }
+    return purgedMismatchedData;
 }
 
 export function rememberOfflineOwnerKey(ownerKey) {
@@ -286,15 +380,19 @@ export function recalledOfflineOwnerKey() {
     }
 }
 
-export function forgetOfflineOwnerKey() {
+export function forgetOfflineOwnerKey(expectedOwnerKey = null) {
     window.sessionStorage.removeItem(OWNER_SESSION_KEY);
+    if (expectedOwnerKey !== null
+        && window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY) !== expectedOwnerKey) {
+        return;
+    }
     window.localStorage.removeItem(ACTIVE_OWNER_STORAGE_KEY);
     window.localStorage.removeItem(WORKSTATION_STORAGE_KEY);
     announceActiveOwner(null);
 }
 
-export function clearOfflineWorkstation() {
-    forgetOfflineOwnerKey();
+export function clearOfflineWorkstation(expectedOwnerKey = null) {
+    forgetOfflineOwnerKey(expectedOwnerKey);
 }
 
 export function noteAuthenticatedOfflineOwner(ownerKey) {
@@ -315,7 +413,7 @@ export function invalidateOfflineWorkstationForAuthenticatedOwner(ownerKey) {
     const normalizedOwnerKey = assertOwnerKey(ownerKey);
     const activeOwner = window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY);
     if (activeOwner && activeOwner !== normalizedOwnerKey) {
-        clearOfflineWorkstation();
+        clearOfflineWorkstation(activeOwner);
     }
 }
 
@@ -380,7 +478,7 @@ export async function readOfflineWorkstation() {
         workstation.catalogUrl = sameOriginEndpoint(workstation.catalogUrl, '/sales/offline-catalog');
         workstation.syncUrl = sameOriginEndpoint(workstation.syncUrl, '/sales/offline-sync');
     } catch {
-        clearOfflineWorkstation();
+        clearOfflineWorkstation(activeOwner);
         throw new OfflinePosOwnershipError('Offline workstation ownership could not be verified.');
     }
 
@@ -388,7 +486,7 @@ export async function readOfflineWorkstation() {
         await assertDatabaseOwner(activeOwner);
     } catch (error) {
         if (error instanceof OfflinePosOwnershipError) {
-            clearOfflineWorkstation();
+            clearOfflineWorkstation(activeOwner);
         }
         throw error;
     }
@@ -418,7 +516,7 @@ export async function offlinePosDatabaseOwnerMatches(ownerKey) {
     return true;
 }
 
-export async function initializeOfflinePosOwner(ownerKey, { requireActive = false } = {}) {
+export async function initializeOfflinePosOwner(ownerKey, { requireActive = false, discardForeignDrafts = false } = {}) {
     const normalizedOwnerKey = assertOwnerKey(ownerKey);
     const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
     assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
@@ -429,60 +527,37 @@ export async function initializeOfflinePosOwner(ownerKey, { requireActive = fals
 
     for (const obsoleteName of OBSOLETE_DATABASE_NAMES) {
         if (names.includes(obsoleteName)) {
-            clearOfflineWorkstation();
+            clearOfflineWorkstation(normalizedOwnerKey);
             throw new OfflinePosOwnershipError(
                 'Older offline storage requires review before this device can be used.',
             );
         }
     }
 
-    const database = await openDatabase();
-    const owner = await readOwnerRecord(database);
-
-    if (owner?.owner_key === normalizedOwnerKey) {
-        try {
-            await assertDatabaseOwner(normalizedOwnerKey, false);
-        } catch (error) {
-            if (error instanceof OfflinePosOwnershipError) {
-                clearOfflineWorkstation();
-            }
-            throw error;
-        }
-        if (requireActive) {
-            assertActiveOwner(normalizedOwnerKey);
-        }
-        assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
-        rememberOfflineOwnerKey(normalizedOwnerKey);
-        return { purgedMismatchedData: false };
-    }
-
-    const transaction = database.transaction(Object.values(STORES), 'readonly');
-    const counts = await Promise.all([
-        requestResult(transaction.objectStore(STORES.catalog).count()),
-        requestResult(transaction.objectStore(STORES.meta).count()),
-        requestResult(transaction.objectStore(STORES.outbox).count()),
-        transactionComplete(transaction),
-    ]);
-    if (counts.some((count) => count > 0)) {
-        clearOfflineWorkstation();
-        throw new OfflinePosOwnershipError(
-            'Offline data belongs to another account or cannot be verified. Saved data is preserved.',
+    let purgedMismatchedData;
+    try {
+        purgedMismatchedData = await claimOfflinePosOwner(
+            await openDatabase(), normalizedOwnerKey, initialAuthContext, requireActive, discardForeignDrafts,
         );
+    } catch (error) {
+        if (error instanceof OfflinePosOwnershipError) {
+            clearOfflineWorkstation(normalizedOwnerKey);
+        }
+        throw error;
     }
 
-    await writeOwnerRecord(database, normalizedOwnerKey);
     if (requireActive) {
         assertActiveOwner(normalizedOwnerKey);
     }
     assertUnchangedAuthContext(normalizedOwnerKey, initialAuthContext);
     rememberOfflineOwnerKey(normalizedOwnerKey);
 
-    return { purgedMismatchedData: false };
+    return { purgedMismatchedData };
 }
 
 // Every write decision reads shared owner/catalog/outbox state inside the same
 // transaction. Network requests must finish before opening this transaction.
-async function writeOwnedData(ownerKey, mutate) {
+async function writeOwnedData(ownerKey, mutate, { announce = true } = {}) {
     const owned = await assertDatabaseOwner(ownerKey);
     const initialAuthContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
     const transaction = owned.database.transaction(Object.values(STORES), 'readwrite');
@@ -524,7 +599,7 @@ async function writeOwnedData(ownerKey, mutate) {
     } catch (error) {
         throw rejectionReason ?? error;
     }
-    announceMutation(owned.ownerKey);
+    if (announce) announceMutation(owned.ownerKey);
     return result;
 }
 
@@ -650,6 +725,7 @@ export async function enqueueOfflineSale(ownerKey, operation, localMetadata = {}
             throw new OfflinePosCheckoutError('Add at least one product before completing the sale.');
         }
         const quantities = new Map();
+        const checkedDeliveryLines = [];
         operation.cart_items.forEach((item) => {
             const id = Number(item.id);
             const product = catalog.get(id);
@@ -664,6 +740,9 @@ export async function enqueueOfflineSale(ownerKey, operation, localMetadata = {}
                 || item.expected_identity_version !== product.identity_version) {
                 throw new OfflinePosCheckoutError(`The name or selling unit for ${product.name} could not be verified. Reconnect, refresh the catalog and review your retained cart.`);
             }
+            const deliveryError = validateDeliveries(product, item.quantity, item.delivery_allocations, [...records.outbox, { cart_items: checkedDeliveryLines }]);
+            if (deliveryError) throw new OfflinePosCheckoutError(`${product.name}: ${deliveryError}`);
+            checkedDeliveryLines.push(item);
             quantities.set(id, (quantities.get(id) ?? 0) + item.quantity);
         });
         quantities.forEach((quantity, id) => {
@@ -680,6 +759,7 @@ export async function enqueueOfflineSale(ownerKey, operation, localMetadata = {}
             }
         });
         const now = new Date().toISOString();
+        stores.meta.delete(cartDraftKey());
         stores.outbox.add({
             ...operation,
             local_metadata: {
@@ -828,8 +908,10 @@ export async function purgeOfflinePosData(ownerKey) {
         const owned = await assertDatabaseOwner(normalizedOwnerKey, false);
         const transaction = owned.database.transaction(Object.values(STORES), 'readwrite');
         let hasPendingSales = false;
+        const ownerRequest = transaction.objectStore(STORES.meta).get(OWNER_META_KEY);
         const countRequest = transaction.objectStore(STORES.outbox).count();
         countRequest.addEventListener('success', () => {
+            if (ownerRequest.result?.owner_key !== normalizedOwnerKey) return;
             if (countRequest.result > 0) {
                 hasPendingSales = true;
                 transaction.abort();
@@ -850,5 +932,39 @@ export async function purgeOfflinePosData(ownerKey) {
         }
     }
 
-    forgetOfflineOwnerKey();
+    if (window.localStorage.getItem(ACTIVE_OWNER_STORAGE_KEY) === normalizedOwnerKey) {
+        forgetOfflineOwnerKey();
+    }
+}
+
+function cartDraftKey() {
+    let tabId = window.sessionStorage.getItem(CART_TAB_SESSION_KEY);
+    if (!tabId) {
+        tabId = window.crypto.randomUUID();
+        window.sessionStorage.setItem(CART_TAB_SESSION_KEY, tabId);
+    }
+    return `cart-draft:${tabId}`;
+}
+
+export async function readOfflineCart(ownerKey) {
+    const owned = await assertDatabaseOwner(ownerKey);
+    const authContext = window.localStorage.getItem(AUTH_CONTEXT_STORAGE_KEY);
+    const transaction = owned.database.transaction(STORES.meta, 'readonly');
+    const [record] = await Promise.all([requestResult(transaction.objectStore(STORES.meta).get(cartDraftKey())), transactionComplete(transaction)]);
+    assertActiveOwner(owned.ownerKey);
+    assertUnchangedAuthContext(owned.ownerKey, authContext);
+    return record?.owner_key === owned.ownerKey ? record.cart : null;
+}
+
+export async function saveOfflineCart(ownerKey, cart) {
+    // Capture now: Alpine proxies must never be handed to IndexedDB.
+    const copy = JSON.parse(JSON.stringify(cart));
+    return writeOwnedData(ownerKey, (stores, records, normalizedOwnerKey) => {
+        const key = cartDraftKey();
+        if (copy.length) {
+            stores.meta.put({ key, owner_key: normalizedOwnerKey, cart: copy });
+        } else {
+            stores.meta.delete(key);
+        }
+    }, { announce: false });
 }

@@ -2,7 +2,7 @@
     <div class="max-w-7xl mx-auto">
         <div class="mb-6">
             <x-page-summary-hero page="staff" eyebrow="Shop Staff" title="Staff"
-                                 description="Cashier sales and assigned repairs" :stats="$pageSummary">
+                                 description="Manage cashier, technician, and inventory clerk accounts." :stats="$pageSummary">
                 <x-slot:actions>
                     <x-button href="{{ route('app.staff.create') }}" variant="primary">
                         <i class="fas fa-plus"></i> Add Staff
@@ -173,6 +173,60 @@
                 @endforelse
             </ul>
             <div class="mt-4"><x-analytics-pagination :paginator="$technicians" label="Technician pages" :show-controls="true" /></div>
+        </div>
+
+        <div class="mt-8">
+            <div class="mb-4 flex items-center justify-between gap-4">
+                <h2 id="inventory-clerks-heading" class="workspace-panel-title scroll-mt-6">Inventory Clerks</h2>
+                <span class="text-sm text-slate-600">{{ $inventoryClerks->total() }} matching</span>
+            </div>
+            <ul class="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white" aria-labelledby="inventory-clerks-heading">
+                @forelse ($inventoryClerks as $member)
+                    <li class="grid items-center gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <div class="flex min-w-0 items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <h3 class="break-words text-sm font-semibold text-slate-900">{{ $member->name }}</h3>
+                                <p class="break-words text-sm text-slate-600">{{ $member->username ? '@'.$member->username : 'No username' }}</p>
+                                @if ($member->email)<p class="break-all text-xs text-slate-500">{{ $member->email }}</p>@endif
+                                <p class="mt-1 text-xs text-slate-600">
+                                    @if ($member->can_create_products && $member->can_manage_pricing)
+                                        Can add products and manage pricing
+                                    @elseif ($member->can_create_products)
+                                        Can add product drafts
+                                    @elseif ($member->can_manage_pricing)
+                                        Can manage pricing
+                                    @else
+                                        Standard inventory access
+                                    @endif
+                                </p>
+                            </div>
+                            <x-badge status="{{ $member->is_active ? 'active' : 'inactive' }}">
+                                {{ $member->is_active ? 'Active' : 'Inactive' }}
+                            </x-badge>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-4">
+                            <a href="{{ route('app.staff.edit', $member->id) }}" class="inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 hover:text-teal-900" aria-label="Edit {{ $member->name }}">Edit</a>
+                            @if ($member->is_active)
+                                <form action="{{ route('app.staff.destroy', $member->id) }}" method="POST"
+                                      data-confirm-title="Deactivate staff member?" data-confirm-message="This staff member will lose access to the shop.">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="min-h-11 text-sm font-semibold text-red-700 hover:text-red-900" aria-label="Deactivate {{ $member->name }}">Deactivate</button>
+                                </form>
+                            @else
+                                <form action="{{ route('app.staff.activate', $member->id) }}" method="POST">
+                                    @csrf
+                                    @method('PATCH')
+                                    <button type="submit" class="min-h-11 text-sm font-semibold text-teal-700 hover:text-teal-900" aria-label="Activate {{ $member->name }}">Activate</button>
+                                </form>
+                            @endif
+                        </div>
+                    </li>
+                @empty
+                    <li class="p-5 text-sm text-slate-600">No inventory clerks match these filters.</li>
+                @endforelse
+            </ul>
+            <div class="mt-4"><x-analytics-pagination :paginator="$inventoryClerks" label="Inventory clerk pages" :show-controls="true" /></div>
         </div>
     </div>
 </x-layouts.app>

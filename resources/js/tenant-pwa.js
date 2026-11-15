@@ -224,7 +224,7 @@ export function installOfflineLogoutGuard() {
         }
         window.addEventListener('magjp:offline-owner-changed', (event) => {
             if (event.detail?.ownerKey && event.detail.ownerKey !== authenticatedOwner) {
-                forgetOfflineOwnerKey();
+                forgetOfflineOwnerKey(authenticatedOwner);
             }
         });
     }

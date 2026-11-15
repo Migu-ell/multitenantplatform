@@ -42,14 +42,7 @@
                     placeholder="staff@example.com"
                 />
 
-                <x-select
-                    label="Role"
-                    name="role"
-                    :options="['cashier' => 'Cashier', 'technician' => 'Technician']"
-                    value="{{ $member->role }}"
-                    placeholder="Select staff role"
-                    required
-                />
+                @include('app.staff.role-and-product-permissions')
 
                 <div class="pt-4 flex justify-end gap-3">
                     <x-button href="{{ route('app.staff.index') }}" variant="secondary">

@@ -164,7 +164,7 @@
                 </div>
                 <div>
                     <x-input-label for="report-role" value="Staff role" />
-                    <select id="report-role" name="actor_role" class="form-control mt-1 min-h-11 w-full pr-10"><option value="">All roles</option>@foreach (['shop_admin' => 'Shop Admin', 'cashier' => 'Cashier', 'technician' => 'Technician'] as $role => $label)<option value="{{ $role }}" @selected(($filters['actor_role'] ?? '') === $role)>{{ $label }}</option>@endforeach</select>
+                    <select id="report-role" name="actor_role" class="form-control mt-1 min-h-11 w-full pr-10"><option value="">All roles</option>@foreach (['shop_admin' => 'Shop Admin', 'cashier' => 'Cashier', 'technician' => 'Technician', 'inventory_clerk' => 'Inventory Clerk'] as $role => $label)<option value="{{ $role }}" @selected(($filters['actor_role'] ?? '') === $role)>{{ $label }}</option>@endforeach</select>
                 </div>
                 <div>
                     <x-input-label for="report-outcome" value="Action outcome" />

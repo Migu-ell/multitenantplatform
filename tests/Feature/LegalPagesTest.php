@@ -9,11 +9,15 @@ it('serves the current policy sources to guests on the central host', function (
         ->assertViewIs('legal.show')
         ->assertViewHas('policy', function (array $policy): bool {
             return $policy['title'] === 'Terms and Conditions'
-                && $policy['version'] === '1.1'
-                && $policy['effectiveDate'] === '9 October 2026'
+                && $policy['version'] === '1.2'
+                && $policy['effectiveDate'] === '2 November 2026'
                 && $policy['isDraft'] === false
-                && str_contains($policy['html'], 'href="'.rtrim(config('app.url'), '/').'/privacy"')
-                && str_contains($policy['html'], '<h2 id="1-project-and-evaluation-access">')
+                && str_contains($policy['html'], 'href="/privacy"')
+                && ! str_contains($policy['html'], '5 professional evaluators and 5 end users')
+                && ! str_contains($policy['html'], 'Shop, customer, staff and business examples must be fictional')
+                && ! str_contains($policy['html'], 'Test sales, reports and printouts are simulated records')
+                && str_contains($policy['html'], '<h2 id="1-project-and-shop-access">')
+                && str_contains($policy['html'], 'Accepting these Terms does not give permission to make audio/video recordings or publish identifiable comments')
                 && str_contains($policy['html'], 'Miguel Romero')
                 && str_contains($policy['html'], 'John Angelo Carandang')
                 && str_contains($policy['html'], 'Jarell Cyrus Paulite')
@@ -27,9 +31,18 @@ it('serves the current policy sources to guests on the central host', function (
         ->assertViewIs('legal.show')
         ->assertViewHas('policy', function (array $policy): bool {
             return $policy['title'] === 'Privacy Policy'
-                && $policy['version'] === '1.1'
+                && $policy['version'] === '1.2'
+                && $policy['effectiveDate'] === '2 November 2026'
                 && $policy['isDraft'] === false
-                && str_contains($policy['html'], 'href="'.rtrim(config('app.url'), '/').'/terms"')
+                && str_contains($policy['html'], 'href="/terms"')
+                && ! str_contains($policy['html'], '5 professionals and 5 end users')
+                && ! str_contains($policy['html'], 'Business and customer examples must be fictional')
+                && ! str_contains($policy['html'], 'Fictional shop, customer')
+                && ! str_contains($policy['html'], 'Avoid real customer data and unnecessary sensitive information')
+                && ! str_contains($policy['html'], 'Defense materials use fictional examples')
+                && str_contains($policy['html'], 'Shop, customer, product, sale, quotation and repair entries')
+                && str_contains($policy['html'], 'These grounds do not give blanket permission to collect sensitive information')
+                && str_contains($policy['html'], 'No fixed automatic deletion date is currently configured')
                 && str_contains($policy['html'], '<table>')
                 && str_contains($policy['html'], 'Miguel Romero')
                 && str_contains($policy['html'], 'John Angelo Carandang')
@@ -50,12 +63,16 @@ it('keeps legal pages available to signed-in central users', function () {
 
     $this->actingAs($user, 'central')
         ->get('http://localhost/terms')
-        ->assertOk();
+        ->assertOk()
+        ->assertSee('href="/admin/dashboard"', false)
+        ->assertSee('Return to dashboard');
 });
 
-it('does not expose central policy routes on tenant hosts', function () {
-    $this->get('http://sample.localhost/terms')->assertNotFound();
-    $this->get('http://sample.localhost/privacy')->assertNotFound();
+it('returns central guests to the landing page using a same-origin link', function () {
+    $this->get('http://localhost/terms')
+        ->assertOk()
+        ->assertSee('href="/"', false)
+        ->assertSee('Return home');
 });
 
 it('serves completed policies ready for acceptance', function () {

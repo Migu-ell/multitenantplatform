@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\RmaClaim;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StockDeliveryMovement;
 use App\Models\StockLog;
 use App\Models\User;
 use App\Support\Tenancy\DestructiveTenantTestGuard;
@@ -209,6 +210,12 @@ test('replacement removes exactly the claimed units and records one attributed s
 
     $log = StockLog::where('product_id', $replacement->id)
         ->where('action_type', 'warranty_replacement')->sole();
+    $delivery = $replacement->stockDeliveries()->sole();
+    $movement = StockDeliveryMovement::query()->where('stock_log_id', $log->id)->sole();
+    expect($delivery->source)->toBe('legacy_opening')
+        ->and($delivery->remaining_quantity)->toBe(3)
+        ->and($movement->stock_delivery_id)->toBe($delivery->id)
+        ->and($movement->quantity)->toBe(-2);
     expect((int) $replacement->fresh()->stock)->toBe(3)
         ->and($log->old_stock)->toBe(5)
         ->and($log->new_stock)->toBe(3)
@@ -224,6 +231,33 @@ test('replacement removes exactly the claimed units and records one attributed s
     ], $this->rmaAdmin))->toThrow(ValidationException::class);
     expect((int) $replacement->fresh()->stock)->toBe(3)
         ->and(StockLog::where('action_type', 'warranty_replacement')->count())->toBe(1);
+});
+
+test('stale replacement delivery allocation rolls back the entire claim resolution', function (): void {
+    $sold = rmaWorkflowProduct();
+    $replacement = rmaWorkflowProduct(['sku' => 'RMA-STALE-PICK', 'stock' => 5]);
+    $picked = $replacement->stockDeliveries()->create([
+        'source' => 'restock', 'initial_quantity' => 1, 'remaining_quantity' => 1,
+    ]);
+    $other = $replacement->stockDeliveries()->create([
+        'source' => 'restock', 'initial_quantity' => 4, 'remaining_quantity' => 4,
+    ]);
+    $claim = rmaWorkflowClaim(rmaWorkflowSale($sold, $this->rmaAdmin)->items()->firstOrFail(), $this->rmaAdmin, 2);
+
+    expect(fn () => app(ProcessRmaClaimAction::class)->resolve($claim, [
+        'decision' => 'replaced', 'replacement_source' => 'shop_stock',
+        'replacement_product_id' => $replacement->id,
+        'delivery_allocations' => [['delivery_id' => $picked->id, 'quantity' => 2]],
+        'resolution_notes' => 'Stale physical pick',
+    ], $this->rmaAdmin))->toThrow(ValidationException::class);
+
+    expect($claim->fresh()->status)->toBe('pending')
+        ->and($claim->fresh()->replacement_product_id)->toBeNull()
+        ->and((int) $replacement->fresh()->stock)->toBe(5)
+        ->and($picked->fresh()->remaining_quantity)->toBe(1)
+        ->and($other->fresh()->remaining_quantity)->toBe(4)
+        ->and(StockLog::query()->where('product_id', $replacement->id)->count())->toBe(0)
+        ->and(StockDeliveryMovement::query()->whereIn('stock_delivery_id', [$picked->id, $other->id])->count())->toBe(0);
 });
 
 test('manufacturer replacement records customer handover without touching shop stock', function (): void {

@@ -21,6 +21,9 @@ final class ProductSaleIdentity
         if (! $product->tracks_stock) {
             $identity['tracks_stock'] = false;
         }
+        if ($product->tracks_expiry) {
+            $identity['tracks_expiry'] = true;
+        }
 
         return 'v1:'.hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }

@@ -17,6 +17,7 @@ function requestBody(operation) {
             id: item.id,
             quantity: item.quantity,
             expected_unit_price: item.expected_unit_price,
+            ...(Object.hasOwn(item, 'delivery_allocations') ? { delivery_allocations: item.delivery_allocations.map((pick) => ({ ...pick })) } : {}),
             ...(Object.hasOwn(item, 'expected_identity_version')
                 ? { expected_identity_version: item.expected_identity_version } : {}),
         })),

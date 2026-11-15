@@ -35,7 +35,12 @@ test('offline catalog exposes only the safe active product snapshot to sale role
     $active = Product::query()->create(offlineProductAttributes('Offline active product', [
         'price' => '19.99',
         'stock' => 7,
+        'tracks_expiry' => true,
     ]));
+    $delivery = $active->stockDeliveries()->create([
+        'received_on' => '2026-07-01', 'expires_on' => '2027-07-01', 'lot_code' => 'SYNTHETIC-LOT',
+        'initial_quantity' => 9, 'remaining_quantity' => 7, 'source' => 'restock',
+    ]);
     Product::query()->create(offlineProductAttributes('Offline inactive product', [
         'is_active' => false,
     ]));
@@ -58,13 +63,18 @@ test('offline catalog exposes only the safe active product snapshot to sale role
         ->assertJsonPath('data.0.name', 'Offline active product')
         ->assertJsonPath('data.0.price', '19.99')
         ->assertJsonPath('data.0.stock', 7)
+        ->assertJsonPath('data.0.tracks_expiry', true)
         ->assertJsonPath('meta.tax_basis_points', 0)
         ->assertJsonMissing(['name' => 'Offline inactive product'])
         ->assertHeader('Cache-Control', 'no-cache, no-store, private');
 
     expect(array_keys($response->json('data.0')))->toBe([
-        'id', 'name', 'sku', 'uom', 'identity_version', 'price', 'stock', 'tracks_stock', 'warranty_days', 'updated_at',
-    ])->and($response->json('meta.version'))->toMatch('/\A[a-f0-9]{64}\z/')
+        'id', 'name', 'sku', 'uom', 'identity_version', 'price', 'stock', 'tracks_stock', 'tracks_expiry',
+        'stock_deliveries', 'warranty_days', 'updated_at',
+    ])->and($response->json('data.0.stock_deliveries'))->toBe([[
+        'id' => $delivery->id, 'received_on' => '2026-07-01', 'expires_on' => '2027-07-01',
+        'lot_code' => 'SYNTHETIC-LOT', 'remaining_quantity' => 7, 'source' => 'restock',
+    ]])->and($response->json('meta.version'))->toMatch('/\A[a-f0-9]{64}\z/')
         ->and($response->json('meta.generated_at'))->toBeString();
 
     $this->actingAs($technician, 'web')

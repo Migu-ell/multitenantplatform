@@ -3,6 +3,7 @@ import { installAuthenticatedPageGuard } from './authenticated-page';
 
 import focus from '@alpinejs/focus';
 import Alpine from 'alpinejs';
+import tenantLogin from './tenant-login';
 import './analytics-forecast';
 import { installDecisionConfirmations } from './decision-confirmation';
 import { installFormRefinements } from './form-refinements';
@@ -22,6 +23,7 @@ import {
 window.Alpine = Alpine;
 
 Alpine.plugin(focus);
+Alpine.data('tenantLogin', tenantLogin);
 Alpine.data('posSystem', posSystem);
 Alpine.data('quotationBuilder', quotationBuilder);
 Alpine.data('provisioningPoller', provisioningPoller);

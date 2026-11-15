@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
+use App\Support\Legal\PolicyDocument;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -33,6 +35,7 @@ class LoginRequest extends FormRequest
             'password' => ['required', 'string'],
             'remember' => ['sometimes', 'boolean'],
         ];
+
     }
 
     /**
@@ -64,20 +67,47 @@ class LoginRequest extends FormRequest
                 $query->where(function ($query): void {
                     $query->where('role', 'shop_admin')
                         ->orWhere(function ($query): void {
-                            $query->whereIn('role', ['cashier', 'technician'])->whereNull('username');
+                            $query->whereIn('role', User::STAFF_ROLES)->whereNull('username');
                         });
                 });
             };
         } else {
             $credentials['username'] = strtolower($identity);
             $credentials[] = static function ($query): void {
-                $query->whereIn('role', ['cashier', 'technician']);
+                $query->whereIn('role', User::STAFF_ROLES);
             };
         }
 
         Auth::guard($guard)->setRememberDuration((int) config('auth.remember_minutes', 43_200));
 
-        if (! Auth::guard($guard)->attempt($credentials, $this->boolean('remember'))) {
+        $mayLogin = function ($user) use ($guard): bool {
+            if ($guard !== 'web' || ! config('legal.require_terms_acceptance')) {
+                return true;
+            }
+            $policies = app(PolicyDocument::class);
+            if (! $policies->bothReady()) {
+                return true;
+            }
+            $version = $policies->load('terms')['version'];
+            if ($user->terms_accepted_at !== null && $user->terms_accepted_version === $version) {
+                return true;
+            }
+            if ($this->filled('terms_version') && $this->input('terms_version') !== $version) {
+                throw ValidationException::withMessages([
+                    'terms_version' => 'The Terms have changed. Reload the page and review the current version.',
+                ]);
+            }
+            if (! $this->boolean('terms_accepted') || $this->input('terms_version') !== $version) {
+                throw ValidationException::withMessages([
+                    'terms_accepted' => 'Read and agree to the current Terms and Conditions to log in.',
+                ]);
+            }
+            $user->forceFill(['terms_accepted_version' => $version, 'terms_accepted_at' => now()])->save();
+
+            return true;
+        };
+
+        if (! Auth::guard($guard)->attemptWhen($credentials, $mayLogin, $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

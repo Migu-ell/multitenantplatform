@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Observers;
 
+use App\Models\Product;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +17,8 @@ final class CaptureTenantActivityChanges
         'low_stock_threshold', 'is_active', 'tracks_stock', 'status', 'role',
         'total_amount', 'discount_amount', 'vat_amount', 'estimated_cost', 'final_cost',
         'quantity', 'refund_amount', 'manufacturer_status', 'converted_sale_id',
-        'created_count', 'skipped_count',
+        'created_count', 'skipped_count', 'can_create_products', 'can_manage_pricing', 'is_draft', 'tracks_expiry',
+        'received_on', 'expires_on', 'lot_code', 'initial_quantity', 'remaining_quantity', 'parent_delivery_id', 'verified_by', 'clearance_review',
     ];
 
     public function created(Model $model): void
@@ -43,7 +45,8 @@ final class CaptureTenantActivityChanges
         }
         $fields = [];
         $attributes = $operation === 'updated' ? $model->getChanges() : $model->getAttributes();
-        foreach (self::FIELDS as $key) {
+        $trackedFields = $model instanceof Product ? [...self::FIELDS, 'name', 'category_id'] : self::FIELDS;
+        foreach ($trackedFields as $key) {
             if (! array_key_exists($key, $attributes)) {
                 continue;
             }

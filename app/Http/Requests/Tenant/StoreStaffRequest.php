@@ -19,7 +19,9 @@ class StoreStaffRequest extends FormRequest
             'name' => ['required', 'string', 'max:150'],
             'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/\A[a-z0-9][a-z0-9._-]*\z/', Rule::unique(User::class, 'username')],
             'email' => ['nullable', 'email:rfc', 'max:150', Rule::unique(User::class, 'email')],
-            'role' => ['required', Rule::in(['cashier', 'technician'])],
+            'role' => ['required', Rule::in(User::STAFF_ROLES)],
+            'can_create_products' => ['sometimes', Rule::prohibitedIf($this->input('role') !== 'inventory_clerk'), 'boolean'],
+            'can_manage_pricing' => ['sometimes', Rule::prohibitedIf($this->input('role') !== 'inventory_clerk'), 'boolean'],
             'password' => ['required', 'string', 'min:12', 'max:255', 'confirmed'],
             'password_confirmation' => ['required'],
         ];

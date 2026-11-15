@@ -14,6 +14,7 @@ final class InventoryImportPresenter
     private const FAILURE_MESSAGES = [
         'validation_failed' => 'Some rows could not be validated. Correct the source file and start a new import.',
         'duplicate_sku' => 'At least one SKU already exists in this shop. Choose Skip or Update and try again.',
+        'draft_product' => 'An existing SKU belongs to a draft product. Review the draft before importing updates.',
         'batch_expired' => 'This import expired before it was confirmed. Start a new import.',
         'source_hash_mismatch' => 'The uploaded file failed its integrity check. Upload it again.',
         'staged_hash_mismatch' => 'The prepared data failed its integrity check. Start a new import.',

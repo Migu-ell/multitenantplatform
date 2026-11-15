@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\HistoricalImports;
 
+use App\Actions\Inventory\DeliveryLedger;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\HistoricalImportBatch;
@@ -94,12 +95,13 @@ final class CommitHistoricalImportAction
                         ]);
                         $products->put($key, $product);
                         if ((int) $row['openingStock'] > 0) {
-                            StockLog::query()->create([
+                            $log = StockLog::query()->create([
                                 'product_id' => $product->getKey(), 'action_by' => $actor->getKey(),
                                 'old_stock' => 0, 'new_stock' => $row['openingStock'],
                                 'qty_changed' => $row['openingStock'], 'action_type' => 'inventory_import',
                                 'note' => 'Opening stock from historical catalog import.',
                             ]);
+                            app(DeliveryLedger::class)->receive($product, $log, [], 'historical_import');
                         }
                     }
                 }

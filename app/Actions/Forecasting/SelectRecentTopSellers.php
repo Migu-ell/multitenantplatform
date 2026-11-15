@@ -22,6 +22,7 @@ final class SelectRecentTopSellers
             ->join('sale_items', 'sale_items.product_id', '=', 'products.id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->where('products.is_active', true)
+            ->where('products.is_draft', false)
             ->where('products.tracks_stock', true)
             ->whereRaw('COALESCE(sales.occurred_at, sales.created_at) >= ?', [$historyStart])
             ->whereRaw('COALESCE(sales.occurred_at, sales.created_at) < ?', [$historyEnd])

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Imports;
 
+use App\Actions\Inventory\DeliveryLedger;
 use App\Enums\InventoryImportBatchStatus;
 use App\Enums\InventoryImportDuplicateStrategy;
 use App\Exceptions\Imports\InventoryImportWorkflowException;
@@ -289,6 +290,10 @@ final class CommitInventoryImportAction
                     throw InventoryImportWorkflowException::for('duplicate_sku');
                 }
 
+                if ($existing->is_draft) {
+                    throw InventoryImportWorkflowException::for('draft_product');
+                }
+
                 $attributes = $this->catalogAttributes($row, $categories);
                 if (is_array($batch->mapping) && $batch->mapping !== []) {
                     foreach (['cost', 'alt_uom', 'alt_factor', 'alt_price'] as $field) {
@@ -312,7 +317,7 @@ final class CommitInventoryImportAction
             $created++;
 
             if ($row->openingStock > 0) {
-                StockLog::query()->create([
+                $log = StockLog::query()->create([
                     'product_id' => $product->getKey(),
                     'action_by' => $batch->confirmer_id,
                     'inventory_import_batch_id' => $batch->getKey(),
@@ -322,6 +327,7 @@ final class CommitInventoryImportAction
                     'action_type' => 'inventory_import',
                     'note' => 'Opening stock from verified inventory import.',
                 ]);
+                app(DeliveryLedger::class)->receive($product, $log, [], 'inventory_import');
             }
         }
 

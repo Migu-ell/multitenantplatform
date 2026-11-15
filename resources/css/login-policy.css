@@ -1,0 +1,67 @@
+.login-policy-cancel:hover {
+    background: rgb(var(--magjp-color-surface-subtle));
+}
+
+.login-policy-dialog {
+    width: min(48rem, calc(100% - 2rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    border: 0;
+    border-radius: 1rem;
+    padding: 0;
+    background: rgb(var(--magjp-color-surface));
+    color: rgb(var(--magjp-color-ink));
+    box-shadow: 0 20px 60px rgb(15 23 42 / 0.25);
+}
+
+.login-policy-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.login-policy-dialog::backdrop {
+    background: rgb(15 23 42 / 0.6);
+}
+
+.login-policy-heading {
+    flex-shrink: 0;
+    padding: 1.25rem;
+}
+
+.login-policy-reader {
+    min-height: 0;
+    max-height: 55dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 1.25rem 1.25rem;
+    overflow-wrap: anywhere;
+    scrollbar-color: rgb(var(--magjp-color-ink-muted)) rgb(var(--magjp-color-surface-subtle));
+}
+
+.login-policy-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    border-top: 1px solid rgb(var(--magjp-color-divider));
+    padding: 1rem;
+}
+
+.login-policy-cancel {
+    min-height: 44px;
+    border-radius: 0.5rem;
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+}
+
+.login-policy :focus-visible {
+    outline: 2px solid rgb(var(--magjp-color-primary));
+    outline-offset: 2px;
+}
+
+.login-policy ::selection {
+    background: rgb(var(--magjp-color-primary-soft));
+    color: rgb(var(--magjp-color-ink));
+}

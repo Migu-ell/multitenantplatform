@@ -6,6 +6,7 @@
         'shop_admin' => 'Shop Admin',
         'cashier' => 'Cashier',
         'technician' => 'Technician',
+        'inventory_clerk' => 'Inventory Clerk',
     ];
     $roleLabel = $roleLabels[$user?->role] ?? 'User';
     $workspaceLabel = $isAdmin ? 'Platform Admin' : 'Shop';

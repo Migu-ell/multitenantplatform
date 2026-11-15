@@ -24,7 +24,7 @@ trait InvalidatesForecasts
             return;
         }
         if ($this instanceof Product) {
-            $relevant = $deleted || $this->wasChanged(['name', 'sku', 'is_active', 'tracks_stock']);
+            $relevant = $deleted || $this->wasChanged(['name', 'sku', 'is_active', 'is_draft', 'tracks_stock']);
         } elseif ($this instanceof SaleItem) {
             $time = $this->sale()->first()?->saleTime();
             $relevant = $time !== null && $time->setTimezone('Asia/Manila')->startOfDay()

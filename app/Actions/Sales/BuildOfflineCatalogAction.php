@@ -22,8 +22,10 @@ final class BuildOfflineCatalogAction
         $taxBasisPoints = $this->tenantSalesTax->currentBasisPoints();
         $products = Product::query()
             ->where('is_active', true)
+            ->where('is_draft', false)
+            ->with(['stockDeliveries' => fn ($query) => $query->where('remaining_quantity', '>', 0)->orderBy('expires_on')->orderBy('received_on')->orderBy('id')])
             ->orderBy('id')
-            ->get(['id', 'name', 'sku', 'uom', 'price', 'stock', 'tracks_stock', 'warranty_days', 'updated_at'])
+            ->get(['id', 'name', 'sku', 'uom', 'price', 'stock', 'tracks_stock', 'tracks_expiry', 'warranty_days', 'updated_at'])
             ->map(static fn (Product $product): array => [
                 'id' => (int) $product->id,
                 'name' => (string) $product->name,
@@ -33,6 +35,8 @@ final class BuildOfflineCatalogAction
                 'price' => (string) $product->price,
                 'stock' => (int) $product->stock,
                 'tracks_stock' => $product->tracks_stock,
+                'tracks_expiry' => (bool) $product->tracks_expiry,
+                'stock_deliveries' => self::deliveries($product),
                 'warranty_days' => (int) $product->warranty_days,
                 'updated_at' => $product->updated_at?->toIso8601String(),
             ])
@@ -47,5 +51,17 @@ final class BuildOfflineCatalogAction
                 'tax_basis_points' => $taxBasisPoints,
             ],
         ];
+    }
+
+    public static function deliveries(Product $product): array
+    {
+        return $product->stockDeliveries->map(static fn ($delivery): array => [
+            'id' => (int) $delivery->id,
+            'received_on' => $delivery->received_on?->toDateString(),
+            'expires_on' => $delivery->expires_on?->toDateString(),
+            'lot_code' => $delivery->lot_code,
+            'remaining_quantity' => (int) $delivery->remaining_quantity,
+            'source' => $delivery->source,
+        ])->values()->all();
     }
 }

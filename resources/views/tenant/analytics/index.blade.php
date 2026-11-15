@@ -154,13 +154,16 @@
                     <h2 id="stock-heading" class="section-heading">Stock movement</h2>
                     <p class="section-description">Active products with tracked stock, grouped by recorded units sold in the last 30 days.</p>
                 </div>
-                <p class="text-sm text-slate-600">{{ number_format(array_sum($stockCounts)) }} tracked products</p>
+                <div class="flex flex-wrap items-center gap-3 text-sm">
+                    <span class="text-slate-600">{{ number_format(array_sum($stockCounts)) }} tracked products</span>
+                    <a href="{{ route('app.settings.index') }}#stock-movement-settings" class="inline-flex min-h-11 items-center font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">Change threshold</a>
+                </div>
             </div>
             <nav aria-label="Stock movement classification" class="mt-5 grid grid-cols-2 gap-2 lg:grid-cols-4">
                 @foreach ($movementLabels as $key => $label)
                     @php
                         $count = $key === 'all' ? array_sum($stockCounts) : $stockCounts[$key];
-                        $rule = match ($key) { 'fast' => '50+ units sold', 'slow' => '1–49 units sold', 'dead' => 'No recorded sales', default => 'All classifications' };
+                        $rule = match ($key) { 'fast' => number_format($movementThreshold).'+ units sold', 'slow' => '1–'.number_format($movementThreshold - 1).' units sold', 'dead' => 'No recorded sales', default => 'All classifications' };
                     @endphp
                     <a href="{{ route('app.analytics.index', array_merge($navigationQuery, ['movement' => $key])).'#stock-movement' }}" @if ($movementClass === $key) aria-current="page" @endif class="flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-3 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 {{ $movementClass === $key ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50' }}">
                         <span class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm font-semibold"><span>{{ $label }}</span><span class="tabular-nums">{{ number_format($count) }}</span></span>
