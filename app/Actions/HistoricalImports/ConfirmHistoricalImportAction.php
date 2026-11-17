@@ -29,6 +29,9 @@ final class ConfirmHistoricalImportAction
             || ! Str::isUuid($confirmationToken)) {
             throw new RuntimeException('Historical import confirmation is unavailable.');
         }
+        if ($batch->kind === 'repairs' && ! tenant()->fresh()->allowsRepairs()) {
+            throw new RuntimeException('Repair history is not available on this plan.');
+        }
         $this->storage->verified((string) $batch->source_path, (string) $batch->source_sha256);
         $this->storage->verified((string) $batch->staged_path, (string) $batch->staged_sha256);
         $queued = (int) $batch->record_count > (int) config('imports.history.queue_threshold_records', 200);

@@ -93,6 +93,8 @@
                         </div>
                     </div>
 
+                    <x-tenant-tier-select :value="$tenant->effectiveSubscriptionTier()->value" />
+
                     <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                         <h3 class="text-sm font-semibold text-slate-950">Shop administrator email</h3>
                         <p class="mt-1 text-sm text-slate-600">Manage the existing shop administrator's sign-in and recovery email on the tenant profile.</p>

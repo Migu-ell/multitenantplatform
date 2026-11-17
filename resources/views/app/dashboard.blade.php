@@ -176,7 +176,7 @@
             </section>
         @else
             <x-page-summary-hero page="dashboard" eyebrow="Shop Admin Dashboard" title="Shop Dashboard"
-                                 description="Review sales, stock, and repair jobs for your shop." :stats="$pageSummary" :month="$selectedMonth" :managed="true">
+                                 :description="tenant()->allowsRepairs() ? 'Review sales, stock, and repair jobs for your shop.' : 'Review sales and stock for your shop.'" :stats="$pageSummary" :month="$selectedMonth" :managed="true">
                 <x-slot:actions>
                     <x-summary-month-filter :options="$monthOptions" :selected="$selectedMonth" />
                 </x-slot:actions>
@@ -223,6 +223,7 @@
                         </div>
                     </div>
 
+                    @if (tenant()->allowsRepairs())
                     <a href="{{ route('app.repair-jobs.index', ['status' => 'ongoing']) }}" class="metric-card metric-card-compact metric-card-link" title="View ongoing repairs">
                         <div class="flex items-start justify-between gap-4">
                             <div class="min-w-0">
@@ -234,6 +235,7 @@
                             </div>
                         </div>
                     </a>
+                    @endif
                 </div>
 
                 <div class="grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
@@ -288,7 +290,7 @@
                 </div>
             </section>
 
-            <section class="grid gap-6 xl:grid-cols-[1.4fr_0.95fr]">
+            <section @class(['grid gap-6', 'xl:grid-cols-[1.4fr_0.95fr]' => tenant()->allowsRepairs()])>
                 <div class="workspace-panel flex h-[26rem] min-h-0 flex-col p-5">
                     <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
@@ -327,6 +329,7 @@
                     </div>
                 </div>
 
+                @if (tenant()->allowsRepairs())
                 <div class="workspace-panel flex h-[26rem] min-h-0 flex-col p-5">
                     <div class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 pb-4">
                         <div>
@@ -355,6 +358,7 @@
                         <div x-show="recentRepairs.length === 0" class="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-slate-500">No repair jobs logged yet.</div>
                     </div>
                 </div>
+                @endif
             </section>
         @endif
     </div>

@@ -95,7 +95,7 @@
                             Inventory
                         </a>
                     @endif
-                    @if ($role === 'shop_admin')
+                    @if ($role === 'shop_admin' && tenant()->allowsRepairs())
                         <a href="{{ route('app.rma.index') }}" @if (request()->routeIs('app.rma.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.rma.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.rma.*') ? $iconActive : $iconInactive }}"><i class="fas fa-undo-alt"></i></span>
                             Warranty &amp; RMA
@@ -118,13 +118,15 @@
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.staff.*') ? $iconActive : $iconInactive }}"><i class="fas fa-users-cog"></i></span>
                             Staff
                         </a>
+                    @endif
+                    @if ($role === 'shop_admin' && tenant()->allowsAnalytics())
                         <a href="{{ route('app.analytics.index') }}" @if (request()->routeIs('app.analytics.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.analytics.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.analytics.*') ? $iconActive : $iconInactive }}"><i class="fas fa-lightbulb"></i></span>
                             Analytics
                         </a>
                     @endif
 
-                    @if (in_array($role, ['shop_admin', 'technician'], true))
+                    @if (in_array($role, ['shop_admin', 'technician'], true) && tenant()->allowsRepairs())
                         <a href="{{ route('app.repair-jobs.index') }}" @if (request()->routeIs('app.repair-jobs.*')) aria-current="page" @endif class="{{ $linkBase }} {{ request()->routeIs('app.repair-jobs.*') ? $linkActive : $linkInactive }}">
                             <span class="{{ $iconBase }} {{ request()->routeIs('app.repair-jobs.*') ? $iconActive : $iconInactive }}"><i class="fas fa-tools"></i></span>
                             {{ $role === 'technician' ? 'My Repair Jobs' : 'Repairs' }}

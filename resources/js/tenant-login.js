@@ -1,4 +1,4 @@
-export default function tenantLogin({ enabled = false, promptVisible = false } = {}) {
+export default function tenantLogin({ enabled = false, promptVisible = false, termsVersion = '' } = {}) {
     return {
         enabled,
         termsAgreed: false,
@@ -8,9 +8,23 @@ export default function tenantLogin({ enabled = false, promptVisible = false } =
         submitted: false,
         errors: [],
 
+        async init() {
+            if (!this.enabled) return;
+            let acknowledged = false;
+            try {
+                acknowledged = window.localStorage.getItem('tenant-login:terms-version') === termsVersion;
+            } catch {}
+            if (this.termsPromptVisible || !acknowledged) await this.reviewTerms();
+        },
+
+        async reviewTerms() {
+            this.termsPromptVisible = true;
+            await this.$nextTick();
+            this.$refs.policy.showModal();
+        },
+
         accountChanged() {
-            this.termsAgreed = false;
-            this.termsPromptVisible = false;
+            if (this.submitted) this.termsAgreed = false;
             this.errors = [];
         },
 
@@ -40,6 +54,9 @@ export default function tenantLogin({ enabled = false, promptVisible = false } =
                 if (response.ok && typeof data.redirect_to === 'string') {
                     const destination = new URL(data.redirect_to, window.location.href);
                     if (destination.origin !== window.location.origin) throw new Error('Unexpected login destination.');
+                    try {
+                        window.localStorage.setItem('tenant-login:terms-version', termsVersion);
+                    } catch {}
                     window.location.assign(destination.href);
                     redirecting = true;
                     return;

@@ -7,14 +7,20 @@
             <x-slot:actions>
                 <x-button href="{{ route('app.deliveries.index') }}" variant="secondary">Stock age and expiry</x-button>
                 @can('export', \App\Models\Product::class)
-                <x-mobile-actions id="inventory-secondary-actions">
-                <x-button :href="route('app.products.export', request()->only('q', 'sort', 'direction', 'stock_status', 'status'))" variant="secondary">
-                    <x-lucide name="download" class="h-4 w-4" aria-hidden="true" /> Export CSV
-                </x-button>
-                <x-button href="{{ route('app.products.import.form') }}" variant="secondary">
-                    <i class="fas fa-file-import"></i> Import products
-                </x-button>
-                </x-mobile-actions>
+                <details class="group" @click.outside="$el.removeAttribute('open')" @keydown.escape="if ($el.open) { $event.stopPropagation(); $el.removeAttribute('open'); $el.querySelector('summary').focus(); }">
+                    <summary class="btn btn-secondary flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 [&::-webkit-details-marker]:hidden">
+                        File actions
+                        <x-lucide name="chevron-down" class="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+                    </summary>
+                    <div class="mt-2 flex flex-col gap-2">
+                        <x-button :href="route('app.products.export', request()->only('q', 'sort', 'direction', 'stock_status', 'status'))" variant="secondary">
+                            <x-lucide name="download" class="h-4 w-4" aria-hidden="true" /> Export CSV
+                        </x-button>
+                        <x-button href="{{ route('app.products.import.form') }}" variant="secondary">
+                            <i class="fas fa-file-import" aria-hidden="true"></i> Import products
+                        </x-button>
+                    </div>
+                </details>
                 @endcan
                 @can('create', \App\Models\Product::class)
                 <x-button href="{{ route('app.products.create') }}" variant="primary">

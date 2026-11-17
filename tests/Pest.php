@@ -139,6 +139,7 @@ function provisionTestTenant(string $id, string $domain, array $overrides = []):
         'phone_number' => '09171234567',
         'status' => 'pending',
         'requested_status' => $requestedStatus,
+        'subscription_tier' => array_key_exists('subscription_tier', $overrides) ? $overrides['subscription_tier'] : 'pro',
     ]);
     $GLOBALS['provisioned_test_tenant_ids'][(string) $tenant->getTenantKey()] = true;
     $tenant->domains()->create(['domain' => $domain]);

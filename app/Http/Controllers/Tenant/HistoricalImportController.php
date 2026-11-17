@@ -17,13 +17,16 @@ final class HistoricalImportController extends Controller
         Gate::authorize('viewAny', HistoricalImportBatch::class);
 
         return view('app.history-imports.index', [
-            'recentBatches' => HistoricalImportBatch::query()->latest()->limit(8)->get(),
+            'recentBatches' => HistoricalImportBatch::query()
+                ->when(! tenant()->allowsRepairs(), fn ($query) => $query->where('kind', '!=', 'repairs'))
+                ->latest()->limit(8)->get(),
         ]);
     }
 
     public function show(HistoricalImportBatch $batch): View
     {
         Gate::authorize('view', $batch);
+        abort_if($batch->kind === 'repairs' && ! tenant()->allowsRepairs(), 403);
 
         return view('app.history-imports.show', [
             'batch' => $batch, 'preview' => $batch->preview ?? [],

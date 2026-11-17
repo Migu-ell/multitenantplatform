@@ -64,6 +64,53 @@
             </div>
         </div>
 
+        <x-tenant-storage-summary :tier="$tenant->effectiveSubscriptionTier()" :usage="$storageUsage" :extra-gigabytes="$extraGigabytes" class="shrink-0">
+            @if (session('storage_grant_message'))
+                <p role="status" class="mt-4 text-sm font-semibold text-emerald-800">{{ session('storage_grant_message') }}</p>
+            @endif
+            @error('storage_grant')<p role="alert" class="mt-4 text-sm text-red-700">{{ $message }}</p>@enderror
+                @php
+                    $planGb = $tenant->effectiveSubscriptionTier()->databaseAllowanceBytes() / 1_000_000_000;
+                    $currentGb = $planGb + $extraGigabytes;
+                    $selectedGb = $errors->has('total_gb') && is_scalar(old('total_gb')) ? old('total_gb') : $currentGb;
+                @endphp
+                <details class="mt-4 border-t border-slate-200 pt-2" @if ($errors->hasAny(['total_gb', 'request_id', 'storage_allowance', 'expected_extra_gb', 'expected_tier'])) open @endif>
+                    <summary class="w-fit cursor-pointer py-3 text-sm font-semibold text-teal-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Adjust storage</summary>
+                    <form method="POST" action="{{ route('admin.tenants.storage-allowance.update', $tenant) }}" class="mt-1 max-w-md space-y-3"
+                          x-data="{ total: @js((string) $selectedGb), plan: @js($planGb) }">
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="request_id" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                        <input type="hidden" name="expected_extra_gb" value="{{ $extraGigabytes }}">
+                        <input type="hidden" name="expected_tier" value="{{ $tenant->effectiveSubscriptionTier()->value }}">
+                        <label class="form-label" for="total-storage-gb">New total storage (GB)</label>
+                        <div class="flex items-center gap-2">
+                            <button type="button" x-cloak class="btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 disabled:opacity-50"
+                                    aria-label="Decrease storage by 1 GB" :disabled="Number(total) <= plan"
+                                    @click="$refs.storageTotal.stepDown(); total = $refs.storageTotal.value">
+                                <x-lucide name="minus" class="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <input class="form-control min-w-0 flex-1" id="total-storage-gb" name="total_gb" type="number" min="{{ $planGb }}" step="1"
+                                   max="2147483647"
+                                   required value="{{ $selectedGb }}" x-model="total" x-ref="storageTotal" aria-describedby="storage-adjust-help{{ $errors->has('total_gb') ? ' storage-adjust-error' : '' }}"
+                                   @if ($errors->has('total_gb')) aria-invalid="true" @endif>
+                            <button type="button" x-cloak class="btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center px-0 disabled:opacity-50"
+                                    aria-label="Increase storage by 1 GB" :disabled="Number(total) >= 2147483647"
+                                    @click="$refs.storageTotal.stepUp(); total = $refs.storageTotal.value">
+                                <x-lucide name="plus" class="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </div>
+                        <p id="storage-adjust-help" class="text-sm text-slate-600">Includes the plan allowance. Adjust in 1 GB steps.</p>
+                        <p x-cloak x-show="total !== '' && Number(total) >= plan && Number.isInteger(Number(total) - plan)" aria-live="polite"
+                           class="text-sm tabular-nums text-slate-700"><span x-text="plan"></span> GB plan + <span x-text="Number(total) - plan"></span> GB extra = <strong><span x-text="Number(total)"></span> GB total</strong></p>
+                        @error('total_gb')<p id="storage-adjust-error" role="alert" class="text-sm text-red-700">{{ $message }}</p>@enderror
+                        @error('storage_allowance')<p role="alert" class="text-sm text-red-700">{{ $message }}</p>@enderror
+                        @if ($errors->hasAny(['request_id', 'expected_extra_gb', 'expected_tier']))<p role="alert" class="text-sm text-red-700">Reload the profile and try again.</p>@endif
+                        <button type="submit" class="btn-secondary min-h-11">Save allowance</button>
+                    </form>
+                </details>
+        </x-tenant-storage-summary>
+
         <div class="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-2">
             <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div class="mb-4 flex items-center gap-3">
@@ -228,7 +275,7 @@
                     {{ $tenantDatabaseAvailable ? $staff->count().' assigned account'.($staff->count() === 1 ? '' : 's').'.' : 'Staff details are unavailable until the tenant database is ready.' }}
                 </p>
             </div>
-            <div class="min-h-0 flex-1 overflow-auto">
+            <div class="min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700" role="region" aria-label="Tenant staff" tabindex="0">
                 <table class="table-soft w-full min-w-[720px]">
                     <thead class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
                         <tr>

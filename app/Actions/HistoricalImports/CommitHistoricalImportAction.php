@@ -40,6 +40,9 @@ final class CommitHistoricalImportAction
             if ($batch->status === 'completed') {
                 return $batch;
             }
+            if ($batch->kind === 'repairs' && ! tenant()->fresh()->allowsRepairs()) {
+                throw new RuntimeException('Repair history is not available on this plan.');
+            }
             if (! in_array($batch->status, ['ready', 'queued'], true)
                 || ($dispatchToken === null && $batch->status !== 'ready')
                 || ($dispatchToken !== null && ($batch->status !== 'queued' || ! hash_equals((string) $batch->dispatch_token, $dispatchToken)))
@@ -59,6 +62,9 @@ final class CommitHistoricalImportAction
 
             return ForecastCache::withoutAutomaticInvalidation(fn () => DB::connection('tenant')->transaction(function () use ($batchId, $dispatchToken, $data): HistoricalImportBatch {
                 $batch = HistoricalImportBatch::query()->whereKey($batchId)->lockForUpdate()->firstOrFail();
+                if ($batch->kind === 'repairs' && ! tenant()->fresh()->allowsRepairs()) {
+                    throw new RuntimeException('Repair history is not available on this plan.');
+                }
                 if (! in_array($batch->status, ['ready', 'queued'], true)
                     || ($dispatchToken === null && $batch->status !== 'ready')
                     || ($dispatchToken !== null && ($batch->status !== 'queued' || ! hash_equals((string) $batch->dispatch_token, $dispatchToken)))

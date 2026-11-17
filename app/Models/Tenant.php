@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Tenancy\AssessTenantRuntimeReadiness;
+use App\Enums\SubscriptionTier;
 use App\Tenancy\CanonicalTenantDatabaseConfig;
 use DomainException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,8 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     protected $connection = 'central';
 
+    protected $attributes = ['subscription_tier' => 'starter'];
+
     protected $fillable = [
         'id',
         'shop_name',
@@ -31,6 +34,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         'status',
         'business_address',
         'username',
+        'subscription_tier',
         'requested_status',
         'provisioning_error',
         'provisioning_failed_at',
@@ -39,6 +43,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     protected $casts = [
         'data' => 'array',
+        'subscription_tier' => SubscriptionTier::class,
         'provisioned_at' => 'datetime',
         'provisioning_failed_at' => 'datetime',
     ];
@@ -60,6 +65,21 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         'tenancy_db_url',
     ];
 
+    public function allowsRepairs(): bool
+    {
+        return in_array($this->effectiveSubscriptionTier(), [SubscriptionTier::Plus, SubscriptionTier::Pro], true);
+    }
+
+    public function allowsAnalytics(): bool
+    {
+        return $this->effectiveSubscriptionTier() === SubscriptionTier::Pro;
+    }
+
+    public function effectiveSubscriptionTier(): SubscriptionTier
+    {
+        return $this->subscription_tier ?? SubscriptionTier::Starter;
+    }
+
     protected static function booted(): void
     {
         static::updating(function (Tenant $tenant): void {
@@ -80,6 +100,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'status',
             'business_address',
             'username',
+            'subscription_tier',
             'requested_status',
             'current_provisioning_attempt_id',
             'provisioning_error',
@@ -97,6 +118,16 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     public function dataCopy(): HasOne
     {
         return $this->hasOne(TenantDataCopy::class);
+    }
+
+    public function storageGrants(): HasMany
+    {
+        return $this->hasMany(TenantStorageGrant::class);
+    }
+
+    public function extraStorageGigabytes(): int
+    {
+        return (int) $this->storageGrants()->sum('delta_gigabytes');
     }
 
     public function provisioningAttempts(): HasMany

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Actions\Tenancy\AssessTenantRuntimeReadiness;
+use App\Actions\Tenancy\ReadTenantDatabaseUsage;
 use App\Actions\Tenancy\ReadTenantStaff;
 use App\Actions\Tenancy\StartTenantProvisioning;
 use App\Actions\Tenancy\UpdateAdministratorEmail;
@@ -85,6 +86,7 @@ class TenantController extends Controller
                 'status' => 'pending',
                 'business_address' => $validated['business_address'] ?? null,
                 'requested_status' => $validated['status'],
+                'subscription_tier' => $validated['subscription_tier'],
             ]);
 
             $this->startTenantProvisioning->start($tenant, $validated['status'], $adminPasswordHash);
@@ -94,7 +96,7 @@ class TenantController extends Controller
             ->with('success', 'Tenant provisioning was queued.');
     }
 
-    public function show(Tenant $tenant)
+    public function show(Tenant $tenant, ReadTenantDatabaseUsage $databaseUsage)
     {
         $tenant->load('domains');
         $staff = collect();
@@ -120,6 +122,8 @@ class TenantController extends Controller
 
         $administratorEmailPending = UpdateAdministratorEmail::pendingContext($tenant);
         $administratorEmailConfirmationPending = AdministratorEmailConfirmation::context($tenant);
+        $storageUsage = $databaseUsage->read($tenant);
+        $extraGigabytes = $tenant->extraStorageGigabytes();
 
         return view('super-admin.tenants.show', compact(
             'tenant',
@@ -127,6 +131,8 @@ class TenantController extends Controller
             'tenantDatabaseAvailable',
             'administratorEmailPending',
             'administratorEmailConfirmationPending',
+            'storageUsage',
+            'extraGigabytes',
         ));
     }
 
@@ -154,6 +160,9 @@ class TenantController extends Controller
                 'business_address' => $validated['business_address'] ?? null,
             ]);
             $lockedTenant->forceFill(['requested_status' => $validated['status']]);
+            if (array_key_exists('subscription_tier', $validated)) {
+                $lockedTenant->subscription_tier = $validated['subscription_tier'];
+            }
 
             $attempt = $lockedTenant->currentProvisioningAttempt()->lockForUpdate()->first();
             if ($attempt !== null && in_array($attempt->state, [

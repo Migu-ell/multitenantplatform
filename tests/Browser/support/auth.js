@@ -12,10 +12,14 @@ export async function signIn(page, role) {
         : tenantPath('/login');
 
     await page.goto(destination);
+    const dialog = page.getByRole('dialog');
+    if (!central && await dialog.isVisible()) {
+        await dialog.getByRole('button', { name: 'Agree', exact: true }).click();
+    }
     await page.locator('input[name="email"]').fill(credentials[role].email);
     await page.getByLabel('Password', { exact: true }).fill(credentials[role].password);
     const agreement = page.getByRole('button', { name: 'Review Terms and Conditions', exact: true });
-    if (!central && await agreement.count()) {
+    if (!central && await agreement.isVisible()) {
         await agreement.click();
         await page.getByRole('dialog').getByRole('button', { name: 'Agree', exact: true }).click();
     }

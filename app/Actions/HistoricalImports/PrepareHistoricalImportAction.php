@@ -33,6 +33,9 @@ final class PrepareHistoricalImportAction
     private function prepareLocked(HistoricalImportBatch $batch, array $mapping, ?string $worksheet, int $expectedVersion): HistoricalImportBatch
     {
         $batch = $batch->fresh();
+        if (tenancy()->initialized && $batch->kind === 'repairs' && ! tenant()->fresh()->allowsRepairs()) {
+            throw new RuntimeException('Repair history is not available on this plan.');
+        }
         if (! tenancy()->initialized || $batch->status !== 'uploaded' || (int) $batch->version !== $expectedVersion
             || $batch->expires_at?->isPast()) {
             throw new RuntimeException('This history mapping is stale or expired.');

@@ -56,7 +56,7 @@ class ProductController extends Controller
 
     public function store(StoreProductRequest $request, DeliveryLedger $ledger)
     {
-        DB::connection('tenant')->transaction(function () use ($request, $ledger): void {
+        $draft = DB::connection('tenant')->transaction(function () use ($request, $ledger): bool {
             $actor = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('create', Product::class);
             abort_unless($actor->role === $request->user()->role
@@ -81,12 +81,14 @@ class ProductController extends Controller
                 ]);
                 $ledger->receive($product, $log, $dates, 'opening');
             }
+
+            return $draft;
         });
 
         return redirect()->route('app.products.index')
-            ->with('success', $request->user()->permitsProductPricing()
-                ? 'Product created and available for sale.'
-                : 'Draft saved. The shop administrator can review its price and activate it.');
+            ->with('success', $draft
+                ? 'Draft saved. The shop administrator can review its price and activate it.'
+                : 'Product created and available for sale.');
     }
 
     public function show(Product $product)

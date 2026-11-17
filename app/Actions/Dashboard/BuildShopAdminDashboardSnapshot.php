@@ -81,12 +81,13 @@ final class BuildShopAdminDashboardSnapshot
                 ->whereColumn('stock', '<=', 'low_stock_threshold')
                 ->count();
 
-            $ongoingRepairCount = RepairJob::query()
+            $repairs = tenant()->allowsRepairs();
+            $ongoingRepairCount = $repairs ? RepairJob::query()
                 ->whereIn('status', ['pending', 'in_progress'])
-                ->count();
+                ->count() : null;
 
             $recentSales = $this->recentSales();
-            $recentRepairs = $this->recentRepairs();
+            $recentRepairs = $repairs ? $this->recentRepairs() : [];
 
             return [
                 'data' => [

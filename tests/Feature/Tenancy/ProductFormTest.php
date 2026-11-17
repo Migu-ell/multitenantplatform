@@ -23,7 +23,7 @@ function productManagerRequest($test)
 }
 
 test('products can be created without a cost and with a blank sku or category', function (): void {
-    foreach ([[], ['cost' => '', 'sku' => '', 'category_name' => '   ']] as $i => $fields) {
+    foreach ([[], ['sku' => '', 'category_name' => '   ']] as $i => $fields) {
         productManagerRequest($this)->post($this->productBase.'/products', productPayload(array_merge(['name' => 'Item '.$i], $fields)))
             ->assertRedirect()->assertSessionHasNoErrors();
     }
@@ -54,9 +54,24 @@ test('editing preserves historical cost and supports changing or clearing catego
     initializeTestTenant($this->productTenant);
     expect((float) $product->fresh()->cost)->toBe(7.25)->and((int) $product->fresh()->category_id)->toBe($newCategory->id)->and(Category::count())->toBe(2);
     tenancy()->end();
-    productManagerRequest($this)->put($this->productBase.'/products/'.$product->id, array_merge($payload, ['cost' => '', 'category_name' => '']))->assertSessionHasNoErrors();
+    productManagerRequest($this)->put($this->productBase.'/products/'.$product->id, array_merge($payload, ['category_name' => '']))->assertSessionHasNoErrors();
     initializeTestTenant($this->productTenant);
     expect((float) $product->fresh()->cost)->toBe(7.25)->and($product->fresh()->category_id)->toBeNull();
+});
+
+test('product forms reject cost and preserve historical cost', function (): void {
+    initializeTestTenant($this->productTenant);
+    $product = Product::create(['name' => 'Historical', 'price' => '10.00', 'cost' => '7.25', 'stock' => 0, 'low_stock_threshold' => 0]);
+    tenancy()->end();
+    productManagerRequest($this)->get($this->productBase.'/products/create')->assertOk()->assertDontSee('name="cost"', false);
+    productManagerRequest($this)->get($this->productBase.'/products/'.$product->id.'/edit')->assertOk()->assertDontSee('name="cost"', false);
+    productManagerRequest($this)->get($this->productBase.'/products?sort=cost')->assertSessionHasErrors('sort');
+    productManagerRequest($this)->postJson($this->productBase.'/products', productPayload(['cost' => '1.00']))->assertUnprocessable()->assertJsonValidationErrors('cost');
+    $payload = productPayload(['cost' => '1.00']);
+    unset($payload['stock']);
+    productManagerRequest($this)->putJson($this->productBase.'/products/'.$product->id, $payload)->assertUnprocessable()->assertJsonValidationErrors('cost');
+    initializeTestTenant($this->productTenant);
+    expect((float) $product->fresh()->cost)->toBe(7.25)->and(Product::count())->toBe(1);
 });
 
 test('invalid products do not create categories and duplicate skus are rejected', function (): void {

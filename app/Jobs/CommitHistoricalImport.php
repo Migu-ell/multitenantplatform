@@ -58,6 +58,21 @@ final class CommitHistoricalImport implements ShouldBeEncrypted, ShouldBeUnique,
         if (! $this->hasExpectedTenant()) {
             throw new RuntimeException('Historical import tenant context is unavailable.');
         }
+        if (! tenant()->fresh()->allowsRepairs()) {
+            $blocked = HistoricalImportBatch::query()->whereKey($this->batchId)
+                ->where('kind', 'repairs')->where('status', 'queued')
+                ->where('dispatch_token', $this->dispatchToken)->first();
+            if ($blocked !== null) {
+                HistoricalImportBatch::query()->whereKey($this->batchId)
+                    ->where('status', 'queued')->where('dispatch_token', $this->dispatchToken)
+                    ->increment('version', 1, [
+                        'status' => 'ready', 'dispatch_token' => null, 'dispatch_lease_expires_at' => null,
+                        'confirmed_at' => null, 'confirmer_id' => null,
+                    ]);
+
+                return;
+            }
+        }
         try {
             $commit->execute($this->batchId, $this->dispatchToken);
         } catch (Throwable $exception) {

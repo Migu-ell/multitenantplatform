@@ -12,7 +12,7 @@ class BuildProductListQuery
         $columns = [
             'sku' => 'products.sku', 'name' => 'products.name',
             'category' => 'sort_categories.name', 'price' => 'products.price',
-            'cost' => 'products.cost', 'stock' => 'products.stock', 'uom' => 'products.uom',
+            'stock' => 'products.stock', 'uom' => 'products.uom',
         ];
         $search = trim((string) ($filters['q'] ?? ''));
         $sort = $filters['sort'] ?? 'newest';

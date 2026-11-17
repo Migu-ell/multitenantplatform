@@ -4,6 +4,7 @@ use App\Actions\Sales\BuildOfflineCatalogAction;
 use App\Models\Product;
 use App\Models\StockLog;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 test('delegated creation follows the permission matrix and owner activation protects a changed draft', function (): void {
     [$tenant, $admin] = provisionTestTenant('delegated-products', 'delegated-products.test');
@@ -48,7 +49,7 @@ test('delegated creation follows the permission matrix and owner activation prot
 
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id]);
     $this->get($edit.'/edit')->assertOk()->assertSee('Save and activate');
-    $activation = ['name' => 'Reviewed cable', 'price' => '12.50', 'cost' => '6.00',
+    $activation = ['name' => 'Reviewed cable', 'price' => '12.50',
         'low_stock_threshold' => 3, 'activate' => '1', 'expected_review' => $review];
     $this->putJson($edit, $activation)->assertUnprocessable()->assertJsonValidationErrors('activate');
     $this->from($edit.'/edit')->put($edit, $activation)->assertSessionHasErrors('activate');
@@ -68,20 +69,30 @@ test('delegated creation follows the permission matrix and owner activation prot
     expect(app(BuildOfflineCatalogAction::class)->execute()['data'][0]['price'])->toBe('12.50');
     expect(StockLog::where('product_id', $draft->id)->count())->toBe(1);
     $clerk->forceFill(['can_manage_pricing' => true])->save();
+    // Previously migrated databases may still have this retired column.
+    DB::connection('tenant')->table('users')->where('id', $clerk->id)->update(['pricing_requires_approval' => true]);
     tenancy()->end();
-    $asClerk()->get($base.'/products/create')->assertOk()->assertSee('name="price"', false)->assertSee('name="cost"', false);
+    $asClerk()->get($base.'/products/create')->assertOk()->assertSee('name="price"', false)->assertDontSee('name="cost"', false);
+    $asClerk()->postJson($base.'/products', array_replace($data, ['sku' => 'REJECTED', 'price' => '15.00', 'cost' => '8.00']))->assertUnprocessable()->assertJsonValidationErrors('cost');
     $asClerk()->post($base.'/products', array_replace($data, ['sku' => 'READY', 'name' => 'Ready cable',
-        'price' => '15.00', 'cost' => '8.00']))->assertSessionHasNoErrors()->assertRedirect();
+        'price' => '15.00']))->assertSessionHasNoErrors()->assertRedirect();
     initializeTestTenant($tenant);
     $ready = Product::where('sku', 'READY')->sole();
     expect($ready->is_draft)->toBeFalse()->and((bool) $ready->is_active)->toBeTrue();
+    expect((string) $ready->cost)->toBe('0.00');
+    $ready->forceFill(['cost' => '8.50'])->save();
     $clerk->forceFill(['can_create_products' => false])->save();
     tenancy()->end();
     $asClerk()->get($base.'/products/create')->assertForbidden();
+    $asClerk()->get($base.'/products/'.$ready->id.'/edit')->assertOk()->assertDontSee('name="cost"', false);
+    $asClerk()->putJson($base.'/products/'.$ready->id, ['name' => 'Ready cable', 'low_stock_threshold' => 2,
+        'price' => '16.00', 'cost' => '1.00'])->assertUnprocessable()->assertJsonValidationErrors('cost');
     $asClerk()->put($base.'/products/'.$ready->id, ['name' => 'Ready cable', 'low_stock_threshold' => 2,
-        'price' => '16.00', 'cost' => '8.50'])->assertSessionHasNoErrors()->assertRedirect();
+        'price' => '16.00'])->assertSessionHasNoErrors()->assertRedirect();
+    $asClerk()->get($base.'/notifications')->assertNotFound();
+    $asClerk()->get($base.'/price-requests/1')->assertNotFound();
     initializeTestTenant($tenant);
-    expect((string) $ready->fresh()->price)->toBe('16.00');
+    expect((string) $ready->fresh()->price)->toBe('16.00')->and((string) $ready->fresh()->cost)->toBe('8.50');
     $clerk->forceFill(['can_manage_pricing' => false])->save();
     tenancy()->end();
     $asClerk()->putJson($base.'/products/'.$ready->id, ['name' => 'Ready cable', 'low_stock_threshold' => 2,

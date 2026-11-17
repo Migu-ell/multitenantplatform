@@ -74,7 +74,6 @@
                         placeholder="0.00"
                         required
                     />
-                    <x-input label="Cost (₱)" name="cost" type="number" min="0" step="0.01" :value="$product->cost" />
 
                     <div><p class="text-sm font-medium text-gray-700">Current stock</p><p class="mt-2">{{ $product->tracks_stock ? $product->stock : 'Service — stock not tracked' }}</p><p class="text-sm text-gray-600 mt-2">Use the form below to add received stock or correct the count.</p></div>
                 </div>

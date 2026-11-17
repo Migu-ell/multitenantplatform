@@ -119,6 +119,7 @@ if [[ "${1:-}" != "--bootstrap" ]]; then
         tenant_data_copies
         tenant_schema_deployments
         tenant_activity_logs
+        tenant_storage_grants
         tenant_cutover_evidences
         jobs
         failed_jobs
@@ -198,6 +199,7 @@ fi
 cat >>"$statement_file" <<'SQL'
 GRANT SELECT ON `central`.`users` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT ON `central`.`tenant_activity_logs` TO 'central_web'@'172.28.0.0/255.255.255.0';
+GRANT SELECT, INSERT ON `central`.`tenant_storage_grants` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT UPDATE (`name`, `email`, `email_verified_at`, `password`, `remember_token`, `ui_theme`, `updated_at`) ON `central`.`users` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE ON `central`.`tenants` TO 'central_web'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE ON `central`.`domains` TO 'central_web'@'172.28.0.0/255.255.255.0';
@@ -234,6 +236,7 @@ GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, CREATE VIEW, SHOW VIEW, TRIGGER ON
 GRANT SELECT, INSERT, UPDATE, DELETE ON `central`.`migrations` TO 'central_deployer'@'172.28.0.0/255.255.255.0';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `central`.`tenant_schema_deployments` TO 'central_deployer'@'172.28.0.0/255.255.255.0';
 GRANT SELECT ON `central`.`tenants` TO 'central_deployer'@'172.28.0.0/255.255.255.0';
+GRANT UPDATE (`subscription_tier`) ON `central`.`tenants` TO 'central_deployer'@'172.28.0.0/255.255.255.0';
 GRANT SELECT ON `central`.`tenant_provisioning_attempts` TO 'central_deployer'@'172.28.0.0/255.255.255.0';
 
 GRANT CREATE, DROP ON `tenant\_%`.* TO 'tenant_provisioner'@'172.28.0.0/255.255.255.0';

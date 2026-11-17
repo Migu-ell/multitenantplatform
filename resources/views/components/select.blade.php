@@ -4,6 +4,7 @@
     'value' => '',
     'options' => [],
     'placeholder' => 'Select an option',
+    'showPlaceholder' => true,
     'required' => false,
 ])
 
@@ -31,7 +32,9 @@
         @if ($describedBy) aria-describedby="{{ $describedBy }}" @endif
         {{ $attributes->except(['id', 'aria-describedby', ...($message ? ['aria-invalid'] : [])])->class(['form-control w-full']) }}
     >
-        <option value="">{{ $placeholder }}</option>
+        @if ($showPlaceholder)
+            <option value="">{{ $placeholder }}</option>
+        @endif
         @foreach($options as $key => $label)
             <option value="{{ $key }}" @if(old($name, $value) == $key) selected @endif>
                 {{ $label }}

@@ -65,11 +65,11 @@ class StaffController extends Controller
             ->get()
             ->keyBy('cashier_id');
 
-        $repairStats = RepairJob::selectRaw("technician_id, SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress, SUM(CASE WHEN status IN ('completed', 'released') THEN 1 ELSE 0 END) as repaired")
+        $repairStats = tenant()->allowsRepairs() ? RepairJob::selectRaw("technician_id, SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress, SUM(CASE WHEN status IN ('completed', 'released') THEN 1 ELSE 0 END) as repaired")
             ->whereIn('technician_id', $visibleIds)
             ->groupBy('technician_id')
             ->get()
-            ->keyBy('technician_id');
+            ->keyBy('technician_id') : collect();
 
         $pageSummary = $buildPageSummary->forPage('staff');
 

@@ -48,6 +48,9 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
         if (! tenancy()->initialized || (string) tenant('id') !== $this->tenantId) {
             throw new RuntimeException('Forecast tenant context missing.');
         }
+        if (! tenant()->fresh()->allowsAnalytics()) {
+            return;
+        }
         if ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision) {
             return;
         }
@@ -79,7 +82,7 @@ final class ForecastProductDemand implements ShouldBeEncrypted, ShouldQueue
             }
             $result['generated_at'] = now()->toIso8601String();
             $result['assumptions'] = 'Complete Manila calendar days; days without recorded sales are zero. Closures, missing records and stockouts are not distinguished.';
-            if (! $cache->isCurrentDay($targetDate)
+            if (! tenant()->fresh()->allowsAnalytics() || ! $cache->isCurrentDay($targetDate)
                 || ($this->revision !== null && $cache->revision($this->tenantId) !== $this->revision)) {
                 return;
             }

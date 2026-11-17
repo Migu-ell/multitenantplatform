@@ -9,7 +9,7 @@
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
     <form method="POST" action="{{ $renewal ? route('tenant.legal.accept.store') : (request()->routeIs('admin.*') ? route('admin.login') : url('/login')) }}" class="space-y-5" data-required-cues="false"
-          x-data="tenantLogin({ enabled: @js(! $renewal && $termsRequired), promptVisible: @js($renewal || $errors->has('terms_accepted') || $errors->has('terms_version')) })"
+          x-data="tenantLogin({ enabled: @js(! $renewal && $termsRequired), promptVisible: @js($renewal || $errors->has('terms_accepted') || $errors->has('terms_version')), termsVersion: @js($terms['version'] ?? '') })"
           @submit="submit($event)">
         @csrf
         <div x-cloak x-show="errors.length" x-ref="loginErrors" tabindex="-1" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">

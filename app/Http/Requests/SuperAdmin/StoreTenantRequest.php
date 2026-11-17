@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\SuperAdmin;
 
+use App\Enums\SubscriptionTier;
 use App\Support\Philippines\PhilippineMobileNumber;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreTenantRequest extends FormRequest
 {
@@ -26,6 +28,7 @@ class StoreTenantRequest extends FormRequest
             'phone_number' => ['required', 'string', 'regex:/\A09[0-9]{9}\z/D'],
             'password' => ['required', 'string', 'min:8', 'max:255'],
             'status' => ['required', 'in:active,inactive'],
+            'subscription_tier' => ['required', Rule::enum(SubscriptionTier::class)],
         ];
     }
 

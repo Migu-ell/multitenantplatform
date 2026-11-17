@@ -52,7 +52,7 @@ class StoreProductRequest extends FormRequest
                 },
             ],
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
-            'cost' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'cost' => ['missing'],
             'stock' => ['required', 'integer', 'min:0', 'max:2147483647', function (string $attribute, mixed $value, \Closure $fail): void {
                 if ($this->has('tracks_stock') && ! $this->boolean('tracks_stock') && (int) $value !== 0) {
                     $fail('Services must start with zero stock. Keep physical materials as separate tracked products.');

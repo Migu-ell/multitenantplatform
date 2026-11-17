@@ -44,7 +44,6 @@ class UpdateProductRequest extends FormRequest
             ];
             if ($this->user()->permitsProductPricing()) {
                 $rules['price'] = ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'];
-                $rules['cost'] = ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'];
                 $rules['alt_price'] = ['sometimes', 'nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'];
             }
 
@@ -77,7 +76,7 @@ class UpdateProductRequest extends FormRequest
                 },
             ],
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
-            'cost' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'cost' => ['missing'],
             'low_stock_threshold' => ['required', 'integer', 'min:0', 'max:2147483647'],
             'warranty_days' => ['prohibited'],
             'uom' => ['nullable', 'string', 'max:50'],

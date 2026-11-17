@@ -73,13 +73,14 @@ for (const [path, title, sectionCount] of [
 test('landing, registration notice and both login screens link to policies on their own host', async ({ page }) => {
     for (const url of [centralPath('/'), centralPath('/register'), centralPath('/admin/login'), tenantPath('/login')]) {
         expect((await page.goto(url)).status()).toBe(200);
+        if (url === tenantPath('/login')) await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
         for (const path of ['/terms', '/privacy']) {
             await expect(page.locator(`a[href="${path}"]`).first()).toBeVisible();
         }
     }
 });
 
-test('tenant login requests agreement only after valid unaccepted credentials', async ({ browser }, testInfo) => {
+test('tenant login previews Terms immediately and keeps server consent account-specific', async ({ browser }, testInfo) => {
     for (const [size, viewport] of sizes) {
         const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
         const page = await context.newPage();
@@ -111,15 +112,19 @@ test('tenant login requests agreement only after valid unaccepted credentials', 
         const agreement = page.getByRole('checkbox', { name: 'I agree to the Terms and Conditions', exact: true, includeHidden: true });
         const password = page.getByLabel('Password', { exact: true });
         const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
+        await expect(agreement).not.toBeChecked();
+        await dialog.getByRole('button', { name: 'Agree', exact: true }).click();
+        await expect(agreement).toBeChecked();
         await expect(login).toBeEnabled();
-        await expect(agreement).not.toBeVisible();
-        await expect(open).not.toBeVisible();
         await page.getByLabel('Email or staff username', { exact: true }).fill('synthetic-intercepted-user');
+        await expect(agreement).toBeChecked();
+        await agreement.uncheck();
         await password.fill('Synthetic wrong password');
         await login.click();
         await expect(page.getByText('These credentials do not match our records.', { exact: true })).toBeVisible();
         await expect(password).toHaveValue('');
-        await expect(agreement).not.toBeVisible();
+        await expect(agreement).toBeVisible();
         await expect(dialog).not.toBeVisible();
 
         await password.fill('Synthetic accepted password');
@@ -140,11 +145,11 @@ test('tenant login requests agreement only after valid unaccepted credentials', 
         await expect(login).toBeFocused();
         await expect(agreement).not.toBeChecked();
 
-        await login.click();
+        await agreement.click();
         await expect(dialog).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(dialog).not.toBeVisible();
-        await expect(login).toBeFocused();
+        await expect(agreement).toBeFocused();
         await expect(agreement).not.toBeChecked();
         await login.click();
         await expect(dialog).toBeVisible();
@@ -154,7 +159,7 @@ test('tenant login requests agreement only after valid unaccepted credentials', 
         await expect(password).toHaveValue('Synthetic accepted password');
         expect(submissions).toHaveLength(beforeAgree);
         await page.getByLabel('Email or staff username', { exact: true }).fill('another-synthetic-user');
-        await expect(agreement).not.toBeVisible();
+        await expect(agreement).toBeVisible();
         await expect(agreement).not.toBeChecked();
         await login.click();
         await expect(dialog).toBeVisible();
@@ -172,6 +177,13 @@ test('tenant login requests agreement only after valid unaccepted credentials', 
         await login.click();
         await expect(page.getByRole('heading', { name: 'Synthetic signed-in dashboard' })).toBeVisible();
         expect(submissions.at(-1).terms_accepted).toBeUndefined();
+        await page.getByRole('link', { name: 'Sign out of synthetic session' }).click();
+        await expect(dialog).not.toBeVisible();
+        await page.getByLabel('Email or staff username', { exact: true }).fill('unaccepted-third-user');
+        await password.fill('Synthetic accepted password');
+        await login.click();
+        await expect(dialog).toBeVisible();
+        await expect(agreement).not.toBeChecked();
         expect(pageErrors).toEqual([]);
         await context.close();
     }
@@ -185,16 +197,17 @@ test('tenant login explains a changed Terms version without accepting it', async
         return route.fulfill({ status: 422, json: { errors: { terms_version: ['The Terms changed. Refresh this page and review the current version.'] } } });
     });
     await page.goto(tenantPath('/login'));
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByLabel('Email or staff username', { exact: true }).fill('synthetic-intercepted-user');
     await page.getByLabel('Password', { exact: true }).fill('Synthetic accepted password');
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await expect(page.getByText('The Terms changed. Refresh this page and review the current version.', { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'I agree to the Terms and Conditions', exact: true })).not.toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'I agree to the Terms and Conditions', exact: true })).toBeVisible();
     expect(submissions).toBe(1);
 });
 
-test('tenant login can retry a network failure without revealing an agreement', async ({ page }) => {
+test('tenant login can retry a network failure after cancelling the preview', async ({ page }) => {
     let posts = 0;
     await page.route('**/login', async route => {
         if (route.request().method() !== 'POST') return route.continue();
@@ -206,13 +219,14 @@ test('tenant login can retry a network failure without revealing an agreement', 
         contentType: 'text/html', body: '<h1>Synthetic successful retry</h1>',
     }));
     await page.goto(tenantPath('/login'));
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByLabel('Email or staff username', { exact: true }).fill('synthetic-retry-user');
     await page.getByLabel('Password', { exact: true }).fill('Synthetic unsent password');
     const login = page.getByRole('button', { name: 'Log in', exact: true });
     await login.click();
     await expect(page.getByRole('alert')).toContainText('Could not connect.');
     await expect(login).toBeEnabled();
-    await expect(page.getByRole('checkbox', { name: 'I agree to the Terms and Conditions', exact: true })).not.toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'I agree to the Terms and Conditions', exact: true })).toBeVisible();
     await login.click();
     await expect(page.getByRole('heading', { name: 'Synthetic successful retry' })).toBeVisible();
     expect(posts).toBe(2);
@@ -366,3 +380,4 @@ test('tenant acceptance sign-out preserves pending sales and signs out only with
         }
     }
 });
+

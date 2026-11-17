@@ -29,7 +29,6 @@
                     @can('managePricing', $product)
                         <div class="grid gap-4 sm:grid-cols-2">
                             <x-input label="Selling price (₱)" name="price" type="number" min="0" step="0.01" :value="$product->price" required />
-                            <x-input label="Cost (₱)" name="cost" type="number" min="0" step="0.01" :value="$product->cost" />
                         </div>
                         @if ($product->alt_uom)
                             <x-input :label="'Price per '.$product->alt_uom.' (₱)'" name="alt_price" type="number" min="0" step="0.01" :value="$product->alt_price" />

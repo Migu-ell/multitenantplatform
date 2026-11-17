@@ -36,6 +36,8 @@
                     <x-select label="Status" name="status" :options="['active' => 'Active', 'inactive' => 'Inactive']" value="active" required />
                 </div>
 
+                <x-tenant-tier-select value="starter" />
+
                 <div class="pt-4 flex flex-col gap-3 sm:flex-row sm:justify-end">
                     <x-button href="{{ route('admin.tenants.index') }}" variant="secondary">Cancel</x-button>
                     <x-button type="submit" variant="primary"><i class="fas fa-save"></i> Save Tenant</x-button>

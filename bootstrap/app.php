@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureTenantDomainIsEligible;
 use App\Http\Middleware\EnsureTenantUser;
 use App\Http\Middleware\RequireStaffPasswordChange;
 use App\Http\Middleware\RequireTermsAcceptance;
+use App\Http\Middleware\RequireTenantFeature;
 use App\Http\Middleware\TrustConfiguredHosts;
 use App\Http\Middleware\TrustConfiguredProxies;
 use Illuminate\Foundation\Application;
@@ -45,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant.user' => EnsureTenantUser::class,
             'staff.password.current' => RequireStaffPasswordChange::class,
             'terms.accepted' => RequireTermsAcceptance::class,
+            'tenant.feature' => RequireTenantFeature::class,
         ]);
 
         $middleware->redirectGuestsTo(fn (Request $request) => in_array($request->getHost(), config('tenancy.central_domains', []), true)

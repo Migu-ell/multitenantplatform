@@ -29,6 +29,8 @@ final class PageSummaryController extends Controller
         abort_unless(isset(self::PAGE_ROLES[$page]), 404);
         $user = $request->user();
         abort_unless($user && in_array($user->role, self::PAGE_ROLES[$page], true), 403);
+        abort_if(in_array($page, ['repairs', 'warranty'], true) && ! tenant()->allowsRepairs(), 403);
+        abort_if($page === 'analytics' && ! tenant()->allowsAnalytics(), 403);
 
         $validated = $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
         $now = CarbonImmutable::now(BuildTenantPageSummary::TIME_ZONE);

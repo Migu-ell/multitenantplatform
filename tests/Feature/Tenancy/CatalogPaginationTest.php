@@ -58,9 +58,9 @@ test('shop admin inventory and sales lists paginate within their tenant', functi
         ->assertOk()
         ->assertViewHas('products', fn ($page) => $page->perPage() === 15
             && $page->currentPage() === 2 && $page->count() === 6 && $page->total() === 21)
-        ->assertSee('Shop Admin Inventory')
+        ->assertSee('Products Inventory')
         ->assertSee('Low Stock')
-        ->assertSee('Rows per page')
+        ->assertSee('name="per_page" value="15"', false)
         ->assertDontSee('Search products, sales, repairs');
 
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
@@ -105,7 +105,7 @@ test('shop admin inventory and sales lists paginate within their tenant', functi
         ->assertViewHas('products', fn ($page) => $page->total() === 3
             && $page->first()->sku === 'PAGE-2');
 
-    foreach (['sku', 'name', 'category', 'price', 'cost', 'stock', 'uom'] as $column) {
+    foreach (['sku', 'name', 'category', 'price', 'stock', 'uom'] as $column) {
         $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
             ->get($baseUrl.'/products?sort='.$column.'&direction=asc')
             ->assertOk()

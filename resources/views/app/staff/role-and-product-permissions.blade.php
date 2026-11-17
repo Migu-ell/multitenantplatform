@@ -16,7 +16,7 @@
 
         @foreach ([
             'can_create_products' => ['Add products', 'Create product drafts. With Manage pricing enabled, the clerk can add products ready for sale.'],
-            'can_manage_pricing' => ['Manage pricing', 'Set costs and selling prices. Existing drafts still need the shop administrator to activate them.'],
+            'can_manage_pricing' => ['Manage pricing', 'Changes to selling prices take effect when the clerk saves.'],
         ] as $permission => [$label, $description])
             <input type="hidden" name="{{ $permission }}" value="0">
             <label for="{{ $permission }}" class="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm">

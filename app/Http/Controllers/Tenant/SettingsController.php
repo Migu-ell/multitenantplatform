@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Actions\Tenancy\ReadTenantDatabaseUsage;
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use App\Support\Auth\AdministratorEmailConfirmation;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class SettingsController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, ReadTenantDatabaseUsage $databaseUsage): View
     {
         $user = $request->user('web');
         $data = ['user' => $user, 'role' => $user->role];
@@ -27,6 +28,9 @@ class SettingsController extends Controller
         $selected = tenant('ui_theme');
 
         return view('app.settings.index', $data + [
+            'subscriptionTier' => tenant()->effectiveSubscriptionTier(),
+            'extraGigabytes' => tenant()->extraStorageGigabytes(),
+            'storageUsage' => $databaseUsage->read(tenant()),
             'challengeId' => $request->session()->get('password_change_challenge'),
             'recipientEmail' => $user->email,
             'emailConfirmationPending' => AdministratorEmailConfirmation::context(tenant()),

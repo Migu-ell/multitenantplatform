@@ -133,6 +133,7 @@
                             </x-badge>
                         </div>
 
+                        @if (tenant()->allowsRepairs())
                         <div class="grid grid-cols-2 gap-4">
                             <div>
                                 <p class="text-xs font-medium text-slate-600">In Progress</p>
@@ -143,6 +144,7 @@
                                 <p class="mt-1 text-lg font-semibold tabular-nums text-teal-700">{{ $repaired }}</p>
                             </div>
                         </div>
+                        @endif
 
                         <div class="flex flex-wrap items-center gap-4">
                             <a href="{{ route('app.staff.edit', $member->id) }}" class="text-sm font-semibold text-teal-700 hover:text-teal-900">

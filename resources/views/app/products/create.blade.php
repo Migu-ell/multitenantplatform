@@ -67,7 +67,6 @@
                         placeholder="0.00"
                         required
                     />
-                    <x-input label="Cost (₱)" name="cost" type="number" min="0" step="0.01" placeholder="0.00" />
                     @endif
 
                     <x-input

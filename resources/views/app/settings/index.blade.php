@@ -9,6 +9,10 @@
             <p role="status" class="text-sm font-medium text-emerald-800">{{ session('success') }}</p>
         @endif
 
+        @if ($role === 'shop_admin')
+            <x-tenant-storage-summary :tier="$subscriptionTier" :usage="$storageUsage" :extra-gigabytes="$extraGigabytes" />
+        @endif
+
         <section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="profile-information-heading">
             @if ($role === 'shop_admin')
                 <div class="max-w-xl">

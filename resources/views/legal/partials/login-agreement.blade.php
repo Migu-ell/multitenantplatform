@@ -4,12 +4,12 @@
     <div x-cloak x-show="termsPromptVisible" class="rounded-lg border border-slate-200 px-3 py-1">
         <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
             <input type="checkbox" class="rounded border-slate-300 text-emerald-600" :checked="termsAgreed"
-                   @change="if ($event.target.checked) { $event.target.checked = false; $refs.policy.showModal() } else { termsAgreed = false }"
+                   @change="if ($event.target.checked) { $event.target.checked = false; reviewTerms() } else { termsAgreed = false }"
                    aria-label="I agree to the Terms and Conditions">
             I agree to the Terms and Conditions.
         </label>
         <button type="button" class="mb-1 inline-flex min-h-11 items-center text-sm font-semibold text-emerald-700 underline underline-offset-4"
-                @click="$refs.policy.showModal()" aria-haspopup="dialog" aria-controls="login-policy-dialog" :aria-expanded="reviewing">Review Terms and Conditions</button>
+                @click="reviewTerms()" aria-haspopup="dialog" aria-controls="login-policy-dialog" :aria-expanded="reviewing">Review Terms and Conditions</button>
     </div>
     <div x-show="!submitted">
         <x-input-error :messages="$errors->get('terms_accepted')" class="mt-2" />

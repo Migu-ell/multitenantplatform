@@ -36,7 +36,7 @@ final class BuildTenantPageSummary
             'staff' => $this->staff($now->startOfMonth()->utc(), $now->startOfMonth()->addMonth()->utc()),
             'analytics' => $this->analytics($start, $end),
             'dashboard' => $user?->role === 'technician'
-                ? $this->repairs($start, $end, $user)
+                ? (tenant()->allowsRepairs() ? $this->repairs($start, $end, $user) : [])
                 : $this->dashboard($monthStart ?? $now->startOfMonth(), $user),
             default => [],
         };
@@ -149,7 +149,9 @@ final class BuildTenantPageSummary
             $this->stat('Sales This Month', $sales->count(), $monthStart->format('F Y').' transactions'),
             $this->stat('Revenue This Month', $this->money((clone $sales)->sum('total_amount')), $monthStart->format('F Y').' revenue'),
             $this->stat('New Customer Profiles', Customer::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), 'Added in '.$monthStart->format('F Y')),
-            $this->stat('Repair Requests', RepairJob::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), $monthStart->format('F Y').' intake'),
+            ...(tenant()->allowsRepairs() ? [
+                $this->stat('Repair Requests', RepairJob::query()->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(), $monthStart->format('F Y').' intake'),
+            ] : []),
         ];
     }
 

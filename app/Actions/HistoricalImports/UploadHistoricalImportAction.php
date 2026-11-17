@@ -32,6 +32,9 @@ final class UploadHistoricalImportAction
         $name = basename(str_replace('\\', '/', $file->getClientOriginalName()));
         $extension = Str::lower(pathinfo($name, PATHINFO_EXTENSION));
         $kind = (string) $input['kind'];
+        if ($kind === 'repairs' && ! tenant()->fresh()->allowsRepairs()) {
+            throw new RuntimeException('Repair history is not available on this plan.');
+        }
         if (! in_array($extension, ['csv', 'xlsx', 'sql', 'txt'], true)
             || (in_array($extension, ['sql', 'txt'], true) && $kind !== 'sales')) {
             throw new RuntimeException('This history format is unsupported.');

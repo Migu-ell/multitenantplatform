@@ -115,15 +115,17 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
         ->middleware('role:shop_admin,cashier,technician,inventory_clerk')->name('settings.index');
 
     Route::middleware('role:shop_admin')->group(function (): void {
-        Route::get('/repair-jobs/{repairJob}/customer-contact/{customer}/edit', [RepairCustomerContactController::class, 'edit'])
-            ->name('repair-jobs.customer-contact.edit');
-        Route::put('/repair-jobs/{repairJob}/customer-contact/{customer}', [RepairCustomerContactController::class, 'update'])
-            ->middleware('throttle:tenant-writes')->name('repair-jobs.customer-contact.update');
-        Route::get('/rma', [RmaController::class, 'index'])->name('rma.index');
-        Route::post('/rma', [RmaController::class, 'store'])->middleware('throttle:tenant-writes')->name('rma.store');
-        Route::get('/rma/{claim}', [RmaController::class, 'show'])->name('rma.show');
-        Route::post('/rma/{claim}/resolve', [RmaController::class, 'resolve'])->middleware('throttle:tenant-writes')->name('rma.resolve');
-        Route::post('/rma/{claim}/note', [RmaController::class, 'note'])->middleware('throttle:tenant-writes')->name('rma.note');
+        Route::middleware('tenant.feature:repairs')->group(function (): void {
+            Route::get('/repair-jobs/{repairJob}/customer-contact/{customer}/edit', [RepairCustomerContactController::class, 'edit'])
+                ->name('repair-jobs.customer-contact.edit');
+            Route::put('/repair-jobs/{repairJob}/customer-contact/{customer}', [RepairCustomerContactController::class, 'update'])
+                ->middleware('throttle:tenant-writes')->name('repair-jobs.customer-contact.update');
+            Route::get('/rma', [RmaController::class, 'index'])->name('rma.index');
+            Route::post('/rma', [RmaController::class, 'store'])->middleware('throttle:tenant-writes')->name('rma.store');
+            Route::get('/rma/{claim}', [RmaController::class, 'show'])->name('rma.show');
+            Route::post('/rma/{claim}/resolve', [RmaController::class, 'resolve'])->middleware('throttle:tenant-writes')->name('rma.resolve');
+            Route::post('/rma/{claim}/note', [RmaController::class, 'note'])->middleware('throttle:tenant-writes')->name('rma.note');
+        });
         Route::get('/dashboard/snapshot', DashboardSnapshotController::class)
             ->middleware('throttle:dashboard-snapshots')
             ->name('dashboard.snapshot');
@@ -174,14 +176,16 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
         Route::get('/staff/{staff}/password', [StaffController::class, 'password'])->name('staff.password.edit');
         Route::post('/staff/{staff}/password/code', [StaffController::class, 'passwordCode'])->middleware('throttle:5,1')->name('staff.password.code');
         Route::post('/staff/{staff}/password', [StaffController::class, 'resetPassword'])->middleware('throttle:10,1')->name('staff.password.reset');
-        Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
-        Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
-            ->middleware('throttle:forecasts')
-            ->name('analytics.forecast');
-        Route::post('/analytics/forecast', [AnalyticsController::class, 'forecast'])
-            ->middleware('throttle:forecasts')->name('analytics.forecast.request');
-        Route::get('/analytics/forecast/{batchId}/status', [AnalyticsController::class, 'forecastStatus'])
-            ->middleware('throttle:forecasts')->name('analytics.forecast.status');
+        Route::middleware('tenant.feature:analytics')->group(function (): void {
+            Route::get('/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+            Route::get('/analytics/forecast', [AnalyticsController::class, 'forecast'])
+                ->middleware('throttle:forecasts')
+                ->name('analytics.forecast');
+            Route::post('/analytics/forecast', [AnalyticsController::class, 'forecast'])
+                ->middleware('throttle:forecasts')->name('analytics.forecast.request');
+            Route::get('/analytics/forecast/{batchId}/status', [AnalyticsController::class, 'forecastStatus'])
+                ->middleware('throttle:forecasts')->name('analytics.forecast.status');
+        });
         Route::put('/settings/appearance', [SettingsController::class, 'updateAppearance'])
             ->middleware('throttle:tenant-writes')
             ->name('settings.appearance.update');
@@ -231,6 +235,7 @@ Route::middleware(['auth:web', 'tenant.user', 'staff.password.current', 'terms.a
 
     Route::middleware('role:shop_admin,technician')->group(function (): void {
         Route::resource('repair-jobs', RepairJobController::class)
+            ->middleware('tenant.feature:repairs')
             ->middlewareFor(['store', 'update', 'destroy'], 'throttle:tenant-writes');
     });
 });

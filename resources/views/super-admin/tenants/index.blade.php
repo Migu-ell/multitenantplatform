@@ -120,12 +120,13 @@
 
         <x-active-filters :clear-url="route('admin.tenants.index')" />
         <section class="workspace-panel flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div class="min-h-0 flex-1 overflow-auto">
+            <div class="min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700" role="region" aria-label="Tenant list" tabindex="0">
                 <table class="table-soft w-full min-w-[980px]">
                     <thead class="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600">
                         <tr>
-                            <th>Tenant ID</th>
                             <th>Business Name</th>
+                            <th>Tier</th>
+                            <th>Tenant ID</th>
                             <th>Owner Name</th>
                             <th>Email Address</th>
                             <th>Contact Number</th>
@@ -137,8 +138,15 @@
                     <tbody>
                         @forelse ($tenants as $tenant)
                             <tr>
+                                <td class="font-semibold text-slate-950">
+                                    @if ($tenant->trashed())
+                                        {{ $tenant->shop_name }}
+                                    @else
+                                        <a href="{{ route('admin.tenants.show', $tenant) }}" class="inline-flex min-h-11 items-center text-teal-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">{{ $tenant->shop_name }}</a>
+                                    @endif
+                                </td>
+                                <td class="whitespace-nowrap font-semibold text-slate-950">{{ $tenant->effectiveSubscriptionTier()->label() }}</td>
                                 <td class="font-medium text-slate-700">{{ $tenant->id }}</td>
-                                <td class="font-semibold text-slate-950">{{ $tenant->shop_name }}</td>
                                 <td class="text-slate-600">{{ $tenant->owner_name }}</td>
                                 <td class="text-slate-600">{{ $tenant->email }}</td>
                                 <td class="text-slate-600">{{ $tenant->phone_number ?? 'N/A' }}</td>
@@ -287,7 +295,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="py-10 text-center text-slate-500">No tenants found. <button type="button" x-data @click="$dispatch('open-modal', 'tenant-create')" class="font-semibold text-cyan-700 hover:underline">Create one</button>.</td>
+                                <td colspan="9" class="py-10 text-center text-slate-500">No tenants found. <button type="button" x-data @click="$dispatch('open-modal', 'tenant-create')" class="font-semibold text-cyan-700 hover:underline">Create one</button>.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -391,6 +399,8 @@
                     <x-input-error :messages="$errors->get('status')" class="mt-2" />
                 </div>
             </div>
+
+            <div class="mt-5"><x-tenant-tier-select value="starter" /></div>
 
             <div class="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
                 <button type="button" x-data @click="$dispatch('close-modal', 'tenant-create')" class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-950">Cancel</button>

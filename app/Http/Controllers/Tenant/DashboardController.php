@@ -21,6 +21,9 @@ class DashboardController extends Controller
         if ($role === 'inventory_clerk') {
             return redirect()->route('app.products.index');
         }
+        if ($role === 'technician' && ! tenant()->allowsRepairs()) {
+            return view('app.dashboards.repairs-unavailable');
+        }
 
         $monthInput = request('month');
         try {
@@ -122,7 +125,7 @@ class DashboardController extends Controller
             $todaySales = $shopAdminSnapshot['data']['sales_today']['amount'];
             $totalProducts = Product::count();
             $lowStockCount = $shopAdminSnapshot['data']['queues']['low_stock_product_count'];
-            $ongoingRepairJobs = $shopAdminSnapshot['data']['queues']['ongoing_repair_count'];
+            $ongoingRepairJobs = $shopAdminSnapshot['data']['queues']['ongoing_repair_count'] ?? null;
             $totalCustomers = Customer::count();
         }
 

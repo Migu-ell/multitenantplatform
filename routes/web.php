@@ -12,6 +12,7 @@ use App\Http\Controllers\SuperAdmin\ProvisioningSnapshotController;
 use App\Http\Controllers\SuperAdmin\ReportController;
 use App\Http\Controllers\SuperAdmin\SettingsController;
 use App\Http\Controllers\SuperAdmin\TenantController;
+use App\Http\Controllers\SuperAdmin\TenantStorageGrantController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -60,6 +61,10 @@ Route::domain(config('app.central_domain', 'localhost'))->group(function (): voi
                 ->name('settings.password.edit');
             Route::get('/tenants/provisioning-snapshot', ProvisioningSnapshotController::class)
                 ->name('tenants.provisioning-snapshot');
+            Route::post('tenants/{tenant}/storage-grants', TenantStorageGrantController::class)
+                ->middleware('throttle:central-admin-writes')->name('tenants.storage-grants.store');
+            Route::put('tenants/{tenant}/storage-allowance', [TenantStorageGrantController::class, 'update'])
+                ->middleware('throttle:central-admin-writes')->name('tenants.storage-allowance.update');
             Route::post('tenants/{tenant}/repair', [TenantController::class, 'repair'])
                 ->middleware('throttle:central-admin-writes')
                 ->name('tenants.repair');

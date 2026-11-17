@@ -39,6 +39,9 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
         if (! tenancy()->initialized || (string) tenant('id') !== $this->tenantId) {
             throw new RuntimeException('Forecast tenant context missing.');
         }
+        if (! tenant()->fresh()->allowsAnalytics()) {
+            return;
+        }
         if ($cache->revision($this->tenantId) !== $this->revision || ! $cache->isCurrentDay($this->targetDate)) {
             return;
         }
@@ -89,6 +92,9 @@ final class PrepareForecastBatch implements ShouldBeEncrypted, ShouldQueue
         }
         $store->put($batchKey, $state, $cache->batchExpiresAt($state));
         foreach ($fits as [$key, $history, $productId]) {
+            if (! tenant()->fresh()->allowsAnalytics()) {
+                return;
+            }
             if (! $cache->isCurrentDay($this->targetDate) || $cache->revision($this->tenantId) !== $this->revision) {
                 return;
             }
