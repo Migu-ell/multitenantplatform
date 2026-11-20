@@ -22,6 +22,7 @@ test('tenant creation requires a contact number and normalizes valid Philippine 
             'phone_number' => '+63 917-123-4567',
             'username' => null,
             'password' => 'temporary-password',
+            'subscription_tier' => 'starter',
             'status' => 'inactive',
         ];
         $attemptCount = TenantProvisioningAttempt::query()->count();
