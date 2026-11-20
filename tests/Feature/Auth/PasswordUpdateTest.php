@@ -28,10 +28,10 @@ test('shop admin changes password using current password and emailed code', func
     [$tenant, $admin] = provisionTestTenant('password_code_change', 'password-code-change.test');
     $base = 'http://password-code-change.test';
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
-        ->get($base.'/password/change')->assertOk();
+        ->get($base.'/password/change')->assertRedirect($base.'/settings#account-password');
     $this->actingAs($admin, 'web')->withSession(['tenant_context_id' => $tenant->id])
         ->post($base.'/password/code', ['current_password' => 'password'])
-        ->assertRedirect($base.'/password/change')
+        ->assertRedirect($base.'/settings#account-password')
         ->assertSessionHas('password_change_challenge');
     Notification::assertSentTo($admin, TenantPasswordCodeNotification::class);
     $challenge = session('password_change_challenge');
