@@ -20,7 +20,7 @@ test('fresh tenant has no token table while central password recovery storage re
 
     initializeTestTenant($tenant);
     expect(Schema::connection('tenant')->hasTable('password_reset_tokens'))->toBeFalse()
-        ->and(count(Schema::connection('tenant')->getTables()))->toBe(19)
+        ->and(count(Schema::connection('tenant')->getTables()))->toBe(23)
         ->and(Schema::connection('tenant')->hasTable('users'))->toBeTrue()
         ->and(Schema::connection('tenant')->hasTable('sessions'))->toBeTrue()
         ->and($fingerprint)->toMatch('/\A[a-f0-9]{64}\z/D');

@@ -22,7 +22,7 @@ test('fresh tenant omits archive pair while retaining native sales and import pr
     initializeTestTenant($tenant);
     expect(Schema::connection('tenant')->hasTable('historical_sales'))->toBeFalse()
         ->and(Schema::connection('tenant')->hasTable('historical_sale_items'))->toBeFalse()
-        ->and(count(Schema::connection('tenant')->getTables()))->toBe(19)
+        ->and(count(Schema::connection('tenant')->getTables()))->toBe(23)
         ->and(Schema::connection('tenant')->hasTable('sales'))->toBeTrue()
         ->and(Schema::connection('tenant')->hasTable('historical_import_batches'))->toBeTrue()
         ->and(Schema::connection('tenant')->hasTable('historical_import_records'))->toBeTrue()
