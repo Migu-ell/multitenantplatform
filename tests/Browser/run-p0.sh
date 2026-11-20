@@ -48,4 +48,3 @@ test_environment=(
     tests/Feature/Tenancy/TenantAssetDeliveryTest.php \
     tests/Feature/Tenancy/TenantDomainEligibilityTest.php \
     --filter='tenant cannot download another tenant import report|tenant domains select different databases|tenant auth rejects|tenant pages use the shared Vite|session cookies are host-only'
-
