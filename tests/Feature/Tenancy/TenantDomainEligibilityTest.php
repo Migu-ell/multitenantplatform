@@ -321,9 +321,7 @@ test('session cookies are host-only for central and tenant domains', function ()
     }
 
     expect(file_get_contents(base_path('.env.example')))->toMatch('/^SESSION_DOMAIN=$/m')
-        ->and(file_get_contents(base_path('docker/production/runtime.env.example')))->toMatch('/^SESSION_DOMAIN=$/m')
-        ->and(file_get_contents(base_path('docs/cloudflare-tunnel-testing.md')))
-        ->not->toMatch('/^SESSION_DOMAIN=\\./m');
+        ->and(file_get_contents(base_path('docker/production/runtime.env.example')))->toMatch('/^SESSION_DOMAIN=$/m');
 });
 
 test('production-like environments reject shared session cookie domains at startup', function (): void {

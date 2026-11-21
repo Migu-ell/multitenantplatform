@@ -16,7 +16,6 @@
 /docker/production/tenant-lifecycle-lock.env
 /docker/production/deployment.env
 /docker/production/secrets/*
-!/docker/production/secrets/README.md
 !/docker/production/secrets/.gitignore
 .phpactor.json
 .phpunit.result.cache
