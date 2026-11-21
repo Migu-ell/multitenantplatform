@@ -4,7 +4,7 @@ set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$project_root"
 if [[ ! -f .env.browser ]]; then
-    echo 'Prepare the isolated browser harness and .env.browser first (tests/Browser/README.md).' >&2
+    echo 'Prepare the isolated browser harness and .env.browser first.' >&2
     exit 1
 fi
 set -a
